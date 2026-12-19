@@ -1,0 +1,28 @@
+# кэш Python
+__pycache__/
+*.py[cod]
+
+# артефакты сборки
+build/
+build-venv/
+dist/
+*.spec
+
+# собранные дистрибутивы (собираются скриптами tools/)
+*.AppImage
+Basalt-Manager-*.zip
+Basalt-Manager-*.tar.gz
+tools/runtime/
+
+# состояние менеджера (настройки, логи, модели)
+.manager/
+
+# рабочая копия движка: менеджер скачивает её из релизов форка,
+# в репозиторий движок не входит
+
+# Rust: артефакты сборки и сгенерированные из basalt-manager2.py ассеты
+rust/target/
+rust/spike/assets/
+
+# локальные конфиги инструментов
+opencode.jsonc

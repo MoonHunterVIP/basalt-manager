@@ -1,0 +1,3204 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basalt Manager</title>
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<script>
+/* Ранняя установка темы до отрисовки CSS — иначе вспышка тёмного фона. */
+try {
+  var t = localStorage.getItem("basalt-theme");
+  if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+} catch (e) {}
+</script>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#0a0d12;--bg2:#0b0f15;--panel:#0f141c;--panel2:#131a24;
+  --line:#1c2532;--line2:#27344a;
+  --tx:#e9eef5;--mut:#94a5ba;--dim:#5e738c;
+  --e1:#ffc566;--e2:#f2662b;--e2h:#ff8347;
+  --ok:#41d787;--warn:#ffb454;--bad:#ff6060;
+  --r:10px;--rs:7px;
+  --mono:ui-monospace,"JetBrains Mono","Cascadia Mono",Consolas,monospace;
+  --hex:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17.32' height='30'%3E%3Cpath d='M8.66 -10L17.32 -5L17.32 5L8.66 10L0 5L0 -5Z M0 5L8.66 10L8.66 20L0 25L-8.66 20L-8.66 10Z M17.32 5L25.98 10L25.98 20L17.32 25L8.66 20L8.66 10Z M8.66 20L17.32 25L17.32 35L8.66 40L0 35L0 25Z' fill='none' stroke='%23ffc566' stroke-opacity='.09' stroke-width='1'/%3E%3C/svg%3E");
+}
+/* ===== светлая тема ([data-theme="light"] на <html>) =====
+   Переопределяет переменные и все захардкоженные цвета тёмной темы.
+   Блок самодостаточен: тёмная тема выше не меняется. */
+:root[data-theme="light"]{
+  color-scheme:light;
+  --bg:#f2f4f8;--bg2:#e9edf2;--panel:#ffffff;--panel2:#eef1f6;
+  --line:#d4dbe4;--line2:#bfc9d6;
+  --tx:#20293a;--mut:#51617a;--dim:#7d8ea3;
+  --e1:#c07a10;--e2:#e05a1f;--e2h:#ff8347;
+  --ok:#178a50;--warn:#9a6700;--bad:#cf3b3b;
+}
+:root[data-theme="light"] ::-webkit-scrollbar-thumb{background:#c3ccd8}
+:root[data-theme="light"] .top{background:rgba(242,244,248,.88)}
+:root[data-theme="light"] .nv:hover,
+:root[data-theme="light"] .cat-row:hover,
+:root[data-theme="light"] .cf-h:hover{background:#e2e8f0}
+:root[data-theme="light"] .cf-h{background:#eef1f6}
+:root[data-theme="light"] .btn:hover{border-color:#bfc9d6;background:#e9edf2}
+:root[data-theme="light"] .btn.danger{color:#c62828}
+:root[data-theme="light"] .pill.gray{background:#e2e8f0}
+:root[data-theme="light"] .alert.info{color:#2456a8}
+:root[data-theme="light"] .alert.warn{color:#9a6700}
+:root[data-theme="light"] .alert.bad{color:#cf3b3b}
+:root[data-theme="light"] .sw{background:#cbd5e1}
+:root[data-theme="light"] .sw::after{background:#ffffff}
+:root[data-theme="light"] .bar{background:#dde3ec}
+:root[data-theme="light"] .term{background:#f6f8fa;color:#334155}
+:root[data-theme="light"] .term .t-dim{color:#7d8ea3}
+:root[data-theme="light"] .term .t-ok{color:#178a50}
+:root[data-theme="light"] .term .t-warn{color:#9a6700}
+:root[data-theme="light"] .toast{background:#ffffff;box-shadow:0 8px 24px rgba(15,23,42,.18)}
+:root[data-theme="light"] .wz-mask{background:rgba(30,41,59,.45)}
+:root[data-theme="light"] .wz-card{background:linear-gradient(180deg,#ffffff,#eef1f6);box-shadow:0 24px 64px rgba(15,23,42,.22)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.55 Inter,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+::selection{background:rgba(242,102,43,.35)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#242f3d;border-radius:5px;border:2px solid var(--bg)}
+.mut{color:var(--mut)} .small{font-size:12px} .mono{font-family:var(--mono)}
+.hexbg{background-image:var(--hex)}
+
+/* ===== каркас ===== */
+.app{display:grid;grid-template-columns:236px 1fr;min-height:100vh}
+aside{border-right:1px solid var(--line);background:var(--bg2);position:sticky;top:0;height:100vh;display:flex;flex-direction:column}
+.logo{display:flex;gap:11px;align-items:center;padding:18px 18px 14px}
+.logo svg{flex:none}
+.logo .n{font-weight:700;font-size:15px;letter-spacing:.2px}
+.logo .d{color:var(--dim);font-size:11.5px;margin-top:1px}
+nav{padding:6px 10px;display:flex;flex-direction:column;gap:2px}
+.nv{display:flex;align-items:center;gap:10px;padding:9px 12px;border:0;background:none;color:var(--mut);font:inherit;font-size:13.5px;border-radius:var(--rs);cursor:pointer;text-align:left}
+.nv svg{flex:none;opacity:.7}
+.nv:hover{background:#141b26;color:var(--tx)}
+.nv.on{background:linear-gradient(90deg,rgba(242,102,43,.16),rgba(242,102,43,.04));color:var(--tx);box-shadow:inset 0 0 0 1px rgba(242,102,43,.25)}
+.nv.on svg{opacity:1;color:var(--e2)}
+.side-status{padding:13px 16px 10px;border-top:1px solid var(--line)}
+.side-theme{margin-top:auto;padding:10px 16px;border-top:1px solid var(--line)}
+.theme-btn{display:flex;align-items:center;gap:9px;width:100%;padding:8px 11px;border:1px solid var(--line2);border-radius:var(--rs);background:var(--panel2);color:var(--tx);font:inherit;font-size:12.5px;cursor:pointer;transition:.15s}
+.theme-btn:hover{border-color:var(--e2);background:var(--panel)}
+.theme-ico{display:flex;flex:none;color:var(--e1)}
+.theme-ico svg{flex:none}
+.theme-label{font-weight:600;letter-spacing:.2px}
+.side-specs{padding:12px 16px 15px}
+.side-status .sh,.side-specs .sh{display:flex;align-items:center;gap:7px;color:var(--mut);font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;margin-bottom:8px}
+.side-status .sh svg,.side-specs .sh svg{color:var(--e1);opacity:.75;flex:none}
+.side-status .sp-row .v{display:flex;align-items:center;justify-content:flex-end;gap:7px}
+.side-status .sp-row .v.ok{color:var(--ok)}
+.side-status .sp-row .v.warn{color:var(--warn)}
+.side-status .sp-row .v.off{color:var(--mut)}
+.side-status .sp-row .v.bad{color:var(--bad)}
+/* строка «Модель»: длинные имена не обрезаются, а переносятся (дефисы —
+   места переноса); статус загрузки — второй строкой, полностью видимой */
+.side-status .sp-row .v.mcol{flex-direction:column;align-items:stretch;gap:2px}
+.side-status .sp-row .v.mcol .m-name{text-align:right;white-space:normal;overflow-wrap:break-word;line-height:1.35}
+.side-status .sp-row .v.mcol .m-sub{text-align:right;font-size:10.5px;line-height:1.3;overflow-wrap:break-word}
+.sp-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:4.5px 0;border-bottom:1px dashed rgba(255,255,255,.06);font-size:11.5px}
+.sp-row:last-child{border-bottom:none;padding-bottom:0}
+.sp-row .k{color:var(--dim);white-space:nowrap}
+.sp-row .v{color:var(--mut);text-align:right;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+main{min-width:0}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:14px;padding:13px 26px;background:rgba(10,13,18,.88);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.top .h{font-size:17px;font-weight:700;letter-spacing:.2px}
+.top .c{color:var(--dim);font-size:12px;margin-top:1px}
+.chip{margin-left:auto;display:flex;align-items:center;gap:8px;padding:6px 13px;border:1px solid rgba(65,215,135,.3);border-radius:999px;font-size:12.5px;color:var(--ok);cursor:pointer;background:rgba(65,215,135,.06)}
+.dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.wrap{padding:22px 26px 44px;max-width:1280px;margin:0 auto}
+section[data-page]{display:none}
+section.on{display:block}
+
+/* ===== элементы ===== */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px;margin-bottom:16px}
+.card-h{display:flex;align-items:flex-start;gap:14px;margin-bottom:14px}
+.card-h .t{font-size:15px;font-weight:700;letter-spacing:.2px;display:flex;align-items:center;gap:9px}
+.card-h .t svg{flex:none;color:var(--e2);opacity:.9}
+.card-h .s{color:var(--mut);font-size:12.5px;margin-top:4px;max-width:78ch}
+.card-h .act{margin-left:auto;display:flex;gap:8px;align-items:center;flex:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 14px;border:1px solid var(--line2);border-radius:var(--rs);background:var(--panel2);color:var(--tx);font:inherit;font-size:13px;cursor:pointer;transition:.15s}
+.btn:hover{border-color:#33415a;background:#18202c}
+.btn.primary{background:linear-gradient(180deg,var(--e2h),var(--e2));border-color:var(--e2);color:#1a0b04;font-weight:600}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.danger{border-color:rgba(255,96,96,.4);color:#ff8f8f}
+.btn.danger:hover{background:rgba(255,96,96,.1)}
+.btn.tiny{padding:5px 10px;font-size:12px}
+.btn:disabled{opacity:.45;cursor:default}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:4px 11px;border-radius:6px;font-size:11.5px;font-weight:600;letter-spacing:.3px;border:1px solid transparent}
+.pill.ok{background:rgba(65,215,135,.1);color:var(--ok);border-color:rgba(65,215,135,.25)}
+.pill.warn{background:rgba(255,180,84,.1);color:var(--warn);border-color:rgba(255,180,84,.25)}
+.pill.bad{background:rgba(255,96,96,.1);color:var(--bad);border-color:rgba(255,96,96,.25)}
+.pill.gray{background:#161e29;color:var(--mut);border-color:var(--line2)}
+.pill.acc{background:rgba(242,102,43,.12);color:var(--e1);border-color:rgba(242,102,43,.3)}
+.alert{display:block;padding:10px 14px;border-radius:var(--rs);font-size:12.5px;border:1px solid;margin-top:12px;line-height:1.6}
+.alert.info{background:rgba(96,165,250,.07);border-color:rgba(96,165,250,.22);color:#bcd3f7}
+.alert.warn{background:rgba(255,180,84,.07);border-color:rgba(255,180,84,.25);color:#ffd9a1}
+.alert.bad{background:rgba(255,96,96,.08);border-color:rgba(255,96,96,.3);color:#ffc0c0}
+.field{display:flex;flex-direction:column;gap:6px;font-size:11.5px;color:var(--mut);font-weight:700;letter-spacing:.5px;text-transform:uppercase}
+.field input,.field select{background:var(--panel2);border:1px solid var(--line2);border-radius:var(--rs);color:var(--tx);padding:8px 11px;font:inherit;font-size:13.5px;outline:none;text-transform:none;letter-spacing:normal;font-weight:400;width:100%}
+.field input:focus,.field select:focus{border-color:var(--e2);box-shadow:0 0 0 3px rgba(242,102,43,.15)}
+/* выпадающий список <select> должен наследовать тему, а не быть белым:
+   color-scheme на :root красит нативный попап, option — подстраховка */
+select option{background:var(--panel);color:var(--tx)}
+/* выпадающие списки версий (как селектор модели) + ряд кнопок действий под ними */
+.vsel{background:var(--panel2);border:1px solid var(--line2);border-radius:var(--rs);color:var(--tx);padding:8px 11px;font:inherit;font-size:13.5px;outline:none;width:100%;cursor:pointer}
+.vsel:focus{border-color:var(--e2);box-shadow:0 0 0 3px rgba(242,102,43,.15)}
+.ver-acts{display:flex;gap:8px;margin-top:8px}
+.hint{font-size:11.5px;color:var(--dim);font-weight:400;letter-spacing:0;text-transform:none}
+.grid{display:grid;gap:12px}
+.c2{grid-template-columns:1fr 1fr}.c3{grid-template-columns:1fr 1fr 1fr}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:var(--rs);overflow:hidden;background:var(--panel2)}
+.seg button{padding:8px 14px;border:0;background:none;color:var(--mut);font:inherit;font-size:12.5px;cursor:pointer;border-right:1px solid var(--line2)}
+.seg button:last-child{border-right:0}
+.seg button.on{background:rgba(242,102,43,.14);color:var(--e1);font-weight:600}
+.seg2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg2 button{padding:9px 12px;border:1px solid var(--line2);border-radius:var(--rs);background:var(--panel2);color:var(--mut);cursor:pointer;text-align:left;font:inherit;font-size:11.5px}
+.seg2 button b{display:block;color:var(--tx);font-size:13px;margin-bottom:2px}
+.seg2 button.on{border-color:var(--e2);background:rgba(242,102,43,.1);box-shadow:0 0 0 3px rgba(242,102,43,.12)}
+.seg2 button.on b{color:var(--e1)}
+.sw{position:relative;width:40px;height:22px;border-radius:999px;background:#2a3542;border:1px solid var(--line2);cursor:pointer;transition:.18s;flex:none}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#8fa0b5;transition:.18s}
+.sw.on{background:rgba(242,102,43,.35);border-color:var(--e2)}
+.sw.on::after{left:20px;background:var(--e1)}
+.sw.dis{opacity:.4;cursor:not-allowed}
+.bar{height:6px;border-radius:3px;background:#1a2230;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--e2),var(--e1));border-radius:3px;transition:width .25s}
+
+/* ===== главная: запуск ===== */
+.launch{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:12px}
+.kv-mini,.vis-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:13px;padding-top:13px;border-top:1px solid var(--line)}
+.kv-mini .kv-l,.vis-row .kv-l{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--mut)}
+.kv-mini .kv-l svg,.vis-row .kv-l svg{color:var(--e2);opacity:.9}
+.seg.mini button{padding:5px 11px;font-size:12px;font-family:var(--mono)}
+.launch-foot{display:flex;align-items:center;gap:14px;margin-top:15px}
+.status-line{display:flex;align-items:center;gap:12px;flex:1;min-width:0}
+/* ===== главная: мониторинг ===== */
+.mg-h{font-size:10.5px;letter-spacing:.9px;text-transform:uppercase;color:var(--dim);font-weight:700;margin:16px 0 8px}
+.mg-h.mg-h-top{margin-top:2px}
+.mon-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.mon-grid.eng{grid-template-columns:repeat(4,1fr)}
+.mon-card{background:var(--panel2);border:1px solid var(--line);border-radius:var(--r);padding:16px 16px 13px;position:relative;overflow:hidden}
+.mon-card .hx{position:absolute;top:-14px;right:-14px;opacity:.5;color:var(--e2)}
+.mon-card .mt{font-size:10.5px;letter-spacing:.9px;text-transform:uppercase;color:var(--dim);font-weight:700;position:relative}
+.mon-card .mv{font-size:33px;font-weight:700;margin:7px 0 4px;letter-spacing:-.5px;position:relative;color:var(--mut)}
+/* Главные цифры карточек: активные — оранжевые (n-on), простой/пусто — серые
+   (n-idle), при высокой нагрузке — переливание «оранжевый к блику» (n-shim;
+   градиент и скорость ставит JS monNum, блик зависит от темы). Только цифры,
+   подписи карточек цвет не меняют. */
+.mon-card .mv.n-on{color:var(--e2)}
+.mon-card .mv.n-idle{color:var(--mut)}
+.mon-card .mv.n-shim{color:var(--e2)}
+@supports ((-webkit-background-clip:text) or (background-clip:text)){
+  .mon-card .mv.n-shim{color:transparent;-webkit-text-fill-color:transparent;-webkit-background-clip:text;background-clip:text}
+}
+@keyframes nsh{from{background-position:100% 0}to{background-position:0 0}}
+@media (prefers-reduced-motion:reduce){
+  .mon-card .mv.n-shim{animation:none!important;background-position:100% 0}
+}
+.mon-card svg.spark{width:100%;height:112px;display:block;position:relative}
+.mon-card .ebar{height:7px;border-radius:4px;background:var(--panel);overflow:hidden;margin:14px 0 10px;position:relative}
+.mon-card .ebar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--e1),var(--e2));transition:width .4s}
+.mon-card .mc{font-size:11.5px;color:var(--dim);margin-top:6px;position:relative;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* ===== строки моделей ===== */
+.mrow{display:flex;gap:14px;align-items:center;padding:12px 14px;border:1px solid var(--line);border-radius:var(--rs);background:var(--panel2);margin-bottom:8px}
+.mrow-l{flex:1;min-width:0}
+.fname{font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fmeta{display:flex;gap:10px;align-items:center;margin-top:6px;flex-wrap:wrap}
+.mrow-r{display:flex;gap:8px;flex:none}
+
+/* ===== каталог ===== */
+.search{display:flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--line2);border-radius:var(--rs);padding:8px 12px;margin-bottom:14px}
+.search input{flex:1;background:none;border:0;color:var(--tx);font:inherit;font-size:13px;outline:none}
+.dlbox{border:1px solid rgba(242,102,43,.35);border-radius:var(--rs);padding:11px 14px;margin-bottom:14px;background:rgba(242,102,43,.05)}
+.dlbox .row{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.dlbox .dl{display:flex;align-items:center;gap:10px;margin-bottom:9px}
+.dlbox .dl:last-child{margin-bottom:0}
+.dlbox .bar{flex:1;min-width:60px}
+.cat-row{display:grid;grid-template-columns:1.2fr 90px 110px 1fr auto;gap:12px;align-items:center;padding:9px 12px;border-radius:var(--rs);border:1px solid transparent}
+.cat-row:hover{background:#141b26;border-color:var(--line)}
+.cat-row .name{font-size:13px;font-weight:600}
+.cat-row .size{font-family:var(--mono);font-size:12px;color:var(--mut);text-align:right}
+.cat-row .size-l{font-size:9px;color:var(--dim);margin-top:1px;letter-spacing:.02em}
+.cat-row .mem{font-family:var(--mono);font-size:11px;color:var(--mut);text-align:right;line-height:1.5;cursor:help}
+.cat-row .mem-l{font-size:9px;color:var(--dim);margin-top:1px;letter-spacing:.02em}
+.cat-row .desc{font-size:12px;color:var(--mut)}
+.cat-row .ops{text-align:right}
+.cat-row.having{opacity:.72}
+.cat-row .repo{color:var(--dim);font-size:11px;margin-top:2px}
+.cat-row .desc .creq{margin-top:3px;color:var(--mut)}
+.cat-row .desc .cwarn{margin-top:3px;color:var(--warn)}
+/* аккордеон каталога: одна базовая модель = одна раскрывающаяся карточка */
+.cat-family{margin-bottom:10px;border:1px solid var(--line);border-radius:var(--rs);overflow:hidden}
+.cf-h{display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;user-select:none;background:#10151d}
+.cf-h:hover{background:#141b26}
+.cf-h .chev{flex:none;color:var(--dim);transition:transform .15s}
+.cat-family.open .cf-h .chev{transform:rotate(90deg)}
+.cf-h b{font-size:13px}
+.cf-h .count{margin-left:auto}
+.cf-body{display:none;padding:2px 8px 10px}
+.cat-family.open .cf-body{display:block}
+.cf-sub{font-size:10.5px;letter-spacing:.9px;text-transform:uppercase;color:var(--dim);font-weight:700;padding:10px 12px 4px}
+.cf-sub.unc{border-top:1px dashed var(--line);margin-top:8px}
+/* ===== api / клиенты ===== */
+.key-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:11px 14px;border:1px solid var(--line2);border-radius:var(--rs);background:var(--panel2)}
+.key-row b{font-size:13px}
+.url-line{display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px dashed var(--line2);border-radius:var(--rs);margin-top:12px;font-size:13px}
+.cc-row{display:grid;grid-template-columns:250px 1fr auto;gap:14px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}
+.cc-row:last-of-type{border-bottom:0}
+.capp{display:flex;align-items:center;gap:10px;min-width:0}
+.capp b{font-size:13.5px}
+.capp .d{color:var(--dim);font-size:11.5px;margin-top:1px}
+.cc-logo{width:26px;height:26px;border-radius:7px;flex:none;object-fit:cover}
+.cc-row .path{font-size:12px;color:var(--mut);overflow:hidden;text-overflow:ellipsis}
+.cc-row .ops{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+/* ===== журнал / настройки ===== */
+.term{background:#0a0e14;border:1px solid var(--line);border-radius:var(--rs);padding:13px 15px;font-family:var(--mono);font-size:12px;line-height:1.75;color:#c6d2e0;overflow-x:auto;white-space:pre-wrap;max-height:420px;overflow-y:auto}
+.term .t-dim{color:#5e738c}.term .t-ok{color:#41d787}.term .t-warn{color:#ffb454}
+.info-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.info-cell{border:1px solid var(--line);border-radius:var(--rs);padding:10px 13px;background:var(--panel2)}
+.info-cell .k{font-size:10.5px;letter-spacing:.7px;text-transform:uppercase;color:var(--dim);font-weight:700}
+.info-cell .v{font-size:13px;margin-top:4px}
+/* ===== прочее ===== */
+.foot{color:var(--dim);font-size:11.5px;text-align:center;padding:8px 0 0}
+.toasts{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:50}
+.toast{background:#18202c;border:1px solid var(--line2);border-left:3px solid var(--e2);border-radius:var(--rs);padding:10px 14px;font-size:12.5px;max-width:380px;box-shadow:0 8px 24px rgba(0,0,0,.45);animation:tin .22s}
+.toast.ok{border-left-color:var(--ok)} .toast.err{border-left-color:var(--bad)}
+.toast.warn{border-left-color:var(--warn)}
+@keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (max-width:1150px){.mon-grid{grid-template-columns:repeat(3,1fr)}.mon-grid.eng{grid-template-columns:repeat(2,1fr)}.launch{grid-template-columns:1fr 1fr}.c3{grid-template-columns:1fr 1fr}}
+@media (max-width:840px){.app{grid-template-columns:1fr}aside{position:static;height:auto}.mon-grid{grid-template-columns:1fr 1fr}.mon-grid.eng{grid-template-columns:1fr 1fr}.launch{grid-template-columns:1fr}.cc-row{grid-template-columns:1fr}.info-grid{grid-template-columns:1fr}.cat-row{grid-template-columns:1.2fr 90px 1fr auto}.cat-row .mem{display:none}}
+/* ===== мастер первого запуска (чистая система) ===== */
+.wz-mask{position:fixed;inset:0;z-index:60;background:rgba(6,9,13,.74);backdrop-filter:blur(6px) saturate(1.1);display:flex;align-items:center;justify-content:center;padding:24px}
+.wz-card{width:min(680px,100%);background:linear-gradient(180deg,#141b25,#10161f);border:1px solid var(--line2);border-radius:16px;padding:24px 26px;box-shadow:0 24px 64px rgba(0,0,0,.55);animation:tin .25s;max-height:90vh;overflow-y:auto}
+.wz-head{display:flex;align-items:center;gap:13px;margin-bottom:14px}
+.wz-head .n{font-size:16px;font-weight:700}
+.wz-head .d{color:var(--mut);font-size:12.5px;margin-top:2px}
+.wz-text{color:var(--mut);font-size:13.5px;line-height:1.65;margin-bottom:12px}
+.wz-text b{color:var(--tx)}
+.wz-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+/* баннер и плашка «движок не под эту видеокарту» (выбор форка по GPU) */
+.fork-ban{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;
+  border-color:rgba(255,96,96,.4);background:linear-gradient(90deg,rgba(255,96,96,.08),transparent 60%)}
+.fork-ban .t{margin-bottom:5px}
+.fork-ban .fa{display:flex;gap:8px;flex-wrap:wrap}
+
+/* ===== настройки: layout в стиле Strata ===== */
+.set-layout{display:grid;grid-template-columns:196px minmax(0,1fr);gap:26px;align-items:start}
+.set-index{display:flex;flex-direction:column;gap:4px;position:sticky;top:70px}
+.set-index__item{display:flex;align-items:center;gap:10px;height:38px;padding:0 12px;border:0;background:none;
+  color:var(--mut);font:inherit;font-size:13.5px;border-radius:var(--rs);cursor:pointer;text-align:left;width:100%;transition:.15s}
+.set-index__item svg{flex:none;opacity:.65}
+.set-index__item:hover{background:var(--panel2);color:var(--tx)}
+.set-index__item[aria-selected="true"]{background:linear-gradient(90deg,rgba(242,102,43,.16),rgba(242,102,43,.04));
+  color:var(--tx);font-weight:600;box-shadow:inset 0 0 0 1px rgba(242,102,43,.25)}
+.set-index__item[aria-selected="true"] svg{opacity:1;color:var(--e2)}
+.set-pane{min-width:0}
+.set-search{display:flex;align-items:center;gap:9px;background:var(--panel2);border:1px solid var(--line2);
+  border-radius:var(--rs);padding:8px 13px;margin-bottom:20px;transition:border-color .15s,box-shadow .15s}
+.set-search:focus-within{border-color:var(--e2);box-shadow:0 0 0 3px rgba(242,102,43,.13)}
+.set-search svg{color:var(--dim);flex:none}
+.set-search input{flex:1;background:none;border:0;color:var(--tx);font:inherit;font-size:13.5px;outline:none}
+.set-search input::placeholder{color:var(--dim)}
+.set-section{margin-bottom:24px}
+.set-section>.h3{font-size:15px;font-weight:700;margin:0 0 12px;letter-spacing:.2px}
+.set-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.frow{display:flex;align-items:center;gap:18px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.frow:last-child{border-bottom:0}
+.frow .lb{flex:1;min-width:0}
+.frow .lb b{display:block;font-size:13.5px;font-weight:600}
+.frow .lb .hnt{display:block;font-size:12px;color:var(--mut);margin-top:3px;line-height:1.5}
+.frow .ctl{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.frow .ctl .val{font-family:var(--mono);font-size:12.5px;color:var(--mut);max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.frow .ctl select{background:var(--panel2);border:1px solid var(--line2);border-radius:var(--rs);color:var(--tx);
+  padding:7px 10px;font:inherit;font-size:13px;outline:none;cursor:pointer;max-width:250px}
+.frow .ctl select:focus{border-color:var(--e2)}
+.frow .ctl .vsel{width:auto;max-width:220px}
+.disclosure{margin-top:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
+.disclosure>summary{cursor:pointer;padding:12px 18px;font-size:13px;font-weight:600;color:var(--mut);list-style:none;
+  display:flex;align-items:center;gap:9px;user-select:none}
+.disclosure>summary::-webkit-details-marker{display:none}
+.disclosure>summary::before{content:"▸";color:var(--dim);transition:transform .15s;font-size:12px}
+.disclosure[open]>summary::before{transform:rotate(90deg)}
+.disclosure>summary:hover{color:var(--tx)}
+.disclosure .set-card{border:0;border-top:1px solid var(--line);border-radius:0 0 var(--r) var(--r)}
+.about-brand{display:flex;align-items:center;gap:14px;padding:16px 18px;border-bottom:1px solid var(--line)}
+.about-brand .n{font-size:16px;font-weight:700}
+.about-brand .d{font-size:12px;color:var(--mut);margin-top:2px}
+.sr-panels{display:flex;gap:8px;flex-wrap:wrap;padding:12px}
+.sr-where{display:inline-block;font-size:10.5px;letter-spacing:.6px;text-transform:uppercase;color:var(--dim);font-weight:700;margin-bottom:4px}
+.set-empty{padding:6px 2px}
+#sr-fields .frow{pointer-events:none}
+/* смена темы — мгновенно, без тёмных вспышек от transition фонов */
+.theme-switching *,.theme-switching *::before,.theme-switching *::after{transition:none!important}
+@media (max-width:900px){
+  .set-layout{grid-template-columns:minmax(0,1fr)}
+  .set-index{position:static;flex-direction:row;flex-wrap:wrap}
+  .set-index__item{width:auto;height:32px;padding:0 9px;font-size:12px}
+  .frow{flex-direction:column;align-items:stretch}
+  .frow .ctl{justify-content:flex-start}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="logo">
+      <svg width="34" height="38" viewBox="0 0 34 38" aria-hidden="true">
+        <path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="#f2662b" stroke-width="2"/>
+        <path d="M17 10 L24.5 14.2 L24.5 22.8 L17 27 L9.5 22.8 L9.5 14.2 Z" fill="rgba(242,102,43,.28)" stroke="#ffc566" stroke-width="1.4"/>
+      </svg>
+      <div><div class="n">Basalt Manager</div><div class="d">yerel LLM sunucusu</div></div>
+    </div>
+    <nav id="nav">
+      <button class="nv on" data-nav="main">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>
+        Ana sayfa</button>
+      <button class="nv" data-nav="models">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4.5v9L12 20l-8-4.5v-9L12 2z"/><path d="M12 11L4 6.5M12 11l8-4.5M12 11v9"/></svg>
+        Modeller</button>
+      <button class="nv" data-nav="api">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 4 5.6 4 9s-1.5 6.4-4 9c-2.5-2.6-4-5.6-4-9s1.5-6.4 4-9z"/></svg>
+        API</button>
+      <button class="nv" data-nav="log">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg>
+        Günlük</button>
+      <button class="nv" data-nav="settings">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4.9a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.5a7 7 0 0 0-2 1.2l-2.4-.9-2 3.5 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.5 2.4-.9a7 7 0 0 0 2 1.2L10 21h4l.5-2.5a7 7 0 0 0 2-1.2l2.4.9 2-3.5-2-1.5c.07-.4.1-.8.1-1.2z"/></svg>
+        Ayarlar</button>
+    </nav>
+    <div class="side-status">
+      <div class="sh">
+        <svg width="11" height="13" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+        Durum
+      </div>
+      <div class="sp-row"><span class="k">Sunucu</span><span class="v" id="ss-server"><i class="dot"></i>yükleniyor…</span></div>
+      <div class="sp-row"><span class="k">Model</span><span class="v" id="ss-model">—</span></div>
+    </div>
+    <div class="side-theme">
+      <button class="theme-btn" id="theme-toggle" type="button" title="Temoyu değiştir">
+        <span class="theme-ico" id="theme-ico"></span>
+        <span class="theme-label" id="theme-label">Koyu</span>
+      </button>
+    </div>
+    <div class="side-specs">
+      <div class="sh">
+        <svg width="11" height="13" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+        Bu bilgisayar
+      </div>
+      <div class="sp-row"><span class="k">OS</span><span class="v" id="sp-os">—</span></div>
+      <div class="sp-row"><span class="k">Çekirdek</span><span class="v" id="sp-kern">—</span></div>
+      <div class="sp-row"><span class="k">CPU</span><span class="v" id="sp-cpu">—</span></div>
+      <div class="sp-row"><span class="k">RAM</span><span class="v" id="sp-ram">—</span></div>
+      <div class="sp-row"><span class="k">GPU</span><span class="v" id="sp-gpu">—</span></div>
+      <div class="sp-row"><span class="k">CC</span><span class="v mono" id="sp-gpu-cc">—</span></div>
+      <div class="sp-row"><span class="k">Disk</span><span class="v" id="sp-disk">—</span></div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="top">
+      <div>
+        <div class="h" id="page-title">Ana</div>
+        <div class="c" id="page-crumb">model çalıştır ve sistem izleme</div>
+      </div>
+    </div>
+
+    <div class="wrap">
+      <div class="card fork-ban" id="fork-ban" style="display:none"></div>
+      <div class="alert warn" id="fork-top" style="display:none"></div>
+
+      <!-- ============ ГЛАВНАЯ ============ -->
+      <section data-page="main" class="on">
+        <div class="card hexbg">
+          <div class="card-h">
+            <div>
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                Model başlatma
+              </div>
+              <div class="s">Modeli ve parametreleri seçin — başlatma, durdurma ve ilerleme tek bir yerde.</div>
+            </div>
+            <div class="act"><span class="pill gray" id="launch-fork" style="display:none"></span>
+              <span class="pill gray mono" id="launch-size">—</span></div>
+          </div>
+
+          <div class="launch">
+            <label class="field">Model
+              <select id="q-model"></select>
+            </label>
+            <label class="field">Bağlam
+              <select id="q-ctx"></select>
+              <span class="hint" id="ctx-hint"></span>
+            </label>
+            <div class="field">VRAM
+              <div class="seg2" id="vram-seg">
+                <button class="on" data-v="full"><b>Tüm bellek</b>tam performans</button>
+                <button data-v="res"><b>%20 rezerv</b>sistemde kalır</button>
+              </div>
+              <span class="hint" id="vram-hint"></span>
+            </div>
+          </div>
+
+          <div class="kv-mini">
+            <span class="kv-l">
+              <svg width="13" height="15" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+              KV önbellek</span>
+            <div class="seg mini" id="kv-seg"></div>
+            <span class="hint" id="kv-hint"></span>
+          </div>
+
+          <div class="vis-row">
+            <span class="kv-l">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.7"/><path d="M3.5 17.5l5-4.5 3.5 3 4-4.5 4.5 4.5"/></svg>
+              Görsel</span>
+            <span class="sw" id="q-vision" title="Görüntü anlama — sunucu yeniden başlatıldıktan sonra uygulanır"></span>
+            <span class="hint" id="vision-hint">—</span>
+          </div>
+
+          <div class="launch-foot">
+            <div class="status-line">
+              <span class="pill gray" id="q-status"><i class="dot"></i>yükleniyor…</span>
+              <span class="pill acc" id="q-load" style="display:none"><i class="dot"></i><span id="q-load-txt">model yükleniyor…</span></span>
+              <span class="pill warn" id="q-restart" style="display:none"><i class="dot"></i>parametreler uygulanmadı — yeniden başlatın</span>
+            </div>
+            <button class="btn" id="open-basalt" title="Basalt motoru web arayüzü">Basalt arayüzü ↗</button>
+            <button class="btn primary" id="q-btn" style="min-width:160px">Başlat</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">
+            <div>
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                İzleme
+              </div>
+              <div class="s">Bu bilgisayarın donanımı ve <span data-fork="1">Basalt</span> motor göstergeleri gerçek zamanlı</div>
+            </div>
+            <div class="act"><span class="pill gray mono" id="mon-gpu">GPU</span></div>
+          </div>
+          <div class="mg-h mg-h-top">Bu bilgisayarın donanımı</div>
+          <div class="mon-grid" id="mon-grid"></div>
+          <div class="mg-h"><span data-fork="1">Basalt</span> motoru</div>
+          <div class="mon-grid eng">
+            <div class="mon-card">
+              <svg class="hx" width="72" height="80" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="1" opacity=".18"/></svg>
+              <div class="mt">Token üretimi</div>
+              <div class="mv" id="mv-engen">—</div>
+              <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
+                <path id="spa-engen" fill="url(#sparkgrad)" opacity=".3"></path>
+                <polyline id="spl-engen" fill="none" stroke="var(--e2)" stroke-width="1.4" stroke-linejoin="round"></polyline>
+              </svg>
+              <div class="mc" id="mc-engen">—</div>
+            </div>
+            <div class="mon-card">
+              <svg class="hx" width="72" height="80" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="1" opacity=".18"/></svg>
+              <div class="mt">Prompt işleme</div>
+              <div class="mv" id="mv-engread">—</div>
+              <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
+                <path id="spa-engread" fill="url(#sparkgrad)" opacity=".3"></path>
+                <polyline id="spl-engread" fill="none" stroke="var(--e2)" stroke-width="1.4" stroke-linejoin="round"></polyline>
+              </svg>
+              <div class="mc" id="mc-engread">—</div>
+            </div>
+            <div class="mon-card">
+              <svg class="hx" width="72" height="80" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="1" opacity=".18"/></svg>
+              <div class="mt">VRAM'de uzmanlar</div>
+              <div class="mv" id="mv-eexpv">—</div>
+              <div class="ebar"><i id="ebar-expv"></i></div>
+              <div class="mc" id="mc-eexpv">—</div>
+            </div>
+            <div class="mon-card">
+              <svg class="hx" width="72" height="80" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="1" opacity=".18"/></svg>
+              <div class="mt">RAM'de uzmanlar</div>
+              <div class="mv" id="mv-eexpr">—</div>
+              <div class="ebar"><i id="ebar-eexpr"></i></div>
+              <div class="mc" id="mc-eexpr">—</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ МОДЕЛИ ============ -->
+      <section data-page="models">
+        <div class="card">
+          <div class="card-h">
+            <div>
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                Kurulu modeller
+              </div>
+              <div class="s">.basalt dosyaları motor klasöründe. Başlatma ve durdurma—ana sayfada; buradan model yalnızca silinebilir.</div>
+            </div>
+            <div class="act"><span class="pill gray mono" id="inst-count"></span></div>
+          </div>
+          <div id="inst-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">
+            <div>
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                Katalog
+              </div>
+              <div class="s">Hugging Face .basalt paketleri. Temel modellerine göre gruplandırıldı: aile adına tıklayıp genişletin, — içinde orijinal paketler ve sansür edilmemiş paketler var. Her şey motor klasörüne indiriliyor, sistem tıkanmaz.</div>
+            </div>
+            <div class="act"><button class="btn tiny" id="mu-btn" title="Katalog paketlerini Hugging Face ile karşılaştır">Modelleri güncelle</button>
+              <span class="pill gray mono" id="cat-count"></span></div>
+          </div>
+
+          <div class="search">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#5e738c" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <input placeholder="Ada, açıklamaya veya gereksinimlere göre ara…" id="cat-search">
+          </div>
+
+          <div class="dlbox" id="dlbox" style="display:none"
+              data-queued="sırada" data-stopped="durduruldu"
+              data-done="Tamamlandı ✓" data-rate="MB/s" data-many="İndirmeler:"
+              data-failed="Yüklenme başarısız" data-cancel="İptal"
+              data-pause="Duraklat" data-resume="Sürdür" data-paused="duraklatıldı"
+              data-donet='Model {f} indirilenmiş — istemci yapılandırmaları otomatik olarak güncellenir'>
+            <div id="dl-list"></div>
+            <div class="row" id="dl-all" style="display:none;margin-bottom:0">
+              <span class="mut small" id="dl-count"></span>
+              <span style="flex:1"></span>
+              <button class="btn tiny danger" id="dl-cancel-all">Tümünü durdur</button>
+            </div>
+          </div>
+
+          <div class="mut small" id="mu-bar" style="margin:-2px 0 12px"></div>
+          <div id="mu-discover" style="display:none;margin:-2px 0 12px"
+               data-head="Depolardan yeni paketler — henüz katalogda değil:" data-add="Ekle"></div>
+          <div id="cat-list"></div>
+        </div>
+      </section>
+
+      <!-- ============ API ============ -->
+      <section data-page="api">
+        <div class="card">
+          <div class="card-h">
+            <div>
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                Sunucuya erişim
+              </div>
+              <div class="s">Sunucuya bağlanabilecek kim: sadece bu bilgisayar veya ev ağındaki cihazlar.</div>
+            </div>
+          </div>
+
+          <div class="seg" id="net-seg">
+            <button class="on" data-mode="local">Sadece bu bilgisayarda</button>
+            <button data-mode="lan">Ev ağ</button>
+          </div>
+
+          <div class="grid c3" style="margin-top:14px">
+            <label class="field">Sunucu portu
+              <input type="number" id="net-port" value="8080" min="1024" max="65535">
+            </label>
+          </div>
+
+          <div id="lan-block" style="display:none;margin-top:14px">
+            <div class="key-row">
+              <span class="sw" id="key-sw" title="API anahtarını aç / kapat"></span>
+              <b>API anahtarı</b>
+              <span class="mut small" id="key-state">devre dışı</span>
+              <span style="flex:1"></span>
+              <span id="key-tools" style="display:none;gap:8px;align-items:center">
+                <input type="password" id="net-key" autocomplete="off"
+                       style="background:var(--panel2);border:1px solid var(--line2);border-radius:var(--rs);color:var(--tx);padding:7px 11px;font-family:var(--mono);font-size:12.5px;width:210px;outline:none">
+                <button class="btn tiny" id="key-gen">Oluştur</button>
+                <button class="btn tiny" id="key-show">Göster</button>
+                <button class="btn tiny" id="key-copy">Kopyala</button>
+              </span>
+            </div>
+            <span class="hint" style="display:block;margin-top:7px">format: basalt- + 12 karakter · anahtar, bir dosya üzerinden motora aktarılır ve süreç argümanlarında görünmez.</span>
+          </div>
+
+          <div class="url-line" id="net-url">
+            <span class="mono" id="net-url-val">—</span>
+            <span class="mut small" id="net-url-note"></span>
+          </div>
+
+          <div class="alert info" id="net-alert">ℹ️ Sunucu yalnızca bu bilgisayardan erişilebilir — dışarıdan bağlanamaz.</div>
+          <div class="alert warn" id="net-restart" style="display:none">⚠ Ağ ayarları değiştirildi — bunların uygulanması için sunucuyu yeniden başlatın.</div>
+
+          <div style="margin-top:13px"><button class="btn primary" id="net-save">Kaydet</button></div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">
+            <div>
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                İstemci yapılandırmaları
+              </div>
+              <div class="s">Diğer uygulamalardan Basalt bağlantısı. Her yapılandırmada eklenenler: <b>tüm indirilen modeller</b> — uygulama içinde yapılan değiştirme yeniden üretme gerektirmez.</div>
+            </div>
+          </div>
+          <div id="cc-list"></div>
+          <div class="alert info" style="margin-top:14px">📁 <b>Yapılandırmalar nereye kaydedilir:</b> «Bu bilgisayar» — doğru konumlarda bu bilgisayara ait uygulamalara yazacaktır (sol tablo'daki yollar). «Başka bilgisayar» — hazır yapılandırmayı <span class="mono">~/İndirilenler/basalt-clients</span> README ile birlikte: klasörü ikinci bir bilgisayara taşıyın ve orada yöneticiyi çalıştırın ya da dosyaları manuel kopyalayın.</div>
+        </div>
+      </section>
+
+      <!-- ============ ЖУРНАЛ ============ -->
+      <section data-page="log">
+        <div class="card">
+          <div class="card-h">
+            <div>
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                Sunucu günlüğü
+              </div>
+              <div class="s" id="log-sub">Basalt sürecinin çıktısının son satırları</div>
+            </div>
+            <div class="act"><button class="btn tiny" id="log-clear">Günlü temizle</button></div>
+          </div>
+          <div class="term" id="log-term"></div>
+          <div class="alert warn" style="margin-top:13px">Sunucu harici (terminal veya Basalt arayüzü) çalıştırılıyorsa çıktısı bu günlüğe girmez — yöneticinin kontrolünde modeli yeniden başlatın.</div>
+        </div>
+      </section>
+
+      <!-- ============ НАСТРОЙКИ ============ -->
+      <section data-page="settings">
+  <div class="set-layout">
+    <nav class="set-index" id="set-index" role="tablist" aria-label="Ayar bölümleri">
+      <button class="set-index__item" role="tab" aria-selected="true" tabindex="0" data-panel="p-general"
+        data-q="genel temel arayüz dil tema pencere başlatma kısayol tray">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="7" cy="18" r="2" fill="currentColor" stroke="none"/></svg>
+        Genel</button>
+      <button class="set-index__item" role="tab" aria-selected="false" tabindex="-1" data-panel="p-engine"
+        data-q="motor sürüm güncelleme geri alma depo sürüm ampere gpu ekran kartı">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4M5.5 5.5L7 7M18.5 5.5L17 7M5.5 18.5L7 17M18.5 18.5L17 17"/></svg>
+        Motor</button>
+      <button class="set-index__item" role="tab" aria-selected="false" tabindex="-1" data-panel="p-models"
+        data-q="modeller klasör disk kopyalama taşıma depo">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4.5v9L12 20l-8-4.5v-9L12 2z"/><path d="M12 11L4 6.5M12 11l8-4.5M12 11v9"/></svg>
+        Modeller</button>
+      <button class="set-index__item" role="tab" aria-selected="false" tabindex="-1" data-panel="p-updates"
+        data-q="güncellemeler yönetici github sürüm otomatik kontrol">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><path d="M21 3v6h-6"/></svg>
+        Güncellemeler</button>
+      <button class="set-index__item" role="tab" aria-selected="false" tabindex="-1" data-panel="p-about"
+        data-q="hakkında sürüm lisans mit depo bilgi">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
+        Hakkında</button>
+    </nav>
+
+    <div class="set-pane">
+      <div class="set-search">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        <input id="set-q" type="search" autocomplete="off" aria-label="Ayarları ara" placeholder="Ayarları ara…">
+        <button class="btn tiny" id="set-clear" style="display:none">Temizle</button>
+      </div>
+
+      <div id="set-body">
+
+        <!-- ================= Genel ================= -->
+        <div class="set-panel" id="p-general" role="tabpanel" aria-label="Genel">
+          <div class="set-section">
+            <h3 class="h3">Arayüz</h3>
+            <div class="set-card">
+              <div class="frow" data-q="arayüz dili language english russian spanish italian korean turkish chinese">
+                <div class="lb"><b>Arayüz dili</b>
+                  <span class="hnt">Tüm panel sayfaları. Değiştirince sayfa yeni dilde yeniden yüklenir.</span></div>
+                <div class="ctl">
+                  <select id="ui-lang-sel" aria-label="Arayüz dili">
+                    <option value="ru">Русский</option><option value="en">English</option><option value="es">Español</option>
+                    <option value="it">Italiano</option><option value="ko">한국어</option><option value="tr">Türkçe</option><option value="zh">中文</option>
+                  </select>
+                </div>
+              </div>
+              <div class="frow" data-q="tema koyu açık renk görünüm">
+                <div class="lb"><b>Tema</b>
+                  <span class="hnt">Ayarlarda saklanır ve yeniden başlatmalarda korunur.</span></div>
+                <div class="ctl">
+                  <select id="theme-sel" aria-label="Tema">
+                    <option value="dark">Koyu</option><option value="light">Açık</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="set-section">
+            <h3 class="h3">Pencere ve başlatma</h3>
+            <div class="set-card">
+              <div class="frow" id="win-card" data-q="pencere kapat tray küçült bitir program davranış" style="display:none">
+                <div class="lb"><b>Pencere kapatılırken</b>
+                  <span class="hnt">Tray'dan «Çıkış» her iki modda da çalışır. Ayar settings.json içindedir.</span></div>
+                <div class="ctl">
+                  <select id="win-close-sel" aria-label="Pencere kapatılırken">
+                    <option value="tray">Tray'e küçült</option>
+                    <option value="quit">Programı kapat</option>
+                  </select>
+                </div>
+              </div>
+              <div class="frow" data-q="kısayol başlat menu uygulamalar hızlı başlat">
+                <div class="lb"><b>Sistem kısayolu</b>
+                  <span class="hnt">Yöneticinin sistem menüsünden hızlı başlatılması.</span></div>
+                <div class="ctl">
+                  <span class="pill gray" id="lnk-status"><i class="dot"></i>—</span>
+                  <button class="btn" id="lnk-btn">Kısayol oluştur</button>
+                </div>
+              </div>
+              <div class="info-cell" id="lnk-cell-lnx" style="margin:0 18px 14px">
+                <div class="k">Linux</div>
+                <div class="v mono" style="font-size:12.5px;font-weight:400">~/.local/share/applications/basalt-manager.desktop — «Uygulamalar» menüsünde görünür</div>
+              </div>
+              <div class="info-cell" id="lnk-cell-win" style="margin:0 18px 14px;display:none">
+                <div class="k">Windows</div>
+                <div class="v mono" style="font-size:12.5px;font-weight:400">«Başlat» menüsü kısayolu — «Basalt Manager»</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= Motor ================= -->
+        <div class="set-panel" id="p-engine" role="tabpanel" aria-label="Motor" hidden>
+          <div class="set-section">
+            <h3 class="h3">Kurulu motor</h3>
+            <div class="set-card">
+              <div class="frow" data-q="motor sürüm kurulu çatal grafik kartı compute capability">
+                <div class="lb"><b>Geçerli sürüm</b>
+                  <span class="hnt">Çatal grafik kartınıza göre seçilir.</span></div>
+                <div class="ctl">
+                  <span class="val" id="upd-inst">—</span>
+                  <span class="pill gray" id="upd-pill"><i class="dot"></i>—</span>
+                  <span class="pill gray" id="upd-fork" style="display:none"></span>
+                </div>
+              </div>
+              <div class="frow" data-q="son sürüm kontrol edildi">
+                <div class="lb"><b>Son sürüm</b></div>
+                <div class="ctl"><span class="val" id="upd-latest">—</span></div>
+              </div>
+              <div class="frow" data-q="güncelle motor kontrol sunucu yeniden başlat">
+                <div class="lb"><b>Güncelleme <span data-fork="1">Basalt</span></b>
+                  <span class="hnt">Yalnızca <span class="mono" data-repo="1">Basalt</span> çatalından. Güncelleme sunucuyu durdurur, motoru değiştirir ve yeniden başlatır. Modeller ve ayarlar etkilenmez. En çok 6 saatte bir kontrol edilir.</span></div>
+                <div class="ctl">
+                  <button class="btn" id="upd-check">Kontrol et</button>
+                  <button class="btn primary" id="upd-btn" disabled>Güncelle</button>
+                </div>
+              </div>
+              <div class="frow" data-q="otomatik kontrol başlangıçta bildirim">
+                <div class="lb"><b>Başlangıçta güncellemeleri kontrol et</b>
+                  <span class="hnt">Yeni sürüm çıkarsa seni bilgilendireceğiz.</span></div>
+                <div class="ctl"><span class="sw" id="upd-auto-sw" title="Yönetici başlarken motor sürümünü hızlıca kontrol et"></span></div>
+              </div>
+              <div id="upd-prog" style="display:none;padding:0 18px 14px">
+                <div class="mut small" id="upd-phase" style="margin-bottom:6px"></div>
+                <div class="bar"><i id="upd-bar" style="width:0%"></i></div>
+              </div>
+            </div>
+          </div>
+          <div class="set-section">
+            <h3 class="h3">Sürüm deposu</h3>
+            <div class="set-card">
+              <div class="frow" data-q="sürüm arşivleri diskte geri alma önceki sürüm">
+                <div class="lb"><b>Diskteki arşivler</b>
+                  <span class="hnt">Son üç sürümü tutarız (arşiv ~84 MB her biri). Geri alma yalnızca motor dosyalarını değiştirir.</span></div>
+                <div class="ctl">
+                  <select id="ver-store-sel" class="vsel"></select>
+                  <button class="btn tiny" id="ver-store-sw" disabled>Geri al</button>
+                  <button class="btn tiny danger" id="ver-store-del" disabled>Sil</button>
+                  <button class="btn tiny danger" id="ver-del-all">Tümünü sil</button>
+                </div>
+              </div>
+              <div class="frow" data-q="kullanılabilir sürümler çatal kur listele sürüm">
+                <div class="lb"><b>Kullanılabilir sürümler</b>
+                  <span class="hnt"><span class="mono" data-repo="1">Basalt</span> çatalının tüm sürümleri, en yeni önce.</span></div>
+                <div class="ctl">
+                  <select id="ver-avail-sel" class="vsel"></select>
+                  <button class="btn tiny" id="ver-avail-sw" disabled>Kur</button>
+                  <button class="btn tiny" id="ver-refresh">Listeyi yenile</button>
+                </div>
+              </div>
+              <div class="mut small" id="ver-avail-hint" style="padding:0 18px 12px"></div>
+              <div id="ver-prog" style="display:none;padding:0 18px 14px">
+                <div class="mut small" id="ver-phase" style="margin-bottom:6px"></div>
+                <div class="bar"><i id="ver-bar" style="width:0%"></i></div>
+              </div>
+            </div>
+            <details class="disclosure">
+              <summary>Ek</summary>
+              <div class="set-card">
+                <div class="frow" data-q="şu anda kurulu sürüm çatal">
+                  <div class="lb"><b>Şu anda kurulu</b></div>
+                  <div class="ctl">
+                    <span class="val" id="ver-active">—</span>
+                    <span class="pill gray" id="vers-fork" style="display:none"></span>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <!-- ================= Modeller ================= -->
+        <div class="set-panel" id="p-models" role="tabpanel" aria-label="Modeller" hidden>
+          <div class="set-section">
+            <h3 class="h3">Modeller klasörü</h3>
+            <div class="set-card">
+              <div class="frow" data-q="modeller klasörü disk yol kurulu models directory">
+                <div class="lb"><b>Geçerli klasör</b>
+                  <span class="hnt">Kurulu .basalt modellerin diskte bulunduğu yer.</span></div>
+                <div class="ctl">
+                  <span class="val" id="folder-cur">—</span>
+                  <button class="btn" id="folder-edit">Klasörü değiştir</button>
+                </div>
+              </div>
+              <div id="folder-new" style="display:none;padding:0 18px 14px">
+                <label class="field" style="max-width:420px">Yeni klasör
+                  <input id="folder-path" placeholder="~/Data/basalt-models">
+                </label>
+                <div class="alert warn" id="folder-warn">⚠ Kurulu modeller yeni klasöre <b>kopyalanacak</b> — kopyalama sırasında disk alanı ikiye katlanır. Eski klasör olduğu gibi bırakılabilir veya kopyalama sonrası silinebilir.</div>
+                <div style="display:flex;gap:8px;margin-top:12px">
+                  <button class="btn primary" id="folder-move" style="display:none">Modelleri kopyala</button>
+                  <button class="btn" id="folder-move-rm" style="display:none">Kopyala ve eskisini sil</button>
+                </div>
+                <div id="moves-prog" style="display:none;margin-top:13px">
+                  <div class="mut small" id="moves-phase" style="margin-bottom:6px"></div>
+                  <div class="bar"><i id="moves-bar" style="width:0%"></i></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= Güncellemeler ================= -->
+        <div class="set-panel" id="p-updates" role="tabpanel" aria-label="Güncellemeler" hidden>
+          <div class="set-section">
+            <h3 class="h3">Yönetici</h3>
+            <div class="set-card">
+              <div class="frow" data-q="yönetici güncelleme sürüm github sürüm kontrol indir kur">
+                <div class="lb"><b>Yönetici güncellemesi</b>
+                  <span class="hnt">GitHub'daki yönetici sürümleri. En çok 6 saatte bir kontrol edilir.</span></div>
+                <div class="ctl">
+                  <span class="pill gray" id="mup-pill"><i class="dot"></i>—</span>
+                  <button class="btn" id="mup-check">Kontrol et</button>
+                  <button class="btn primary" id="mup-dl" disabled>İndir</button>
+                  <button class="btn" id="mup-apply" disabled>Şimdi kur</button>
+                </div>
+              </div>
+              <div class="mut small" id="mup-note" style="padding:0 18px 12px"></div>
+              <div class="info-grid" style="margin:0 18px 14px">
+                <div class="info-cell"><div class="k">Kurulu</div><div class="v mono" id="mup-ver">—</div></div>
+                <div class="info-cell"><div class="k">Son sürüm</div><div class="v mono" id="mup-latest">—</div></div>
+                <div class="info-cell"><div class="k">Sürüm dosyası</div><div class="v mono" id="mup-file">—</div></div>
+                <div class="info-cell"><div class="k">Mod</div><div class="v mono" id="mup-mode">—</div></div>
+              </div>
+              <div class="frow" data-q="yönetici otomatik kontrol başlangıçta bildirim">
+                <div class="lb"><b>Başlangıçta yönetici güncellemelerini kontrol et</b>
+                  <span class="hnt">Yeni sürüm çıkarsa seni bilgilendireceğiz.</span></div>
+                <div class="ctl"><span class="sw" id="mup-auto-sw" title="Yönetici başlarken yönetici sürümünü hızlıca kontrol et"></span></div>
+              </div>
+              <div id="mup-prog" style="display:none;padding:0 18px 14px">
+                <div class="mut small" id="mup-phase" style="margin-bottom:6px"></div>
+                <div class="bar"><i id="mup-bar" style="width:0%"></i></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= Hakkında ================= -->
+        <div class="set-panel" id="p-about" role="tabpanel" aria-label="Hakkında" hidden>
+          <div class="set-section">
+            <h3 class="h3">Basalt Manager</h3>
+            <div class="set-card">
+              <div class="about-brand">
+                <svg width="34" height="38" viewBox="0 0 34 38" aria-hidden="true">
+                  <path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="#f2662b" stroke-width="2"/>
+                  <path d="M17 10 L24.5 14.2 L24.5 22.8 L17 27 L9.5 22.8 L9.5 14.2 Z" fill="rgba(242,102,43,.28)" stroke="#ffc566" stroke-width="1.4"/>
+                </svg>
+                <div>
+                  <div class="n">Basalt Manager</div>
+                  <div class="d">yerel LLM sunucusu paneli</div>
+                </div>
+              </div>
+              <div class="frow" data-q="yönetici sürümü">
+                <div class="lb"><b>Yönetici sürümü</b></div>
+                <div class="ctl"><span class="val" id="about-mver">—</span></div>
+              </div>
+              <div class="frow" data-q="motor sürüm çatal">
+                <div class="lb"><b>Motor <span data-fork="1">Basalt</span></b></div>
+                <div class="ctl"><span class="val mono" id="about-eng">—</span></div>
+              </div>
+              <div class="frow" data-q="motor klasörü dizin yol">
+                <div class="lb"><b>Motor klasörü</b></div>
+                <div class="ctl"><span class="val" id="about-edir">—</span></div>
+              </div>
+              <div class="frow" data-q="modeller klasörü yol">
+                <div class="lb"><b>Modeller klasörü</b></div>
+                <div class="ctl"><span class="val" id="about-mdir">—</span></div>
+              </div>
+              <div class="frow" data-q="lisans mit haklar">
+                <div class="lb"><b>Lisans</b></div>
+                <div class="ctl"><span class="val">MIT</span></div>
+              </div>
+              <div class="frow" data-q="depo github kaynak kodu">
+                <div class="lb"><b>Kaynak kodu</b></div>
+                <div class="ctl"><a class="mono" style="font-size:12.5px" href="https://github.com/MoonHunterVIP/basalt-manager">github.com/MoonHunterVIP/basalt-manager</a></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /set-body -->
+
+      <!-- результаты поиска -->
+      <div id="set-results" style="display:none">
+        <div class="set-section" id="sr-sections-wrap" style="display:none">
+          <h3 class="h3">Bölümler</h3>
+          <div class="set-card sr-panels" id="sr-panels"></div>
+        </div>
+        <div class="set-section">
+          <h3 class="h3">Bulunan ayarlar</h3>
+          <div class="set-card" id="sr-fields"></div>
+        </div>
+        <p class="mut small set-empty" id="sr-empty" style="display:none">Aramaya uyan ayar yok.</p>
+      </div>
+
+    </div><!-- /set-pane -->
+  </div>
+</section>
+
+      <footer class="foot" id="foot">Basalt Manager</footer>
+    </div>
+  </main>
+</div>
+
+<!-- ============ мастер первого запуска (чистая система) ============ -->
+<div class="wz-mask" id="wizard" style="display:none">
+  <div class="wz-card">
+    <div class="wz-head">
+      <svg width="34" height="38" viewBox="0 0 34 38" aria-hidden="true">
+        <path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="#f2662b" stroke-width="2"/>
+        <path d="M17 10 L24.5 14.2 L24.5 22.8 L17 27 L9.5 22.8 L9.5 14.2 Z" fill="rgba(242,102,43,.28)" stroke="#ffc566" stroke-width="1.4"/>
+      </svg>
+      <div>
+        <div class="n">Basalt Manager — ilk başlatma</div>
+        <div class="d" id="wz-sub">yerel sunucuyu yapılandırır</div>
+      </div>
+    </div>
+    <div id="wz-body"></div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+/* ================= хелперы ================= */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+/* ===== тема (тёмная/светлая): переключатель в сайдбаре над блоком «Этот ПК» =====
+   Режим хранится в localStorage("basalt-theme") и в data-theme на <html>;
+   ранний скрипт в <head> ставит атрибут до отрисовки CSS — вспышки нет. */
+const ICO_SUN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const ICO_MOON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+function themeApply(mode) {
+  document.documentElement.classList.add("theme-switching");
+  document.documentElement.dataset.theme = mode;
+  void document.documentElement.offsetHeight; /* принудительный reflow */
+  document.documentElement.classList.remove("theme-switching");
+  try { localStorage.setItem("basalt-theme", mode); } catch (e) {}
+  const ts = $("#theme-sel");
+  if (ts) ts.value = mode;
+  const lbl = $("#theme-label");
+  if (lbl) lbl.textContent = mode === "light" ? "Açık" : "Koyu";
+  const ico = $("#theme-ico");
+  if (ico) ico.innerHTML = mode === "light" ? ICO_SUN : ICO_MOON;
+  /* inline-градиенты цифр зависят от темы (блик к белому или к тёмному
+     тексту) — переставляем стили по последним нагрузкам; monNum сам
+     снимает переливание там, где нагрузка мала */
+  for (const id in NUM_LOAD) {
+    if (NUM_LOAD[id] != null) monNum(id, NUM_LOAD[id]);
+  }
+}
+function initTheme() {
+  themeApply(document.documentElement.dataset.theme === "light" ? "light" : "dark");
+  const btn = $("#theme-toggle");
+  if (btn) btn.addEventListener("click", () =>
+    themeApply(document.documentElement.dataset.theme === "light" ? "dark" : "light"));
+}
+const GIB = 1073741824;
+function gib(bytes, d = 1) { return (bytes / GIB).toFixed(d) + " GB"; }
+function fmtCtx(v) { return v >= 1048576 ? "1M" : Math.round(v / 1024) + "K"; }
+function plural(n, one, few, many) {
+  if (n % 10 === 1 && n % 100 !== 11) return one;
+  if (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) return few;
+  return many;
+}
+async function api(path, body) {
+  const r = await fetch(path, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body || {}),
+  });
+  return r.json();
+}
+function toast(kind, text) {
+  const t = document.createElement("div");
+  t.className = "toast " + kind;
+  t.textContent = text;
+  $("#toasts").appendChild(t);
+  setTimeout(() => t.remove(), 3800);
+}
+
+/* ================= состояние UI (выборы пользователя живут между опросами) ================= */
+let S = null;               // последний снимок /api/state
+let booted = false;         // первый снимок получен
+let updNotified = false;    // уведомление о найденном обновлении показано (на этой странице)
+let modelSel = null;        // выбранная модель (имя файла)
+let ctxSel = null;          // выбранный контекст (токены)
+let kvSel = "nvfp4";        // выбранный тип KV-кэша
+let vramFull = true;        // true = «Вся память», false = «Запас 20%»
+let visionOn = false;       // видение во форме запуска (включено = "dynamic")
+let visionModel = null;     // для какой модели сохранено состояние visionOn
+let catQ = "";              // фильтр каталога
+const catOpen = new Set();  // раскрытые семьи (аккордеон каталога)
+let netMode = "local", netPort = 8080, keyOn = false, netDirty = false;
+let keyVal = "";            // значение ключа в поле ввода
+let logCache = null;        // журнал — перерисовываем только при изменении
+let dlDoneShown = new Set();   // о каких окончаниях закачки уже сообщали
+let dlErrShown = new Set();    // о каких ошибках загрузки уже сообщали
+let busyAct = false;        // действие выполняется — кнопки на время выключены
+let moveMsgShown = null;    // итог копирования моделей — тостим один раз
+let moveErrShown = null;
+
+/* ================= мониторинг: 5 карточек ================= */
+const METRICS = [
+  {id: "cpu",  title: "Süreççi",           hist: [], max: 100},
+  {id: "ram",  title: "Sistem bellek",  hist: [], max: 0},
+  {id: "vram", title: "Video bellek",         hist: [], max: 0},
+  {id: "gpu",  title: "GPU yükleme",        hist: [], max: 100},
+  {id: "disk", title: "Disk · okuma", hist: [], max: 40},
+];
+/* ===== стиль главных цифр карточек мониторинга =====
+   monNum(id, load): при нагрузке до 0.45 — сплошной оранжевый; выше —
+   переливание «оранжевый к блику» (тёмная тема: к белому, светлая: к
+   тёмному тексту), сила и скорость растут с нагрузкой — мягко, без
+   резкого мигания. monPlain(id, cls): цифра без переливания — «n-on»
+   (активно, оранжевая) или «n-idle» (простой/пусто, серая). NUM_LOAD
+   хранит последние нагрузки, чтобы themeApply переставила inline-
+   градиенты при смене темы (цвета блика зависят от темы). */
+const NUM_LOAD = {};
+const ENG_LAST = {gen: null, read: null};   // последние известные скорости движка
+function mixHex(a, b, t) {
+  const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+  const ch = sh => Math.round(((pa >> sh) & 255) * (1 - t) + ((pb >> sh) & 255) * t);
+  return "#" + ((1 << 24) + (ch(16) << 16) + (ch(8) << 8) + ch(0)).toString(16).slice(1);
+}
+function monNum(id, load) {
+  const el = document.getElementById("mv-" + id);
+  if (!el) return;
+  NUM_LOAD[id] = load;
+  el.classList.remove("n-shim", "n-on", "n-idle");
+  el.style.backgroundImage = "";
+  el.style.backgroundSize = "";
+  el.style.animation = "";
+  if (!(load >= 0.45)) {            // мало (или нет данных) — сплошной оранжевый
+    el.classList.add("n-on");
+    return;
+  }
+  const k = Math.min(1, Math.max(0, (load - 0.45) / 0.55));   // сила 0..1
+  const light = document.documentElement.dataset.theme === "light";
+  const base = light ? "#e05a1f" : "#f2662b";                 // --e2 темы
+  const hl = light ? "#20293a" : "#ffffff";                   // блик темы
+  const band = mixHex(base, hl, 0.35 + 0.55 * k);
+  el.classList.add("n-shim");
+  el.style.backgroundImage = "linear-gradient(100deg," + base + " 34%," +
+    band + " 50%," + base + " 66%)";
+  el.style.backgroundSize = "300% 100%";
+  el.style.animation = "nsh " + (3.6 - 2 * k).toFixed(2) + "s linear infinite";
+}
+function monPlain(id, cls) {
+  const el = document.getElementById("mv-" + id);
+  if (!el) return;
+  NUM_LOAD[id] = null;
+  el.classList.remove("n-shim", "n-on", "n-idle");
+  el.style.backgroundImage = "";
+  el.style.backgroundSize = "";
+  el.style.animation = "";
+  el.classList.add(cls);
+}
+function monBuild() {
+  $("#mon-grid").innerHTML = METRICS.map(m => `
+    <div class="mon-card">
+      <svg class="hx" width="72" height="80" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="1" opacity=".18"/></svg>
+      <div class="mt">${m.title}</div>
+      <div class="mv" id="mv-${m.id}">—</div>
+      <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
+        <path id="spa-${m.id}" fill="url(#sparkgrad)" opacity=".3"></path>
+        <polyline id="spl-${m.id}" fill="none" stroke="var(--e2)" stroke-width="1.4" stroke-linejoin="round"></polyline>
+      </svg>
+      <div class="mc" id="mc-${m.id}">—</div>
+    </div>`).join("");
+}
+function sparkSet(id, hist, max) {
+  /* спарклайна из готового массива значений (история движка приходит с сервера) */
+  const poly = document.getElementById("spl-" + id);
+  const area = document.getElementById("spa-" + id);
+  if (!poly || !area) return;
+  if (!hist || hist.length < 2) {
+    poly.setAttribute("points", "");
+    area.setAttribute("d", "");
+    return;
+  }
+  const pts = hist.map((v, i) => {
+    const x = i / (hist.length - 1) * 100;
+    const norm = max > 0 ? v / max : 0;
+    const y = 28 - Math.max(0, Math.min(1, norm)) * 26;
+    return x.toFixed(1) + "," + y.toFixed(1);
+  }).join(" ");
+  poly.setAttribute("points", pts);
+  area.setAttribute("d", "M0,30 L" + pts + " L100,30 Z");
+}
+function updSpark(m) { sparkSet(m.id, m.hist, m.max); }
+function pushHist(m, v) {
+  m.hist.push(v);
+  if (m.hist.length > 40) m.hist.shift();
+}
+function renderMon(s) {
+  const hw = s.hw, cpu = hw.cpu, ram = hw.ram, gpu = hw.gpu, dk = hw.disk;
+  const vals = {
+    cpu:  cpu.pct,
+    ram:  (ram.total - ram.free) / GIB,
+    vram: gpu.mem_used != null ? gpu.mem_used / GIB : 0,
+    gpu:  gpu.util != null ? gpu.util : 0,
+    disk: dk.read_mb || 0,
+  };
+  const caps = {
+    cpu:  (cpu.cores || "?") + " çekirdekler · " + (cpu.model || "CPU"),
+    ram:  gib(ram.total, 0) + " · kullanıldı ~" + Math.round(100 * (ram.total - ram.free) / ram.total) + " %",
+    vram: gpu.mem_total ? gib(gpu.mem_total, 0) + " · kullanıldı ~" +
+          Math.round(100 * gpu.mem_used / gpu.mem_total) + " %" : "GPU yok",
+    gpu:  gpu.name || "GPU yok",
+    disk: "yükleniyor " + dk.pct + " % · " + dk.mount + " · " + dk.fs,
+  };
+  /* нагрузка 0..1 для силы переливания цифр: процессор и GPU — своя
+     загрузка, память — занятое/всего, чтение диска — относительно 200 МБ/с
+     (порог «большого числа»: тихое чтение — сплошной оранжевый) */
+  const loads = {
+    cpu:  (cpu.pct || 0) / 100,
+    ram:  ram.total ? (ram.total - ram.free) / ram.total : 0,
+    vram: gpu.mem_used != null && gpu.mem_total ? gpu.mem_used / gpu.mem_total : 0,
+    gpu:  (gpu.util != null ? gpu.util : 0) / 100,
+    disk: Math.min(1, (dk.read_mb || 0) / 200),
+  };
+  METRICS.forEach(m => {
+    const v = vals[m.id];
+    if (m.id === "ram") m.max = ram.total / GIB;
+    if (m.id === "vram") m.max = gpu.mem_total ? gpu.mem_total / GIB : 1;
+    if (m.id === "disk") m.max = Math.max(40, ...m.hist, vals.disk);
+    pushHist(m, v);
+    const el = document.getElementById("mv-" + m.id);
+    if (el) el.textContent = m.id === "disk"
+      ? Math.round(vals.disk) + " MB/s"  /* слово «чтение» уже в заголовке карточки */
+      : (m.id === "ram" || m.id === "vram" ? v.toFixed(1) + " GB" : Math.round(v) + " %");
+    monNum(m.id, loads[m.id]);
+    const ce = document.getElementById("mc-" + m.id);
+    if (ce) ce.textContent = caps[m.id];
+    updSpark(m);
+  });
+  $("#mon-gpu").textContent = gpu.name
+    ? gpu.name + (gpu.mem_total ? " · " + (gpu.mem_total / GIB).toFixed(0) + " GB" : "")
+    : "GPU bulunamadı";
+}
+
+/* ================= главная: статус сервера и модели (сайдбар) ================= */
+function loadNote(e) {
+  /* «загрузка N % · X.X GiB» по данным движка (live.load); если процент ещё
+     не посчитан (kind=wake или первая секунда) — просто «загрузка…» */
+  const ld = e && e.load;
+  if (ld && ld.percent != null) {
+    return "yükleniyor " + ld.percent + " %" + (ld.gib != null ? " · " + ld.gib.toFixed(1) + " GiB" : "");
+  }
+  return "yükleniyor…";
+}
+function renderStatus(s) {
+  const srv = document.getElementById("ss-server");
+  const mod = document.getElementById("ss-model");
+  if (!srv || !mod) return;
+  const e = s.engine || {};
+  if (s.server.running && s.server.ready) {
+    srv.className = "v ok";
+    srv.innerHTML = '<i class="dot"></i>çalışıyor';
+    if (e.ok && e.model) {
+      const ctx = e.context ? " · " + Math.round(e.context / 1024) + "K" : "";
+      if (e.state === "loading") {
+        /* имя модели и статус загрузки — двумя строками: длинное имя
+           переносится целиком, «загрузка N % · X GiB» не обрезается;
+           полное имя — во всплывающей подсказке (title) */
+        mod.className = "v warn mcol";
+        mod.innerHTML = '<span class="m-name" title="' + esc(e.model) + '">' + esc(e.model) + "</span>"
+          + '<span class="m-sub">' + esc(loadNote(e)) + "</span>";
+      } else {
+        mod.className = "v ok mcol";
+        mod.innerHTML = '<span class="m-name" title="' + esc(e.model + ctx) + '">' + esc(e.model + ctx) + "</span>";
+      }
+    } else if (e.ok) {
+      mod.className = "v warn mcol";
+      mod.innerHTML = '<span class="m-sub">' + esc(loadNote(e)) + "</span>";
+    } else {
+      mod.className = "v warn";
+      mod.textContent = "motor yanıt vermiyor";
+    }
+  } else if (s.server.running) {
+    srv.className = "v warn";
+    srv.innerHTML = '<i class="dot"></i>başlatılıyor…';
+    mod.className = "v";
+    mod.textContent = "—";
+  } else {
+    srv.className = "v off";
+    srv.innerHTML = '<i class="dot"></i>durdu';
+    mod.className = "v off";
+    mod.textContent = "başlatılmadı";
+  }
+}
+
+/* ================= главная: графики движка ================= */
+function renderEng(s) {
+  const e = s.engine || {};
+  const set = (id, txt) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = txt;
+  };
+  const bar = document.getElementById("ebar-expv");
+  if (!e.ok) {
+    ENG_LAST.gen = null;          /* движок отвалился — скорости запоминаем заново */
+    ENG_LAST.read = null;
+    set("mv-engen", "—");
+    monPlain("engen", "n-idle");
+    set("mc-engen", "motor yanıt vermiyor");
+    set("mv-engread", "—");
+    monPlain("engread", "n-idle");
+    set("mc-engread", "motor yanıt vermiyor");
+    set("mv-eexpv", "—");
+    monPlain("eexpv", "n-idle");
+    set("mc-eexpv", "—");
+    set("mv-eexpr", "—");
+    monPlain("eexpr", "n-idle");
+    set("mc-eexpr", "—");
+    sparkSet("engen", [], 1);
+    sparkSet("engread", [], 1);
+    if (bar) bar.style.width = "0";
+    const rb0 = document.getElementById("ebar-eexpr");
+    if (rb0) rb0.style.width = "0";
+    return;
+  }
+  const gen = e.tok_s;
+  if (gen != null) ENG_LAST.gen = gen;
+  const rd = e.prefill_tok_s;
+  if (rd != null) ENG_LAST.read = rd;
+  /* проценты загрузки модели живут в пилюле у кнопки запуска (renderLaunch);
+     в карточке генерации — только скорость: при загрузке — «—», при
+     генерации — оранжевая текущая, при простое — последняя известная
+     серым (отличается от цвета активных цифр) */
+  if (e.state === "loading") {
+    set("mv-engen", "—");
+    monPlain("engen", "n-idle");
+  } else if (gen != null) {
+    set("mv-engen", Math.round(gen) + " tok/s");
+    monPlain("engen", "n-on");
+  } else {
+    set("mv-engen", ENG_LAST.gen != null ? Math.round(ENG_LAST.gen) + " tok/s" : "bekleme");
+    monPlain("engen", "n-idle");
+  }
+  set("mc-engen", "en iyi: " + (e.best_decode != null ? Math.round(e.best_decode) + " tok/s" : "—")
+    + (e.phase ? " · " + e.phase : "")
+    + (e.requests != null ? " · istekleri: " + e.requests : ""));
+  const hg = e.history_tok_s || [];
+  sparkSet("engen", hg, Math.max(10, ...hg));
+  if (rd != null) {
+    set("mv-engread", Math.round(rd) + " tok/s");
+    monPlain("engread", "n-on");
+  } else if (ENG_LAST.read != null) {
+    set("mv-engread", Math.round(ENG_LAST.read) + " tok/s");
+    monPlain("engread", "n-idle");
+  } else {
+    set("mv-engread", "—");
+    monPlain("engread", "n-idle");
+  }
+  set("mc-engread", "en iyi okuma: " + (e.best_prefill != null ? Math.round(e.best_prefill) + " tok/s" : "—"));
+  const hp = e.history_prefill || [];
+  sparkSet("engread", hp, Math.max(10, ...hp));
+  const slots = e.expert_slots, tot = e.expert_total;
+  /* карточки экспертов — ровно оранжевые, без переливания: это ёмкость,
+     а не нагрузка */
+  if (e.expert_cache_gib != null) {
+    set("mv-eexpv", e.expert_cache_gib + " GB");
+    monPlain("eexpv", "n-on");
+  } else {
+    set("mv-eexpv", "—");
+    monPlain("eexpv", "n-idle");
+  }
+  set("mc-eexpv", slots != null && tot ? "uzman slotları: " + slots + "dan " + tot : "—");
+  if (bar) bar.style.width = (slots && tot ? Math.round(100 * slots / tot) : 0) + "%";
+  if (e.ram_experts_gib != null) {
+    set("mv-eexpr", e.ram_experts_gib + " GB");
+    monPlain("eexpr", "n-on");
+  } else {
+    set("mv-eexpr", "—");
+    monPlain("eexpr", "n-idle");
+  }
+  /* полоса «в ОЗУ» — точное дополнение полосы «в VRAM»: слоты, не живущие на
+     GPU, обслуживаются из ОЗУ; подпись «вне VRAM» честна и при файловом tiers */
+  const rslots = slots != null && tot ? Math.max(0, tot - slots) : null;
+  const rbar = document.getElementById("ebar-eexpr");
+  if (rbar) rbar.style.width = (rslots != null && tot ? Math.round(100 * rslots / tot) : 0) + "%";
+  set("mc-eexpr", rslots != null && tot && e.ram_experts_gib
+    ? "VRAM dışında uzman slotları: " + rslots + "dan " + tot
+    : e.ram_experts_gib ? "VRAM dışında uzmanlar" : "VRAM'eki tüm uzmanlar");
+}
+
+const KV_HINT = {
+  fp16: "fp16 — en yüksek KV kalitesi, ama daha fazla bellek",
+  f32: "f32 — en yüksek doğruluk, daha fazla bellek",
+  int8: "int8 — kalite ve bellek dengesi",
+  fp8: "fp8 — int8 gibi, yeni GPU'lerde destekleniyor",
+  nvfp4: "nvfp4 — KV sıkıştırma 4 bit: bellek tasarrufu sağlar, kalite neredeyse fp16",
+  k8v4: "k8v4 — 8 bit anahtarlar, 4 bit değerler",
+  k8v5: "k8v5 — 8 bit anahtarlar, 5 bit değerler",
+};
+const KV_ORDER = ["fp16", "f32", "int8", "fp8", "nvfp4", "k8v4", "k8v5"];
+
+function vramTotalGib(s) {
+  const t = s.hw.gpu.mem_total;      // байты (gpu_info переводит MiB в байты)
+  return t ? t / GIB : null;
+}
+function reserveMib() {
+  if (vramFull) return 0;
+  const t = S ? vramTotalGib(S) : null;
+  return t ? Math.round(t * 1024 * 0.2) : 0;
+}
+function selInstalled() {
+  return S.models.installed.find(m => m.name === modelSel) || {};
+}
+function visionSavedOn(m) {   // видение включено в конфиге модели?
+  return !(m.vision == null || String(m.vision).toLowerCase() === "off");
+}
+function launchParams() {
+  const inst = selInstalled();
+  return {
+    file: modelSel,
+    alias: inst.alias || "basalt",
+    max_context: ctxSel,
+    kv: kvSel,
+    vram_reserve_mib: reserveMib(),
+    vision: visionOn,
+  };
+}
+function paramsDirty() {
+  const l = S.launch;
+  const sel = selInstalled();
+  return modelSel !== l.file || ctxSel !== l.ctx || kvSel !== l.kv
+    || reserveMib() !== (l.reserve_mib || 0)
+    || (sel.name && visionOn !== visionSavedOn(sel));
+}
+function renderLaunch(s) {
+  const inst = s.models.installed;
+  /* модель: сохраняем выбор, пока файл есть в списке */
+  /* выбор модели держим пользовательский, но если его нет или он больше не
+     действителен (скачали первую модель, файл удалили) — берём модель из
+     конфига движка, а иначе первую установленную */
+  if (!modelSel || !inst.some(m => m.name === modelSel))
+    modelSel = (inst.some(m => m.name === s.launch.file) && s.launch.file)
+      || (inst[0] && inst[0].name) || null;
+  $("#q-model").innerHTML = inst.length
+    ? inst.map(m => `<option value="${esc(m.name)}" ${m.name === modelSel ? "selected" : ""}>${esc(m.name)} · ${m.human}</option>`).join("")
+    : '<option value="">— modeller yok —</option>';
+  const sel = inst.find(m => m.name === modelSel);
+  $("#launch-size").textContent = sel ? sel.human : "—";
+
+  /* контекст: варианты из совета бэкенда, рекомендация под это железо */
+  const a = s.launch.advice || {};
+  const opts = (a.options || []).slice();
+  /* контекст — та же логика: до первой модели вариантов не было вовсе, и он
+     так и оставался пустым; берём сохранённый, если он поддерживается,
+     иначе рекомендованный под это железо, иначе самый большой */
+  if (!ctxSel || !opts.includes(ctxSel))
+    ctxSel = (opts.includes(s.launch.ctx) && s.launch.ctx) || a.recommend
+      || (opts.length ? opts[opts.length - 1] : null);
+  $("#q-ctx").innerHTML = opts.length
+    ? opts.map(v => `<option value="${v}" ${v === ctxSel ? "selected" : ""}>${fmtCtx(v)}</option>`).join("")
+    : '<option value="">—</option>';
+  const hints = [];
+  if (a.recommend) hints.push(fmtCtx(a.recommend) + " — bu donunca önerilir");
+  if (a.model_max) hints.push("maksimum modeller: " + fmtCtx(a.model_max));
+  $("#ctx-hint").textContent = hints.join(" · ");
+
+  /* видеопамять: два положения + подсказка резерва */
+  if (!booted) vramFull = !(s.launch.reserve_mib > 0);
+  document.querySelectorAll("#vram-seg button").forEach(b =>
+    b.classList.toggle("on", (b.dataset.v === "full") === vramFull));
+  const vt = vramTotalGib(s);
+  $("#vram-hint").textContent = !vt
+    ? "GPU bulunamadı — rezerv uygulanmıyor"
+    : vramFull
+      ? "rezerv 0 — model tüm VRAM'yi dolduruyor (" + vt.toFixed(0) + " GB)"
+      : "rezerv ≈" + (vt * 0.2).toFixed(1) + " GB — %20 " + vt.toFixed(0) + " GB VRAM";
+
+  /* KV-кэш */
+  if (!booted) kvSel = s.launch.kv || "nvfp4";
+  if (!KV_ORDER.includes(kvSel)) kvSel = s.launch.kv || "nvfp4";
+  $("#kv-seg").innerHTML = KV_ORDER.map(k =>
+    `<button class="${k === kvSel ? "on" : ""}" data-k="${k}">${k}</button>`).join("");
+  $("#kv-hint").textContent = KV_HINT[kvSel] || "";
+
+  /* видение: переключатель принадлежит выбранной модели — при смене модели
+     состояние заново инициализируется из её конфига; движок видит картинки
+     только при включённом видении (ключ "vision" в записи модели) */
+  if (modelSel !== visionModel) {
+    visionModel = modelSel;
+    visionOn = sel ? visionSavedOn(sel) : false;
+  }
+  const vok = sel ? sel.vision_ok : null;
+  const vsw = $("#q-vision");
+  vsw.classList.toggle("on", visionOn && vok !== false);
+  vsw.classList.toggle("dis", !sel || vok === false);
+  $("#vision-hint").textContent =
+    !sel ? "model seçilmedi"
+    : vok === false ? "bu model görüntüleri anlamıyor (sadece metin)"
+    : vok === null ? "görme yeteneği tanımsız — motor başlatmada kontrol edilecek"
+    : visionOn ? "model görüntüleri anlar — kodlayıcı gerekli olduğunda etkinleşir"
+    : "görme devre dışı — model yalnızca metin yanıt verir";
+
+  /* статус и кнопка */
+  const st = $("#q-status");
+  if (s.server.running && s.server.ready) {
+    st.className = "pill ok";
+    st.innerHTML = '<i class="dot"></i>sunucu çalışıyor';
+  } else if (s.server.running) {
+    st.className = "pill warn";
+    st.innerHTML = '<i class="dot"></i>yükleniyor…';
+  } else {
+    st.className = "pill gray";
+    st.innerHTML = '<i class="dot"></i>durdu';
+  }
+  /* прогресс загрузки модели в VRAM — пилюля в строке статуса, рядом с кнопкой
+     запуска; пока модель грузится, q-status уже может показывать «сервер
+     работает» (HTTP поднят), а проценты даёт только live.load движка */
+  const e = s.engine || {};
+  const loading = s.server.running && e.ok && e.state === "loading";
+  $("#q-load").style.display = loading ? "" : "none";
+  if (loading) {
+    const ld = e.load;
+    $("#q-load-txt").textContent = ld && ld.percent != null
+      ? "model yükleniyor · " + ld.percent + " %"
+      : "model yükleniyor…";
+  }
+  const dirty = s.server.running && paramsDirty();
+  $("#q-restart").style.display = dirty ? "" : "none";
+  const btn = $("#q-btn");
+  /* форк движка не под эту видеокарту — запуск недоступен (решает сервер) */
+  btn.disabled = busyAct || !modelSel || !(s.fork && s.fork.can_start);
+  if (forkSkipTip) btn.title = forkSkipTip;
+  else btn.removeAttribute("title");
+  btn.textContent = s.server.running
+    ? (dirty ? "Parametrelerle yeniden başlat" : "Durdur")
+    : "Başlat";
+}
+
+/* ================= модели: установленные и каталог ================= */
+function renderInst(s) {
+  const list = s.models.installed;
+  $("#inst-list").innerHTML = list.length ? list.map(m => `
+    <div class="mrow">
+      <div class="mrow-l">
+        <div class="fname">${esc(m.name)} ${m.running ? '<span class="pill acc" style="padding:1px 9px;font-size:10.5px">çalışıyor</span>' : ""}</div>
+        <div class="fmeta"><span class="mut small">${m.human}</span>${m.ok === false && m.reason ? `<span class="mut small" style="color:var(--warn)"> · ${esc(m.reason)}</span>` : ""}</div>
+      </div>
+      <div class="mrow-r">${m.ok === false && m.can_dl ? `<button class="btn tiny primary" data-dl="${esc(m.name)}" title="${esc(m.reason || "")}">Devam</button>` : ""}<button class="btn tiny danger" data-del="${esc(m.name)}" ${m.running ? "disabled title=\"çalışan model silinemez — önce sunucuyu durdurun\"" : ""}>Sil</button></div>
+    </div>`).join("")
+    : '<div class="mut small" style="padding:14px">Henüz model yok — aşağıdaki klasörden paket indirin.</div>';
+  const n = list.length;
+  const vt = vramTotalGib(s);
+  $("#inst-count").textContent = n + " " + plural(n, "model", "model", "model")
+    + (vt ? " · " + vt.toFixed(0) + " GB VRAM" : "");
+}
+/* Каталог: аккордеон по базовым моделям. Каждая семья — карточка .cat-family;
+   внутри две подсекции: «Оригинальные паки» и «Без цензуры» (kind === "unc").
+   Раскрытые семьи хранятся в catOpen; при поиске раскрываются все подходящие. */
+/* «Обновить модели»: подписи кнопки, строки состояния и пометок
+   (тексты печатает JS — сообщения сервера приходят по-русски) */
+const MU_BTN = 'Modelleri güncelle', MU_RUN = 'Denetleniyor…', MU_HINT = 'Bu düğme katalog paketlerini Hugging Face ile karşılaştırır: yazarın dosyayı yeniden yükleyip yüklemediğini veya paketin depodan kaldırılıp kaldırılmadığını gösterir',
+      MU_RUNBAR = 'Hugging Face denetleniyor: {d}/{t} depo…', MU_OK = 'Denetlenen depo: {t} · dikkat isteyen paket: {u}', MU_EXTRA = ' · yeni paket: {n}', MU_BAD = ' · ulaşılamayan: {b}',
+      MU_UPD = 'depoda farklı boyut: {r} — silip yeniden indirin', MU_REISS = 'paket yeniden yüklenmiş (boyut aynı) — silip yeniden indirin', MU_GONE = 'bu paket depoda artık yok';
+function muRender(s) {
+  const u = (s.models || {}).updates || {}, btn = $("#mu-btn"), bar = $("#mu-bar");
+  if (!btn || !bar) return;
+  btn.disabled = !!u.running;
+  btn.textContent = u.running ? MU_RUN : MU_BTN;
+  const n = v => (v == null ? 0 : v);
+  let txt;
+  if (u.running) txt = MU_RUNBAR.replace("{d}", n(u.done)).replace("{t}", n(u.total));
+  else if (u.checked) {
+    txt = MU_OK.replace("{t}", n(u.repos_ok)).replace("{u}", n(u.updates));
+    if (u.extra) txt += MU_EXTRA.replace("{n}", n(u.extra));
+    if (u.repos_bad) txt += MU_BAD.replace("{b}", n(u.repos_bad));
+  } else txt = MU_HINT;
+  if (bar.textContent !== txt) bar.textContent = txt;   /* не трогать без нужды */
+  muDiscover(s);
+}
+/* Пометка в строке каталога: «устаревший» пакет — это не ошибка закачки, а
+   сигнал, что автор перевыложил файл или убрал его из репозитория. Скачанный
+   файл панель сама не трогает: перекачивать можно только удалив старый. */
+function muNote(r) {
+  if (r.status === "update")
+    return `<div class="cwarn">⚠ ${MU_UPD.replace("{r}", r.remote || "—")}</div>`;
+  if (r.status === "reissued") return `<div class="cwarn">⚠ ${MU_REISS}</div>`;
+  if (r.status === "gone") return `<div class="cwarn">⚠ ${MU_GONE}</div>`;
+  return "";
+}
+/* Список обнаруженного («Обновить модели»): новые паки из community-репозиториев,
+   сгруппированные по семьям. Дедупликация по семьям — на стороне сервера: на
+   семью не больше одного «оригинала» и одного «без цензуры». */
+function muDiscover(s) {
+  const box = $("#mu-discover");
+  if (!box) return;
+  const u = (s.models || {}).updates || {};
+  const fams = Object.entries(u.discover || {});
+  if (!fams.length) { box.style.display = "none"; box.innerHTML = ""; return; }
+  box.style.display = "";
+  const t = box.dataset;
+  box.innerHTML = '<div class="alert info" style="margin-top:0"><b>' + esc(t.head) + '</b>'
+    + fams.map(([, g]) => '<div class="cf-sub" style="margin:8px 0 4px">' + esc(g.family_name) + '</div>'
+        + g.items.map(it => '<div style="display:flex;align-items:center;gap:10px;margin:0 0 6px">'
+            + '<span class="mono small" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(it.repo) + '">' + esc(it.file) + '</span>'
+            + '<span class="mut small">' + esc(it.size) + '</span>'
+            + '<button class="btn tiny" data-cat-add="' + esc(it.repo) + '|' + esc(it.file) + '">' + esc(t.add) + '</button>'
+            + '</div>').join("")).join("")
+    + '</div>';
+}
+/* Страж пересборки DOM каталога: опрос вызывает renderCatalog каждые 2 с,
+   пересборка 53 строк недешёвая, а клик, совпавший с пересборкой, может
+   «потеряться» (mousedown на старом узле, mouseup на новом). Если данные не
+   менялись — DOM уже верный. catOpen в подпись намеренно не входит: аккордеон
+   правит DOM сам, без renderCatalog. */
+let catSig = null;
+function renderCatalog(s) {
+  const sig = JSON.stringify([s.models.catalog, s.models.installed,
+    (s.models || {}).updates || {}, catQ]);
+  if (sig === catSig) return;
+  catSig = sig;
+  const q = catQ.toLowerCase();
+  muRender(s);
+  const all = s.models.catalog;
+  const inst = {};
+  for (const m of s.models.installed) inst[m.name] = m;
+  /* «есть» — только целые файлы; прерванные закачки получают кнопку «Докачать» */
+  const have = new Set(s.models.installed.filter(m => m.ok !== false).map(m => m.name));
+  /* итоги проверки «Обновить модели» по имени файла на диске */
+  const upd = ((s.models || {}).updates || {}).files || {};
+  const fams = [];
+  for (const it of all) {
+    if (q && !(it.file.toLowerCase().includes(q) || it.desc.toLowerCase().includes(q)
+        || (it.req || "").toLowerCase().includes(q))) continue;
+    let f = fams.find(x => x.key === it.base);
+    if (!f) { f = {key: it.base, name: it.family_ru, orig: [], unc: []}; fams.push(f); }
+    (it.kind === "unc" ? f.unc : f.orig).push(it);
+  }
+  const row = it => {
+    const rec = it.rec ? ' <span class="pill acc" style="padding:1px 9px;font-size:10.5px">önerili</span>' : "";
+    return `<div class="cat-row ${have.has(it.file) ? "having" : ""}">
+      <div><div class="name">${esc(it.file)}${rec}</div>
+        <div class="repo mono">${esc(it.repo)}</div></div>
+      <div class="size">${it.human}<div class="size-l">diskte</div></div>
+      <div class="mem" title="${esc(it.mem.note)}"><div>${esc(it.mem.total)}</div><div class="mem-l">VRAM+RAM</div></div>
+      <div class="desc">${esc(it.desc)}${it.req ? `<div class="creq">${esc(it.req)}</div>` : ""}${it.warn ? `<div class="cwarn">⚠ ${esc(it.warn)}</div>` : ""}${muNote(upd[it.file] || {})}</div>
+      <div class="ops">${inst[it.file] && inst[it.file].ok === false && inst[it.file].can_dl
+        ? `<button class="btn tiny primary" data-dl="${esc(it.file)}" title="${esc(inst[it.file].reason || "")}">Devam${inst[it.file].percent != null ? " · " + inst[it.file].percent + " %" : ""}</button>`
+        : have.has(it.file)
+        ? '<span class="pill ok"><i class="dot"></i>var</span>'
+        : `<button class="btn tiny" data-dl="${esc(it.file)}">İndir</button>`}</div>
+    </div>`;
+  };
+  $("#cat-list").innerHTML = fams.length ? fams.map(f => {
+    const open = q ? true : catOpen.has(f.key);
+    const total = f.orig.length + f.unc.length;
+    return `<div class="cat-family ${open ? "open" : ""}" data-fam="${esc(f.key)}">
+      <div class="cf-h">
+        <svg class="chev" width="9" height="14" viewBox="0 0 9 14"><path d="M1.5 1.5 L7 7 L1.5 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <b>${esc(f.name)}</b>
+        <span class="pill gray count">${total} ${plural(total, "paket", "paket", "paket")}</span>
+      </div>
+      <div class="cf-body">
+        ${f.orig.length ? '<div class="cf-sub">Orijinal paketler</div>' + f.orig.map(row).join("") : ""}
+        ${f.unc.length ? '<div class="cf-sub unc">Cenzasız · temel model dosyaları</div>' + f.unc.map(row).join("") : ""}
+      </div>
+    </div>`;
+  }).join("")
+    : '<div class="mut small" style="padding:14px">Bulunamadı</div>';
+  const nf = new Set(all.map(i => i.base)).size;
+  $("#cat-count").textContent = all.length + " " + plural(all.length, "paket", "paket", "paket")
+    + " · " + nf + " " + plural(nf, "aile", "aile", "aile");
+}
+function renderDl(rows) {
+  const box = $("#dlbox");
+  const list = Array.isArray(rows) ? rows : [];
+  const live = list.filter(d => d.active || d.queued || d.paused);   // качаются, ждут или на паузе
+  if (!live.length) {
+    box.style.display = "none";
+  } else {
+    box.style.display = "";
+    const t = box.dataset;                 // подписи этого языка лежат в HTML
+    $("#dl-list").innerHTML = list.map(d => {
+      const w = Math.max(0, Math.min(100, d.percent || 0));
+      let st;
+      if (d.error) st = '<span class="small" style="color:var(--bad)">' + esc(d.error) + "</span>";
+      else if (d.queued) st = '<span class="mut small">' + t.queued + "</span>";
+      else if (d.done) st = '<span class="small" style="color:var(--ok)">' + t.done + "</span>";
+      else if (d.cancelled) st = '<span class="mut small">' + t.stopped + "</span>";
+      else if (d.paused) st = '<span class="mut small">' + t.paused + " · " + Math.round(w) + " %</span>";
+      else st = '<span class="mut small">' + Math.round(w) + " % · "
+        + ((d.rate || 0) / 1048576).toFixed(1) + " " + t.rate + "</span>";
+      /* кнопка паузы: во время закачки — два столбика, на паузе — треугольник
+         («продолжить»); файл остаётся на диске, закачка возобновится с того же места */
+      const tgl = d.active
+        ? '<button class="btn tiny" data-dl-pause="' + esc(d.file) + '" title="' + esc(t.pause)
+          + '" style="padding:5px 8px"><svg width="9" height="10" viewBox="0 0 9 10" aria-hidden="true">'
+          + '<rect x="0.5" y="0.5" width="3" height="9" fill="currentColor"/>'
+          + '<rect x="5.5" y="0.5" width="3" height="9" fill="currentColor"/></svg></button>'
+        : d.paused
+          ? '<button class="btn tiny" data-dl-pause="' + esc(d.file) + '" title="' + esc(t.resume)
+            + '" style="padding:5px 8px"><svg width="9" height="10" viewBox="0 0 9 10" aria-hidden="true">'
+            + '<path d="M1 0.5 L8.5 5 L1 9.5 Z" fill="currentColor"/></svg></button>'
+          : "";
+      return '<div class="dl"><span class="mono small" title="' + esc(d.file) + '" style="max-width:34%'
+        + ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(d.file) + '</span>'
+        + '<div class="bar"><i style="width:' + w + '%"></i></div>' + st
+        + tgl
+        + (d.active ? '<button class="btn tiny danger" data-dl-stop="' + esc(d.file) + '">'
+          + t.cancel + "</button>" : "") + "</div>";
+    }).join("");
+    $("#dl-count").textContent = t.many + " " + live.length;
+    $("#dl-all").style.display = live.length > 1 ? "" : "none";
+  }
+  /* тост по одному на каждую законченную закачку: ключ — файл + момент конца */
+  const keys = new Set();
+  for (const d of list) {
+    const k = (d.file || "") + "|" + Math.round(d.finished || 0);
+    keys.add(k);
+    if (d.error && !dlErrShown.has(k)) {
+      dlErrShown.add(k);
+      toast("err", box.dataset.failed + ": " + d.error);
+    } else if (d.done && !dlDoneShown.has(k)) {
+      dlDoneShown.add(k);
+      toast("ok", box.dataset.donet.replace("{f}", d.file || ""));
+    }
+  }
+  for (const k of Array.from(dlDoneShown)) if (!keys.has(k)) dlDoneShown.delete(k);
+  for (const k of Array.from(dlErrShown)) if (!keys.has(k)) dlErrShown.delete(k);
+}
+
+/* ================= API: конфиги клиентов ================= */
+/* логотипы внедряются сервером из Python-словаря LOGOS (base64 data-URI) */
+const LOGOS = /*__LOGOS__*/{};
+const CC_DESC = {
+  opencode: "CLI ajan", continue: "VS Code / JetBrains eklentisi",
+  zed: "editör", goose: "CLI ajan (Block)", aider: "CLI kodlayıcı",
+  cline: "VS Code için ajan", crush: "TUI ajan (Charm)",
+  dsh: "Garnis DeepSeek (Web UI / CLI)", openclaw: "OpenClaw gateway",
+  openclaude: "CLI ajan (OpenAI uyumlu)",
+};
+function renderClients(s) {
+  $("#cc-list").innerHTML = s.clients.map(c => `
+    <div class="cc-row">
+      <div class="capp">
+        ${LOGOS[c.id] ? `<img class="cc-logo" src="${LOGOS[c.id]}" alt="">` : ""}
+        <div><b>${esc(c.name)}</b><div class="d">${CC_DESC[c.id] || ""}</div></div>
+      </div>
+      <div class="path mono">${esc(c.where)} ${c.written ? '<span class="pill ok" style="padding:1px 9px;font-size:10.5px">kuruldu</span>' : ""}</div>
+      <div class="ops">
+        <button class="btn tiny" data-cc="${c.id}" data-target="local">Bu bilgisayar</button>
+        <button class="btn tiny" data-cc="${c.id}" data-target="remote">Başka bilgisayar</button>
+        ${c.written ? `<button class="btn tiny danger" data-cc-del="${c.id}">Sil</button>` : ""}
+      </div>
+    </div>`).join("");
+}
+
+/* ================= API: доступ и ключ ================= */
+async function fetchKey() {
+  try {
+    const j = await (await fetch("/api/key")).json();
+    keyVal = j.key || "";
+  } catch (e) { keyVal = ""; }
+  renderNet(S);
+}
+function renderNet(s) {
+  if (!s) return;
+  if (!netDirty) { netMode = s.net.mode; netPort = s.net.port; keyOn = s.net.key_on; }
+  document.querySelectorAll("#net-seg button").forEach(b =>
+    b.classList.toggle("on", b.dataset.mode === netMode));
+  const portInp = $("#net-port");
+  if (document.activeElement !== portInp) portInp.value = netPort;
+  $("#lan-block").style.display = netMode === "lan" ? "" : "none";
+  const url = netMode === "local" ? s.net.url_local : s.net.url_lan;
+  $("#net-url-val").textContent = url ? url + "/v1" : "IP adresi ev ağında tanımsız";
+  $("#net-url-note").textContent = netMode === "local"
+    ? "bu bilgisayar için adres" : "ağdaki diğer PC'ler için adres";
+  const a = $("#net-alert");
+  if (netMode === "local") {
+    a.className = "alert info";
+    a.innerHTML = "ℹ️ Sunucu yalnızca bu bilgisayardan erişilebilir — dışarıdan bağlanamaz.";
+  } else if (keyOn) {
+    a.className = "alert warn";
+    a.innerHTML = "⚠ Ev ağında yalnızca API anahtarlı cihazlar bağlanabilir.";
+  } else {
+    a.className = "alert bad";
+    a.innerHTML = "⛔ Dikkat: anahtar olmadan <b>herhangi</b> bir cihaz ev ağında bağlanabilir. Bu modu yalnızca güvenilir bir ağda etkinleştirmeli.";
+  }
+  $("#key-sw").classList.toggle("on", keyOn);
+  $("#key-state").textContent = keyOn ? "etkin" : "devre dışı";
+  $("#key-tools").style.display = keyOn ? "flex" : "none";
+  const inp = $("#net-key");
+  if (keyOn && !keyVal) fetchKey();
+  else inp.value = keyVal;
+  $("#net-restart").style.display = s.net.restart_needed ? "" : "none";
+}
+
+/* ================= настройки: обновление, папки, ярлык, «о себе» ================= */
+const PHASE_RU = {download: "arşiv indiriliyor", extract: "arşiv açılıyor",
+                  swap: "motor değiştirme", env: "ortam güncellemesi"};
+function agoText(ts) {
+  if (!ts) return "";
+  const min = Math.round((Date.now() / 1000 - ts) / 60);
+  if (min < 1) return "az önce";
+  if (min < 60) return min + " dk önce";
+  return Math.round(min / 60) + " önce";
+}
+/* Карточка «Папка с моделями»: перенос файлов — дополнительная опция
+   (чтобы не качать модели заново). Если установленных моделей нет,
+   показываем одну кнопку «Сменить папку» — backend просто переключит
+   путь (папку создаст при необходимости), а предупреждение про
+   удвоение места прячем. */
+function updateFolderUI(s) {
+  const hasModels = !!(s && s.models && s.models.installed
+                       && s.models.installed.length);
+  const open = $("#folder-new").style.display !== "none";
+  $("#folder-move").style.display = open ? "" : "none";
+  $("#folder-move-rm").style.display = (open && hasModels) ? "" : "none";
+  $("#folder-warn").style.display = (open && hasModels) ? "" : "none";
+  $("#folder-move").textContent = hasModels ? "Modelleri kopyala" : "Klasör değiştir";
+}
+
+function renderSettings(s) {
+  const u = s.update;
+  const ufp = $("#upd-fork");
+  ufp.textContent = FREPO;
+  ufp.style.display = FREPO ? "" : "none";
+  const pill = $("#upd-pill");
+  if (u.active) {
+    pill.className = "pill warn";
+    pill.innerHTML = '<i class="dot"></i>' + (PHASE_RU[u.phase] || "güncelleme");
+  } else if (u.checking) {
+    pill.className = "pill gray";
+    pill.innerHTML = '<i class="dot"></i>kontrol ediliyor…';
+  } else if (u.error) {
+    pill.className = "pill bad";
+    pill.innerHTML = '<i class="dot"></i>doğrulama hatası';
+  } else if (u.available) {
+    pill.className = "pill warn";
+    pill.innerHTML = '<i class="dot"></i>'
+      + (s.engine_version ? "bir güncelleme var" : "motor kurulabilir");
+  } else if (u.latest) {
+    pill.className = "pill ok";
+    pill.innerHTML = '<i class="dot"></i>güncel';
+  } else {
+    pill.className = "pill gray";
+    pill.innerHTML = '<i class="dot"></i>—';
+  }
+  if (s.fork && !s.fork.ok && s.fork.engine) {
+    pill.className = "pill bad";
+    pill.innerHTML = '<i class="dot"></i>' + esc(forkT("pill", {}));
+  }
+  $("#upd-btn").disabled = busyAct || !u.available || u.active
+    || (s.fork && !s.fork.ok);
+  /* на чистой системе (движка нет) кнопка — «Установить движок» */
+  $("#upd-btn").textContent = s.engine_version ? "Güncelle"
+    : forkT("install", {fork: FKN || "Basalt"});
+  /* галочка автопроверки при запуске + одноразовое уведомление, если
+     фоновая проверка при старте нашла обновление */
+  $("#upd-auto-sw").classList.toggle("on", !!u.auto_check);
+  if (u.notify && !updNotified) {
+    updNotified = true;
+    const n = u.notify;
+    if (n && typeof n === "object") {
+      toast(n.kind === "ok" ? "ok" : "warn", n.kind === "ok"
+        ? forkT("retry_ok", {fork: n.fork || ""})
+        : forkT("t_" + n.kind, {}) || forkT("t_err", {}));
+    } else {
+      toast("warn", n);
+    }
+  }
+  /* карточка «Окно программы» — платформа с нативным окном (Windows или
+     Linux с gi-стеком) */
+  const winCard = $("#win-card");
+  if (winCard) {
+    winCard.style.display = (s.window && s.window.win) ? "" : "none";
+    if (s.window && s.window.win) {
+      $("#win-close-sel").value = s.window.close === "quit" ? "quit" : "tray";
+    }
+  }
+  $("#upd-inst").textContent = (s.engine_version || "kurulumu yok")
+    + (FKN ? " · " + FKN : "");
+  $("#upd-latest").textContent = u.latest
+    ? u.latest + (u.checked ? " · doğrulandı " + agoText(u.checked) : "")
+    : "henüz doğrulanmadı";
+  const showProg = u.active || u.checking;
+  $("#upd-prog").style.display = showProg ? "" : "none";
+  if (showProg) {
+    const pct = u.total ? Math.round(100 * u.got / u.total) : 0;
+    $("#upd-phase").textContent = u.active
+      ? (PHASE_RU[u.phase] || "güncelleme") + (u.total ? " · " + pct + " %" : "…")
+      : "Sürüm listesi istiyor…";
+    $("#upd-bar").style.width = (u.active && u.total ? pct : 0) + "%";
+  }
+
+  /* папка моделей + копирование */
+  $("#folder-cur").textContent = s.models_dir;
+  updateFolderUI(s);
+  const mv = s.moves;
+  if (mv.message && moveMsgShown !== mv.message) {
+    moveMsgShown = mv.message;
+    toast("ok", mv.message);
+  }
+  if (mv.error && moveErrShown !== mv.error) {
+    moveErrShown = mv.error;
+    toast("err", "Modellerin kopyalanması başarısız: " + mv.error);
+  }
+  $("#moves-prog").style.display = mv.active ? "" : "none";
+  if (mv.active) {
+    $("#moves-phase").textContent = "kopyalama " + mv.done_files + "dan "
+      + mv.total_files + " · " + gib(mv.got, 1);
+    $("#moves-bar").style.width = (mv.total ? Math.round(100 * mv.got / mv.total) : 0) + "%";
+  }
+
+  /* ярлык: строка пути — только для текущей ОС (Linux или Windows) */
+  $("#lnk-cell-lnx").style.display = s.is_windows ? "none" : "";
+  $("#lnk-cell-win").style.display = s.is_windows ? "" : "none";
+  const lnk = $("#lnk-status");
+  lnk.className = "pill " + (s.shortcut ? "ok" : "gray");
+  lnk.innerHTML = '<i class="dot"></i>' + (s.shortcut ? "zaten oluşturuldu" : "henüz oluşturulmadı");
+  $("#lnk-btn").textContent = s.shortcut ? "Kısayolu kaldır" : "Kısayolu oluştur";
+  $("#lnk-btn").disabled = busyAct;
+
+  /* о менеджере */
+  $("#about-mver").textContent = s.manager_version;
+  $("#about-eng").textContent = (s.engine_version || "kurulumu yok")
+    + (FKN ? " · " + FKN : "");
+  $("#about-edir").textContent = s.engine_dir;
+  $("#about-mdir").textContent = s.models_dir;
+  $("#foot").textContent = "Basalt Manager " + s.manager_version
+    + " · " + forkT("foot", {}) + " " + (FKN || "Basalt") + " " + (s.engine_version || "—")
+    + " · " + (s.is_windows ? "Windows" : "Linux");
+
+  renderManagerUpdate(s);
+  renderVersions(s);
+}
+
+/* ================= хранилище версий движка (настройки) =================
+   Список релизов форка подгружается один раз при первом показе настроек
+   (кэш на сервере — 6 часов) и обновляется кнопкой «Обновить список».
+   Список «на диске» приходит в каждом снимке /api/state. */
+/* ================= обновление самого менеджера (настройки) =================
+   Сервер приносит снимок в s.manager_update. Строки здесь, а не на сервере:
+   страниц семь, а сервер один (сообщения кнопок приходят с сервера по-русски —
+   так же, как у движка). Архива версий панели нет: скачанный файл один,
+   поэтому и кнопки «откатить» у карточки нет. */
+const MUI = {
+  check: "Kontrol et", dl: "İndir", apply: "Şimdi kur",
+  klatest: "Son sürüm", checking: "kontrol ediliyor…", perr: "kontrol hatası",
+  up: "güncelleme var", ok: "güncel", never: "henüz kontrol edilmedi", checked: "kontrol edildi",
+  ph_dl: "indiriliyor", ph_chk: "yönetici güncellemeleri kontrol ediliyor…", note: "İndirilen tek dosya saklanır: panel sürüm arşivi tutmaz ve geri alma yok.",
+  modes: {appimage: "AppImage", installed: "kurulu kopya", windows: "Windows",
+          source: "proje klasörü"},
+};
+let muMsgShown = null;        // тост «файл скачан» — один раз на сообщение
+let muNotified = false;       // уведомление о найденном обновлении показано
+
+function renderManagerUpdate(s) {
+  const m = s.manager_update || {};
+  const pill = $("#mup-pill");
+  if (m.active) {
+    pill.className = "pill warn";
+    pill.innerHTML = '<i class="dot"></i>' + MUI.ph_dl;
+  } else if (m.checking) {
+    pill.className = "pill gray";
+    pill.innerHTML = '<i class="dot"></i>' + MUI.checking;
+  } else if (m.error) {
+    pill.className = "pill bad";
+    pill.innerHTML = '<i class="dot"></i>' + MUI.perr;
+  } else if (m.available) {
+    pill.className = "pill ok";
+    pill.innerHTML = '<i class="dot"></i>' + MUI.up + " " + (m.latest || "");
+  } else if (m.latest) {
+    pill.className = "pill ok";
+    pill.innerHTML = '<i class="dot"></i>' + MUI.ok;
+  } else {
+    pill.className = "pill gray";
+    pill.innerHTML = '<i class="dot"></i>—';
+  }
+  $("#mup-ver").textContent = m.version || "—";
+  $("#mup-latest").textContent = m.latest
+    ? m.latest + (m.checked ? " · " + MUI.checked + " " + agoText(m.checked) : "")
+    : MUI.never;
+  const name = m.file ? String(m.file).split(/[\\/]/).pop() : "—";
+  $("#mup-file").textContent = name;
+  $("#mup-mode").textContent = MUI.modes[m.mode] || m.mode || "—";
+  $("#mup-note").textContent = m.note || MUI.note;
+  $("#mup-check").disabled = !!m.active || !!m.checking;
+  $("#mup-dl").disabled = !!m.active || !!m.checking || !m.available;
+  $("#mup-apply").disabled = !m.can_apply || !!m.active;
+  $("#mup-auto-sw").classList.toggle("on", !!m.auto_check);
+  const showProg = m.active || m.checking;
+  $("#mup-prog").style.display = showProg ? "" : "none";
+  if (showProg) {
+    const pct = m.total ? Math.round(100 * m.got / m.total) : 0;
+    const what = (m.asset && m.asset.name) || (m.file ? name : "");
+    $("#mup-phase").textContent = m.active
+      ? MUI.ph_dl + " " + what + (m.total ? " · " + gib(m.got, 1) + " / " + gib(m.total, 1) + " · " + pct + " %" : "…")
+      : MUI.ph_chk;
+    $("#mup-bar").style.width = (m.active && m.total ? pct : 0) + "%";
+  }
+  if (m.done && m.message && muMsgShown !== m.message) {
+    muMsgShown = m.message;
+    toast("ok", m.message);
+  }
+  if (m.notify && !muNotified) {
+    muNotified = true;
+    toast("warn", MUI_T_UPD.replace("§v§", m.notify.latest || ""));
+  }
+}
+
+let verAvail = null;            // список релизов GitHub (null — ещё не загружен)
+let verLoading = false;
+let verMsgShown = null;         // тосты о завершении/ошибке операции — по одному разу
+let verErrShown = null;
+let verStoreSel = null;         // выбранная версия в селекторе «на диске» (тег)
+let verAvailSel = null;         // выбранный релиз в селекторе «доступные релизы» (тег)
+let verStoreSig = null;         // сигнатура списка на диске — пересобираем <select> только при изменении
+let verAvailSig = null;         // сигнатура списка релизов GitHub
+
+function verSize(bytes) {
+  return bytes >= 1024 * 1024 * 1024 ? gib(bytes)
+       : Math.round(bytes / (1024 * 1024)) + " MB";
+}
+
+async function verLoad(force) {
+  if (verLoading) return;
+  verLoading = true;
+  try {
+    const r = await api("/api/versions", {force: !!force});
+    if (r.ok) verAvail = r.available || [];
+    else toast("err", r.message);
+  } catch (e) {
+    toast("err", "Sürüm listesi alınamadı");
+  } finally {
+    verLoading = false;
+  }
+}
+
+function renderVersions(s) {
+  const V = s.versions || {store: [], op: {}};
+  const op = V.op || {};
+  const store = V.store || [];
+  const onDisk = new Set(store.map(r => r.tag));
+  const activeTag = store.find(r => r.active)?.tag || "";
+  const installedTag = s.update.installed_tag || "";
+  const vfp = $("#vers-fork");
+  vfp.textContent = FKN;
+  vfp.style.display = FKN ? "" : "none";
+  vfp.className = "pill " + (s.fork && s.fork.ok ? "ok" : "bad");
+
+  $("#ver-active").textContent = activeTag || installedTag || s.engine_version || "kurulumu yok";
+
+  /* ===== архивы на диске: выпадающий список + кнопки действий ===== */
+  const storeSig = store.map(r => r.tag).join("|");
+  const storeSel = $("#ver-store-sel");
+  if (storeSig !== verStoreSig) {
+    verStoreSig = storeSig;
+    storeSel.innerHTML = store.length
+      ? store.map(r => `<option value="${esc(r.tag)}">${esc(r.tag)}</option>`).join("")
+      : '<option value="">—</option>';
+  }
+  if (!store.some(r => r.tag === verStoreSel))
+    verStoreSel = activeTag || (store[0] && store[0].tag) || null;
+  if (verStoreSel && storeSel.value !== verStoreSel) storeSel.value = verStoreSel;
+  const storeReady = !!verStoreSel && !op.active;
+  $("#ver-store-sw").disabled = !storeReady || verStoreSel === activeTag;
+  $("#ver-store-del").disabled = !storeReady;
+
+  /* ===== все релизы форка: выпадающий список + кнопка установки ===== */
+  if (verAvail === null && !verLoading
+      && document.querySelector('section[data-page="settings"]')?.classList.contains("on")) {
+    verLoad(false);                       /* первый показ настроек — подгружаем список */
+  }
+  const availSig = verAvail === null ? "null" : verAvail.map(r => r.tag).join("|");
+  const availSel = $("#ver-avail-sel");
+  if (availSig !== verAvailSig) {
+    verAvailSig = availSig;
+    availSel.innerHTML = verAvail === null
+      ? '<option value="">…</option>'
+      : (verAvail.length
+          ? verAvail.map(r => `<option value="${esc(r.tag)}">${esc(r.tag)}</option>`).join("")
+          : '<option value="">—</option>');
+  }
+  if (verAvail && !verAvail.some(r => r.tag === verAvailSel))
+    verAvailSel = (installedTag && verAvail.some(r => r.tag === installedTag) && installedTag)
+                  || (verAvail[0] && verAvail[0].tag) || null;
+  if (verAvailSel && availSel.value !== verAvailSel) availSel.value = verAvailSel;
+
+  /* состояние кнопки + хинт про выбранный релиз */
+  const rel = verAvail && verAvail.find(r => r.tag === verAvailSel);
+  const swBtn = $("#ver-avail-sw");
+  const hint = $("#ver-avail-hint");
+  if (!rel) {
+    swBtn.disabled = true;
+    hint.textContent = "";
+  } else if (!rel.has_asset) {
+    swBtn.disabled = true;
+    hint.textContent = "bu platform için arşiv yok";
+  } else {
+    swBtn.disabled = op.active || rel.tag === installedTag;
+    swBtn.textContent = onDisk.has(rel.tag) ? "Değiştir" : "Kur";
+    hint.textContent = "arşiv " + verSize(rel.size);
+  }
+
+  /* ход текущей операции + тосты о завершении */
+  $("#ver-prog").style.display = op.active ? "" : "none";
+  if (op.active) {
+    const pct = op.total ? Math.round(100 * op.got / op.total) : 0;
+    $("#ver-phase").textContent = (op.tag ? op.tag + " · " : "")
+      + (PHASE_RU[op.phase] || "sürüm işlemi")
+      + (op.total ? " · " + pct + " %" : "…");
+    $("#ver-bar").style.width = (op.total ? pct : 0) + "%";
+  }
+  if (op.done && op.message && verMsgShown !== op.message) {
+    verMsgShown = op.message;
+    toast("ok", op.message);
+  }
+  if (op.error && verErrShown !== op.error) {
+    verErrShown = op.error;
+    toast("err", "Sürüm işlemi başarısız: " + op.error);
+  }
+}
+
+/* ================= журнал ================= */
+function renderLog(s) {
+  /* путь к логу зависит от папки состояния (ROOT/.manager или XDG) — говорим правду */
+  $("#log-sub").textContent = "Basalt sürec çıktısının son satırları · dosya "
+    + (s.state_dir || "") + "/server.log";
+  const txt = s.log || "";
+  if (txt === logCache) return;
+  logCache = txt;
+  const el = $("#log-term");
+  const lines = txt.split("\n").filter(l => l.trim());
+  el.innerHTML = lines.length ? lines.map(l => {
+    const e = esc(l);
+    return /error|ошибк|fail|не удалось|отказ|warning|warn/i.test(l)
+      ? '<span class="t-warn">' + e + "</span>" : e;
+  }).join("\n") : '<span class="t-dim">Geri bildirim boş — çıktıyı görmek için sunucuyu başlatın</span>';
+  el.scrollTop = el.scrollHeight;
+}
+
+/* ================= сайдбар: этот ПК ================= */
+function renderSide(s) {
+  const pc = s.pc, hw = s.hw;
+  $("#sp-os").textContent = pc.os;
+  $("#sp-kern").textContent = pc.kernel;
+  $("#sp-cpu").textContent = hw.cpu.model;
+  $("#sp-ram").textContent = gib(hw.ram.total, 0);
+  $("#sp-gpu").textContent = hw.gpu.name || "bulunamadı";
+  const ccRow = $("#sp-gpu-cc");
+  ccRow.closest(".sp-row").style.display = (s.fork && s.fork.cc) ? "" : "none";
+  ccRow.textContent = s.fork && s.fork.cc
+    ? "sm_" + String(s.fork.cc).replace(".", "") + (FKN ? " · " + FKN : "")
+    : "";
+  $("#sp-disk").textContent = hw.disk.mount + " · " + hw.disk.fs;
+}
+
+/* ================= навигация ================= */
+const TITLES = {
+  main:     ["Ana", "model çalıştır ve sistem izleme"],
+  models:   ["Modeller", "kurulan modeller ve paket kataloğu"],
+  api:      ["API", "sunucuya ve müşterilerin yapılandırmalarına erişim"],
+  log:      ["Kayıt", "sunucu sürec çıktısı"],
+  settings: ["Ayarlar", "bölümler, arama ve tercihler"],
+};
+$("#nav").addEventListener("click", e => {
+  const b = e.target.closest("[data-nav]");
+  if (!b) return;
+  document.querySelectorAll("#nav .nv").forEach(x => x.classList.toggle("on", x === b));
+  const page = b.dataset.nav;
+  document.querySelectorAll("section[data-page]").forEach(s =>
+    s.classList.toggle("on", s.dataset.page === page));
+  $("#page-title").textContent = TITLES[page][0];
+  $("#page-crumb").textContent = TITLES[page][1];
+  window.scrollTo({top: 0});
+});
+
+/* ================= обработчики: главная ================= */
+$("#q-model").addEventListener("change", e => { modelSel = e.target.value || null; if (S) renderLaunch(S); });
+$("#q-ctx").addEventListener("change", e => { ctxSel = parseInt(e.target.value, 10) || null; if (S) renderLaunch(S); });
+$("#vram-seg").addEventListener("click", e => {
+  const b = e.target.closest("[data-v]");
+  if (!b) return;
+  vramFull = b.dataset.v === "full";
+  if (S) renderLaunch(S);
+});
+$("#kv-seg").addEventListener("click", e => {
+  const b = e.target.closest("[data-k]");
+  if (!b) return;
+  kvSel = b.dataset.k;
+  if (S) renderLaunch(S);
+});
+$("#q-vision").addEventListener("click", () => {
+  const sel = selInstalled();
+  if (!sel.name || sel.vision_ok === false) return;   // модели нет или она текстовая
+  visionOn = !visionOn;
+  if (S) renderLaunch(S);
+});
+$("#open-basalt").addEventListener("click", async () => {
+  if (busyAct) return;
+  busyAct = true;
+  try {
+    const r = await api("/api/open-interface");
+    toast(r.ok ? "ok" : "err", r.message);
+  } catch (e) {
+    toast("err", "Yöneticiyle bağlantı kurulamadı");
+  } finally { busyAct = false; }
+});
+$("#q-btn").addEventListener("click", async () => {
+  if (busyAct || !S || !modelSel) return;
+  busyAct = true; renderLaunch(S);
+  try {
+    if (S.server.running && !paramsDirty()) {
+      const r = await api("/api/stop");
+      toast(r.ok ? "ok" : "err", r.message);
+    } else {
+      const save = await api("/api/launch", launchParams());
+      if (!save.ok) { toast("err", save.message); return; }
+      const run = S.server.running ? await api("/api/restart") : await api("/api/start");
+      toast(run.ok ? "ok" : "err", run.message);
+    }
+  } catch (e) {
+    toast("err", "Yöneticiyle bağlantı kurulamadı");
+  } finally {
+    busyAct = false;
+    setTimeout(poll, 300);
+  }
+});
+
+/* ================= обработчики: модели ================= */
+document.addEventListener("click", async e => {
+  if (e.target.closest("#mu-btn")) {
+    const r = await api("/api/models-check");
+    toast(r.ok ? "ok" : "err", r.message);
+    setTimeout(poll, 200);
+    return;
+  }
+  const del = e.target.closest("[data-del]");
+  if (del) {
+    const name = del.dataset.del;
+    if (!confirm("Modeli sil " + name + " modeller klasöründen?")) return;
+    const r = await api("/api/delete", {file: name});
+    toast(r.ok ? "ok" : "err", r.message);
+    setTimeout(poll, 300);
+    return;
+  }
+  const dl = e.target.closest("[data-dl]");
+  if (dl) {
+    const r = await api("/api/download", {file: dl.dataset.dl});
+    toast(r.ok ? "ok" : "err", r.message);
+    setTimeout(poll, 300);
+    return;
+  }
+  const ccd = e.target.closest("[data-cc-del]");
+  if (ccd) {
+    const app = ccd.dataset.ccDel;
+    const nm = ((S && S.clients.find(c => c.id === app)) || {}).name || app;
+    if (!confirm("Basalt yapılandırması için «" + nm + "»?")) return;
+    const r = await api("/api/client-delete", {app});
+    toast(r.ok ? "ok" : "err", r.message);
+    setTimeout(poll, 300);
+    return;
+  }
+  const cc = e.target.closest("[data-cc]");
+  if (cc) {
+    const r = await api("/api/clients", {app: cc.dataset.cc, target: cc.dataset.target});
+    toast(r.ok ? "ok" : "err", r.message);
+    setTimeout(poll, 300);
+  }
+});
+$("#cat-search").addEventListener("input", e => { catQ = e.target.value; if (S) renderCatalog(S); });
+/* аккордеон каталога: клик по заголовку семьи раскрывает/сворачивает её */
+document.addEventListener("click", e => {
+  const h = e.target.closest(".cf-h");
+  if (!h) return;
+  const fam = h.closest(".cat-family");
+  if (!fam) return;
+  const open = fam.classList.toggle("open");
+  open ? catOpen.add(fam.dataset.fam) : catOpen.delete(fam.dataset.fam);
+});
+/* одна закачка — кнопка в её строке; все сразу — внизу блока */
+$("#dl-list").addEventListener("click", async e => {
+  const tg = e.target.closest("[data-dl-pause]");
+  if (tg) {
+    /* пауза ↔ продолжение: на паузе кнопка-треугольник возобновляет закачку
+       с того же места (Range), иначе — ставит на паузу */
+    const f = tg.dataset.dlPause;
+    const d = ((S && S.models.dl) || []).find(x => x.file === f);
+    const r = d && d.paused
+      ? await api("/api/download", { file: f })
+      : await api("/api/pause-download", { file: f });
+    toast(r.ok ? "ok" : "err", r.message);
+    setTimeout(poll, 300);
+    return;
+  }
+  const b = e.target.closest("[data-dl-stop]");
+  if (!b) return;
+  const r = await api("/api/stop-download", { file: b.dataset.dlStop });
+  toast(r.ok ? "ok" : "err", r.message);
+  setTimeout(poll, 300);
+});
+$("#dl-cancel-all").addEventListener("click", async () => {
+  const r = await api("/api/stop-download", {});
+  toast(r.ok ? "ok" : "err", r.message);
+  setTimeout(poll, 300);
+});
+/* «Добавить» в списке обнаруженных community-паков */
+$("#mu-discover").addEventListener("click", async e => {
+  const b = e.target.closest("[data-cat-add]");
+  if (!b) return;
+  const sep = b.dataset.catAdd.indexOf("|");
+  const r = await api("/api/catalog-add", { repo: b.dataset.catAdd.slice(0, sep),
+                                            file: b.dataset.catAdd.slice(sep + 1) });
+  toast(r.ok ? "ok" : "err", r.message);
+  setTimeout(poll, 300);
+});
+
+/* ================= обработчики: API ================= */
+$("#net-seg").addEventListener("click", e => {
+  const b = e.target.closest("[data-mode]");
+  if (!b) return;
+  netMode = b.dataset.mode; netDirty = true;
+  if (S) renderNet(S);
+});
+$("#net-port").addEventListener("input", e => {
+  netPort = parseInt(e.target.value, 10) || 0; netDirty = true;
+});
+$("#key-sw").addEventListener("click", () => {
+  keyOn = !keyOn; netDirty = true;
+  if (keyOn && !keyVal) fetchKey(); else if (S) renderNet(S);
+});
+$("#key-gen").addEventListener("click", () => {
+  const hex = [...crypto.getRandomValues(new Uint8Array(6))]
+    .map(b => b.toString(16).padStart(2, "0")).join("");
+  keyVal = "basalt-" + hex;
+  netDirty = true;
+  $("#net-key").value = keyVal;
+  toast("ok", "Anahtar oluşturuldu — kaydedilmesi unutmayın");
+});
+$("#key-show").addEventListener("click", e => {
+  const inp = $("#net-key");
+  inp.type = inp.type === "password" ? "text" : "password";
+  e.target.textContent = inp.type === "password" ? "Göster" : "Gizle";
+});
+$("#key-copy").addEventListener("click", () => {
+  if (navigator.clipboard && keyVal) navigator.clipboard.writeText(keyVal).catch(() => {});
+  toast("ok", "Anahtar panoya kopyalandı");
+});
+$("#net-save").addEventListener("click", async () => {
+  if (busyAct) return;
+  busyAct = true;
+  try {
+    const body = {mode: netMode, port: netPort};
+    if (keyOn) {
+      body.key = keyVal ? "set" : "on";
+      if (keyVal) body.key_value = keyVal;
+    } else {
+      body.key = "off";
+    }
+    const r = await api("/api/net", body);
+    toast(r.ok ? "ok" : "err", r.message);
+    if (r.ok) { netDirty = false; if (r.key) keyVal = r.key; }
+  } finally {
+    busyAct = false;
+    setTimeout(poll, 300);
+  }
+});
+
+/* ================= обработчики: журнал и настройки ================= */
+$("#log-clear").addEventListener("click", async () => {
+  const r = await api("/api/clear-log");
+  toast(r.ok ? "ok" : "err", r.message);
+  logCache = null;
+  setTimeout(poll, 300);
+});
+$("#upd-auto-sw").addEventListener("click", async () => {
+  const on = !$("#upd-auto-sw").classList.contains("on");
+  const r = await api("/api/auto-update-check", {enabled: on});
+  toast(r.ok ? "ok" : "err", r.message);
+  setTimeout(poll, 300);
+});
+$("#win-close-sel").addEventListener("change", async () => {
+  const r = await api("/api/window-close", {mode: $("#win-close-sel").value});
+  toast(r.ok ? "ok" : "err", r.message);
+  setTimeout(poll, 300);
+});
+$("#upd-check").addEventListener("click", async () => {
+  if (busyAct) return;
+  busyAct = true;
+  try {
+    const r = await api("/api/update-check", {force: true});
+    toast(r.ok ? "ok" : "err", r.message);
+  } finally {
+    busyAct = false;
+    setTimeout(poll, 300);
+  }
+});
+$("#upd-btn").addEventListener("click", async () => {
+  if (busyAct || !S || !S.update.available) return;
+  if (!confirm("Motoru güncelle " + S.update.latest + "?\nSunucu, güncelleme sırasında durdurulacak.")) return;
+  busyAct = true;
+  try {
+    const r = await api("/api/update");
+    toast(r.ok ? "ok" : "err", r.message);
+  } finally {
+    busyAct = false;
+    setTimeout(poll, 300);
+  }
+});
+
+
+
+const MUI_T_UPD = "Yöneticinin yeni sürümü §v§ hazır";
+const MUI_CFIRM = "Yönetici §v§, §c§ yerine kurulsun mu? Paneli yeniden başlatmak gerekecek.";
+
+/* ================= обработчики: обновление самого менеджера ================= */
+$("#mup-check").addEventListener("click", async () => {
+  if (busyAct) return;
+  busyAct = true;
+  try {
+    const r = await api("/api/manager-update-check", {force: true});
+    toast(r.ok ? "ok" : "err", r.message);
+  } finally {
+    busyAct = false;
+    setTimeout(poll, 300);
+  }
+});
+$("#mup-dl").addEventListener("click", async () => {
+  if (busyAct || !S || !S.manager_update.available) return;
+  busyAct = true;
+  try {
+    const r = await api("/api/manager-update", {});
+    toast(r.ok ? "ok" : "err", r.message);
+  } finally {
+    busyAct = false;
+    setTimeout(poll, 300);
+  }
+});
+$("#mup-apply").addEventListener("click", async () => {
+  if (busyAct || !S || !S.manager_update.can_apply) return;
+  const m = S.manager_update;
+  const txt = MUI_CFIRM.replace("§v§", m.latest || "").replace("§c§", m.version || "");
+  if (!confirm(txt)) return;
+  busyAct = true;
+  try {
+    const r = await api("/api/manager-update-apply", {});
+    toast(r.ok ? "ok" : "err", r.message);
+  } finally {
+    busyAct = false;
+    setTimeout(poll, 300);
+  }
+});
+$("#mup-auto-sw").addEventListener("click", async () => {
+  const on = !$("#mup-auto-sw").classList.contains("on");
+  const r = await api("/api/manager-auto-update-check", {enabled: on});
+  toast(r.ok ? "ok" : "err", r.message);
+  setTimeout(poll, 300);
+});
+
+/* ================= обработчики: сверка видеокарты и форка ================= */
+$("#fork-ban").addEventListener("click", async e => {
+  const b = e.target.closest("button");
+  if (!b || busyAct || !S) return;
+  const f = S.fork || {};
+  const fc = forkFacts(f);
+  if (b.id === "fork-skip") {
+    await api("/api/fork-skip", {});
+    toast("warn", forkT("skip_toast", fc));
+    poll();
+    return;
+  }
+  busyAct = true;
+  poll();
+  try {
+    if (b.dataset.forkGo) {
+      if (!confirm(forkT("c_install", fc))) { busyAct = false; poll(); return; }
+      const r = await api("/api/update");
+      toast(r.ok ? "ok" : "err", r.message);
+    } else {
+      await forkRecheck();
+    }
+  } finally {
+    busyAct = false;
+    setTimeout(poll, 300);
+  }
+});
+
+/* плашка-напоминание: кнопка «Проверить заново» появляется вместе с текстом
+   подсказки, поэтому обработчик — на контейнере */
+$("#fork-top").addEventListener("click", e => {
+  if (e.target.closest("button#fork-recheck")) forkRecheck();
+});
+
+/* ================= обработчики: хранилище версий движка ================= */
+$("#ver-refresh").addEventListener("click", async () => {
+  if (busyAct) return;
+  busyAct = true;
+  try {
+    await verLoad(true);
+    if (S) renderVersions(S);
+  } finally {
+    busyAct = false;
+  }
+});
+$("#ver-del-all").addEventListener("click", async () => {
+  if (busyAct) return;
+  if (!confirm("Tüm sürüm arşivlerini depolama?\nMotor ve modeller etkilenmez — yalnızca bu sürümlere geri dönüş kalıntısı kaybolur.")) return;
+  busyAct = true;
+  try {
+    const r = await api("/api/version-delete-all");
+    toast(r.ok ? "ok" : "err", r.message);
+  } finally {
+    busyAct = false;
+    setTimeout(poll, 300);
+  }
+});
+/* ----- версии: выпадающие списки + кнопки действий ----- */
+$("#ver-store-sel").addEventListener("change", e => {
+  verStoreSel = e.target.value || null;
+  if (S) renderVersions(S);
+});
+$("#ver-avail-sel").addEventListener("change", e => {
+  verAvailSel = e.target.value || null;
+  if (S) renderVersions(S);
+});
+$("#ver-store-sw").addEventListener("click", async () => {
+  const tag = verStoreSel;
+  if (!tag || busyAct) return;
+  if (!confirm("Motoru şuna geçir " + tag + "?\nSunucu, geçiş sırasında durdurulacak. Modeller ve ayarlar etkilenmez.")) return;
+  busyAct = true;
+  try {
+    const r = await api("/api/version-switch", {tag});
+    toast(r.ok ? "ok" : "err", r.message);
+  } finally { busyAct = false; setTimeout(poll, 300); }
+});
+$("#ver-store-del").addEventListener("click", async () => {
+  const tag = verStoreSel;
+  if (!tag || busyAct) return;
+  if (!confirm("Sürüm arşivini sil " + tag + " depolama?\nMotor ve modeller etkilenmez.")) return;
+  busyAct = true;
+  try {
+    const r = await api("/api/version-delete", {tag});
+    toast(r.ok ? "ok" : "err", r.message);
+  } finally { busyAct = false; setTimeout(poll, 300); }
+});
+$("#ver-avail-sw").addEventListener("click", async () => {
+  const tag = verAvailSel;
+  if (!tag || busyAct) return;
+  if (!confirm("Motoru şuna geçir " + tag + "?\nSunucu, geçiş sırasında durdurulacak. Modeller ve ayarlar etkilenmez.")) return;
+  busyAct = true;
+  try {
+    const r = await api("/api/version-switch", {tag});
+    toast(r.ok ? "ok" : "err", r.message);
+  } finally { busyAct = false; setTimeout(poll, 300); }
+});
+$("#folder-edit").addEventListener("click", () => {
+  const open = $("#folder-new").style.display === "none";
+  $("#folder-new").style.display = open ? "" : "none";
+  updateFolderUI(S);
+  $("#folder-edit").textContent = open ? "İptal" : "Klasör değiştir";
+});
+/* перенос моделей: если модели есть — две кнопки («только копировать»,
+   старая папка цела; и «копировать + удалить старые файлы» — папка
+   удалится, только если опустела; сервер проверяет размер каждого
+   файла перед удалением). Если моделей нет — одна «Сменить папку»:
+   backend просто переключит путь, модели буду скачиваться в новую. */
+async function startModelsMove(removeOld) {
+  if (busyAct) return;
+  const dir = $("#folder-path").value.trim();
+  if (!dir) { toast("err", "Yeni klasörün yolu belirtin"); return; }
+  const hasModels = !!(S && S.models && S.models.installed
+                       && S.models.installed.length);
+  const q = !hasModels
+    ? "Model klasörünü şuna değiştir " + dir + "?\nKurulan modeller yok — gerekirse klasör oluşturulur ve modeller ona indirilecek."
+    : removeOld
+      ? "Modelleri şuna kopyala " + dir + " eski klasörden siler misiniz?\nEski klasör, içinde başka dosya kalmıyorsa silinir."
+      : "Modelleri şuna kopyala " + dir + "?\nEski klasör değiştirilmeden bırakılır.";
+  if (!confirm(q)) return;
+  busyAct = true;
+  try {
+    const r = await api("/api/move-models", {dir: dir, remove_old: removeOld});
+    toast(r.ok ? "ok" : "err", r.message);
+    if (r.ok) {
+      $("#folder-new").style.display = "none";
+      $("#folder-move").style.display = "none";
+      $("#folder-move-rm").style.display = "none";
+      $("#folder-edit").textContent = "Klasör değiştir";
+    }
+  } finally {
+    busyAct = false;
+    setTimeout(poll, 300);
+  }
+}
+$("#folder-move").addEventListener("click", () => startModelsMove(false));
+$("#folder-move-rm").addEventListener("click", () => startModelsMove(true));
+$("#lnk-btn").addEventListener("click", async () => {
+  if (busyAct || !S) return;
+  busyAct = true;
+  try {
+    const r = await api("/api/shortcut", {remove: S.shortcut});
+    toast(r.ok ? "ok" : "err", r.message);
+  } finally {
+    busyAct = false;
+    setTimeout(poll, 300);
+  }
+});
+
+/* ================= мастер первого запуска (чистая система) =================
+   Показывается, когда движок не установлен: шаг 1 — установка движка (тот же
+   поток, что и карточка «Обновление движка»: проверка релизов → скачивание
+   → распаковка → окружение), шаг 2 — модель и первый запуск сервера.
+   «Пропустить» и успешный запуск запоминаются в localStorage и больше не
+   мешают; карточка обновления в настройках остаётся доступна всегда. */
+let wzOff = false;              // мастер отключён (пропущен / запуск состоялся)
+try { wzOff = localStorage.getItem("basalt-wizard-off") === "1"; } catch (e) {}
+let wzActive = false;           // в этой сессии мастер уже показывался (движок отсутствовал)
+let wzStep = "engine";          // "engine" | "models"
+let wzModelSel = null;          // выбранная модель на шаге «модели»
+let wzSelfInstalled = false;    // копия менеджера в систему уже установлена (из AppImage)
+let wzEdir = null;              // папка установки движка, введённая вручную (null — значение сервера)
+
+function wzDismiss() {
+  wzOff = true;
+  try { localStorage.setItem("basalt-wizard-off", "1"); } catch (e) {}
+}
+
+function renderWizard(s) {
+  const el = $("#wizard");
+  if (!s) return;
+  if (!s.engine_version) wzActive = true;     // чистая система — мастер актуален
+  if (wzOff || !wzActive) { el.style.display = "none"; return; }
+  /* движок появился (поставили через настройки или мастером) — шаг «модели» */
+  if (s.engine_version && wzStep === "engine") wzStep = "models";
+  el.style.display = "";
+  const u = s.update;
+  const body = $("#wz-body");
+  if (wzStep === "engine") {
+    $("#wz-sub").textContent = "adım 1/2 · " + (FKN || "Basalt") + " motoru";
+    let h = '<div class="wz-text">Bu bilgisayarda henüz motor yok <b>' + (FKN || "Basalt") + '</b> — '
+      + "onsuz sunucu çalıştırılamaz. Tek tıkla kurulum: arşiv fork'tan indirilir "
+      + '<span class="mono">' + (FREPO || "Basalt") + '</span>, açılacak sıkıştırılmış dosya şurada '
+      + '<span class="mono">' + esc(s.engine_dir) + "</span> ve yerel bir Python ortamı alacaktır. "
+      + "Sistem temiz kalır — her şey ana klasöre kurulur, root gerekmez.</div>";
+    /* папка установки: пользователь может выбрать свою до начала установки
+       (/api/paths → save_paths); модели по умолчанию — внутри неё */
+    const ed = wzEdir !== null ? wzEdir : s.engine_dir;
+    h += '<label class="field" style="max-width:460px;margin-top:10px">'
+      + "Motor kurulum klasörü"
+      + '<input id="wz-edir" value="' + esc(ed) + '" placeholder="' + esc(s.engine_dir) + '"'
+      + (u.active ? " disabled" : "") + "></label>"
+      + '<div class="mut small" style="margin-top:6px">'
+      + "Modeler varsayılan olarak bu klasöre indirilir — model klasörünü daha sonra ayarlardan seçebilirsiniz."
+      + "</div>"
+      + '<div class="wz-row" style="margin-top:8px"><button class="btn tiny" id="wz-edir-save"'
+      + (u.active || wzEdir === null || wzEdir === s.engine_dir ? " disabled" : "") + ">"
+      + "Uygula" + "</button></div>";
+    if (u.active) {
+      const pct = u.total ? Math.round(100 * u.got / u.total) : 0;
+      h += '<div class="wz-text">' + esc(PHASE_RU[u.phase] || "kurulum…")
+        + (u.total ? " · " + pct + " %" : "…") + "</div>"
+        + '<div class="bar"><i style="width:' + pct + '%"></i></div>';
+    } else if (u.error) {
+      h += '<div class="alert bad">⚠ ' + esc(u.error) + "</div>"
+        + '<div class="wz-row"><button class="btn primary" id="wz-retry">Tekrar dene</button>'
+        + '<button class="btn tiny" id="wz-skip">Atla</button></div>';
+    } else {
+      h += '<div class="wz-row"><button class="btn primary" id="wz-install"'
+        + (u.checking ? " disabled" : "") + ">"
+        + (u.checking ? "sürümler kontrol ediliyor…" : "Motoru kur") + "</button>"
+        + '<button class="btn tiny" id="wz-skip">Atla</button></div>';
+      if (u.latest) {
+        h += '<div class="mut small" style="margin-top:10px">son sürüm: '
+          + '<span class="mono">' + esc(u.latest) + "</span></div>";
+      }
+      /* запуск из AppImage: можно поставить постоянную копию в систему
+         (user-local, без root; состояние общее с AppImage) */
+      if (s.appimage) {
+        h += '<div class="wz-row" style="margin-top:8px">'
+          + '<button class="btn tiny" id="wz-install-self"'
+          + (wzSelfInstalled ? " disabled" : "") + ">"
+          + (wzSelfInstalled ? "Kopya kuruldu ✓" : "Yöneticiyi sisteme kur")
+          + "</button>"
+          + '<span class="mut small">kopya ~/.local\'e — yeniden başlatma sonrası başlat '
+          + "ve uygulamalar menüsünden</span></div>";
+      }
+    }
+    body.innerHTML = h;
+  } else {
+    $("#wz-sub").textContent = "adım 2/2 · model ve ilk başlatma";
+    const mods = s.models.installed || [];
+    let h = '<div class="wz-text">Motor kuruldu — <span class="mono">'
+      + esc(s.engine_version) + "</span>. ";
+    if (mods.length) {
+      if (!wzModelSel || !mods.some(m => m.name === wzModelSel)) wzModelSel = mods[0].name;
+      h += "Geriye ilk modelle sunucuyu başlatmak kaldı.</div>";
+      h += '<label class="field">Model<select id="wz-model">' + mods.map(m =>
+        '<option value="' + esc(m.name) + '"' + (m.name === wzModelSel ? " selected" : "")
+        + ">" + esc(m.alias || m.name) + " · " + esc(m.human) + "</option>").join("")
+        + "</select></label>";
+      h += '<div class="wz-row"><button class="btn primary" id="wz-launch">Sunucuyu başlat</button>'
+        + '<button class="btn tiny" id="wz-skip">Sonra</button></div>';
+    } else {
+      h += "Şimdi katalogdan bir model indirin: paketler motor klasörüne indirilir, "
+        + "sistem temiz kalır.</div>";
+      h += '<div class="wz-row"><button class="btn primary" id="wz-catalog">Klasörü aç</button>'
+        + '<button class="btn tiny" id="wz-skip">Atla</button></div>';
+    }
+    body.innerHTML = h;
+  }
+}
+
+/* клики мастера: делегирование (кнопки перерисовываются каждым опросом) */
+$("#wizard").addEventListener("click", async e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.id === "wz-skip") {
+    wzDismiss();
+    $("#wizard").style.display = "none";
+    return;
+  }
+  if (b.id === "wz-edir-save") {
+    /* выбранная папка установки сохраняется до старта установки движка */
+    if (busyAct) return;
+    const dir = ($("#wz-edir") && $("#wz-edir").value || "").trim();
+    if (!dir) { toast("err", "Motor kurulum klasörünü belirtin"); return; }
+    busyAct = true;
+    try {
+      const r = await api("/api/paths", {engine_dir: dir});
+      toast(r.ok ? "ok" : "err", r.message);
+      if (r.ok) { wzEdir = null; setTimeout(poll, 300); }
+    } catch (err) {
+      toast("err", "Yöneticiyle bağlantı kurulamadı");
+    } finally {
+      busyAct = false;
+    }
+    return;
+  }
+  if (b.id === "wz-catalog") {
+    wzDismiss();
+    const nav = document.querySelector('[data-nav="models"]');
+    if (nav) nav.click();
+    return;
+  }
+  if (b.id === "wz-install-self") {
+    /* AppImage: постоянная копия в систему (те же файлы, что --install) */
+    if (busyAct || wzSelfInstalled) return;
+    busyAct = true;
+    try {
+      const r = await api("/api/install-manager", {autostart: false});
+      toast(r.ok ? "ok" : "err", r.message);
+      if (r.ok) wzSelfInstalled = true;
+    } catch (err) {
+      toast("err", "Yöneticiyle bağlantı kurulamadı");
+    } finally {
+      busyAct = false;
+    }
+    return;
+  }
+  if (b.id === "wz-install" || b.id === "wz-retry") {
+    /* сначала проверяем релизы (повтор — принудительно), потом старт установки */
+    try {
+      const r = await api("/api/update-check", {force: b.id === "wz-retry"});
+      if (!r.ok) { toast("err", r.message); setTimeout(poll, 300); return; }
+      if (!(r.update && r.update.asset)) {
+        toast("err", "Sürümde bu platform için uygun arşiv yok");
+        return;
+      }
+      const s2 = await api("/api/update");
+      toast(s2.ok ? "ok" : "err", s2.message);
+    } catch (err) {
+      toast("err", "Yöneticiyle bağlantı kurulamadı");
+    }
+    setTimeout(poll, 300);
+    return;
+  }
+  if (b.id === "wz-launch") {
+    if (busyAct || !S) return;
+    busyAct = true;
+    try {
+      const sel = $("#wz-model");
+      const file = (sel && sel.value) || wzModelSel;
+      const save = await api("/api/launch", {file});
+      if (!save.ok) { toast("err", save.message); return; }
+      const run = await api("/api/start");
+      if (run.ok) {
+        toast("ok", forkT("first_ok", {fork: FKN || "Basalt"}));
+        wzDismiss();
+        $("#wizard").style.display = "none";
+      } else {
+        toast("err", run.message);
+      }
+    } catch (err) {
+      toast("err", "Yöneticiyle bağlantı kurulamadı");
+    } finally {
+      busyAct = false;
+      setTimeout(poll, 300);
+    }
+  }
+});
+$("#wizard").addEventListener("change", e => {
+  if (e.target.id === "wz-model") wzModelSel = e.target.value;
+  /* ввод папки переживает перерисовку мастера каждым опросом */
+  if (e.target.id === "wz-edir") wzEdir = e.target.value;
+});
+
+/* ================= опрос состояния и отрисовка ================= */
+
+/* ================= форк движка под видеокарту =================
+   Форк выбирает сервер по архитектуре GPU (снимок state.fork), здесь только
+   отрисовка: баннер «оборудование изменилось» с установкой своего форка,
+   постоянная плашка после «Пропустить», неактивная кнопка запуска и имена
+   форка в подписях. Тексты собираются из FB по state.fork.state — на сервере
+   локализовать их нельзя, там только журнал и ответы API по-русски. */
+let forkSkipTip = "";           // почему запуск недоступен (подсказка кнопки)
+let FKN = "";                   // имя форка из снимка — для подписей
+let FREPO = "";                 // репозиторий форка
+
+function forkT(k, map) {
+  const lang = document.documentElement.lang || "ru";
+  const t = FB[lang] || FB.ru;
+  let s = t[k] != null ? t[k] : FB.ru[k];
+  if (s == null) s = String(k);
+  if (map) for (const x in map) s = s.split("{" + x + "}").join(map[x]);
+  return s;
+}
+
+function forkFacts(f) {
+  const cc = f.cc ? "sm_" + String(f.cc).replace(".", "") : "?";
+  const gpu = (f.gpu && f.gpu !== "?" ? f.gpu + " · " : "") + cc;
+  return {a: f.installed_name || "—", b: f.fork_name || "—", gpu,
+          inst: f.installed_name || "—", fork: f.fork_name || "Basalt",
+          v: f.driver || "?", min: f.driver_min || "?"};
+}
+
+function forkBan(bn, html, show) {
+  /* переводим баннер в innerHTML только когда текст правда изменился: опрос
+     идёт каждые 2 секунды, и на каждой перерисовке кнопки создавались заново —
+     клик, пришедшийся на эту секунду, терялся, а фокус слетал */
+  const sig = (show ? "1" : "0") + "|" + html;
+  if (bn.dataset.sig !== sig) { bn.dataset.sig = sig; bn.innerHTML = html; }
+  bn.style.display = show ? "" : "none";
+}
+
+function forkTop(s) {
+  const el = $("#fork-top");
+  if (!el) return;
+  /* плашка висит, когда баннер скрыли по «Пропустить»: повторную сверку даём
+     и отсюда, иначе отметка «пропущено» жила бы до перезапуска менеджера */
+  const tip = forkSkipTip ? '<i class="dot"></i>' + esc(forkSkipTip)
+        + ' <button class="btn tiny" id="fork-recheck">' + esc(forkT("retry", {})) + "</button>" : "";
+  if (el.dataset.tip !== tip) { el.dataset.tip = tip; el.innerHTML = tip; }
+  el.style.display = forkSkipTip ? "" : "none";
+}
+
+/* повторная сверка карты и форка: снимает отметку «Пропустить» на сервере,
+   поэтому при оставшемся расхождении баннер возвращается сам */
+async function forkRecheck() {
+  if (busyAct || !S) return;
+  busyAct = true;
+  poll();
+  try {
+    const r = await api("/api/fork-check");
+    const g = r.fork || {};
+    toast(r.ok ? "ok" : "warn", r.ok ? forkT("retry_ok", {fork: g.fork_name || ""})
+                                     : forkT("t_" + (g.state || "err"), {}));
+  } finally {
+    busyAct = false;
+    setTimeout(poll, 300);
+  }
+}
+
+const FB = {
+  "ru": {
+    t_mismatch: "Похоже, оборудование изменилось: этот движок не подойдёт вашей видеокарте",
+    t_unsupported: "Ваша видеокарта не поддерживается ни одной сборкой движка",
+    t_unknown_gpu: "Не удаётся определить видеокарту",
+    t_no_gpu: "Не найдена видеокарта NVIDIA",
+    t_arm_no_build: "Для вашей видеокарты нет Arm64-сборки движка",
+    t_err: "Не удаётся сверить видеокарту и движок",
+    cur: "Установлен движок: {a}",
+    need: "Вашей карте нужен движок: {b}",
+    install: "Установить {fork}",
+    c_install: "Установить {fork} для вашей видеокарты? Текущий движок будет заменён, модели и настройки останутся.",
+    retry: "Проверить заново",
+    skip: "Пропустить",
+    skip_toast: "Это только скрывает предупреждение: запуск по-прежнему недоступен",
+    retry_ok: "Всё сходится: {fork}",
+    skip_reason: "{gpu}: нужен движок {fork}, установлен {inst}",
+    foot: "движок",
+    pill: "не для этой карты",
+    first_ok: "Сервер запущен — первый запуск {fork} состоялся",
+    driver: "Драйвер NVIDIA {v} слишком старый — нужно не ниже {min}"
+  },
+  "en": {
+    t_mismatch: "Your hardware looks different now: this engine won't fit your video card",
+    t_unsupported: "No engine build supports your video card",
+    t_unknown_gpu: "We can't detect your video card",
+    t_no_gpu: "No NVIDIA video card found",
+    t_arm_no_build: "There is no Arm64 engine build for your video card",
+    t_err: "We can't match the video card with the engine",
+    cur: "Installed engine: {a}",
+    need: "Your card needs: {b}",
+    install: "Install {fork}",
+    c_install: "Install {fork} for your video card? The current engine will be replaced; models and settings stay.",
+    retry: "Check again",
+    skip: "Skip",
+    skip_toast: "This only hides the warning — launching is still blocked",
+    retry_ok: "Everything matches: {fork}",
+    skip_reason: "{gpu}: needs {fork}, installed {inst}",
+    foot: "engine",
+    pill: "wrong engine for this card",
+    first_ok: "Server is running — the first {fork} launch has taken place",
+    driver: "NVIDIA driver {v} is too old — {min} or newer is required"
+  },
+  "es": {
+    t_mismatch: "Parece que el hardware cambió: este motor no sirve para tu tarjeta gráfica",
+    t_unsupported: "Ninguna compilación del motor es compatible con tu tarjeta gráfica",
+    t_unknown_gpu: "No se puede detectar la tarjeta gráfica",
+    t_no_gpu: "No se encontró ninguna tarjeta gráfica NVIDIA",
+    t_arm_no_build: "No hay compilación Arm64 del motor para tu tarjeta gráfica",
+    t_err: "No se puede comparar la tarjeta gráfica con el motor",
+    cur: "Motor instalado: {a}",
+    need: "Tu tarjeta necesita: {b}",
+    install: "Instalar {fork}",
+    c_install: "¿Instalar {fork} para tu tarjeta gráfica? El motor actual se sustituirá; los modelos y ajustes se conservan.",
+    retry: "Volver a comprobar",
+    skip: "Omitir",
+    skip_toast: "Solo oculta el aviso: el inicio sigue bloqueado",
+    retry_ok: "Todo coincide: {fork}",
+    skip_reason: "{gpu}: necesita {fork}, instalado {inst}",
+    foot: "motor",
+    pill: "motor incorrecto para esta tarjeta",
+    first_ok: "Servidor en marcha: primer arranque de {fork} completado",
+    driver: "El controlador NVIDIA {v} es demasiado antiguo: se requiere {min} o posterior"
+  },
+  "it": {
+    t_mismatch: "L'hardware sembra cambiato: questo motore non è adatto alla tua scheda video",
+    t_unsupported: "Nessuna versione del motore supporta la tua scheda video",
+    t_unknown_gpu: "Impossibile rilevare la scheda video",
+    t_no_gpu: "Nessuna scheda video NVIDIA trovata",
+    t_arm_no_build: "Nessuna versione Arm64 del motore per la tua scheda video",
+    t_err: "Impossibile confrontare la scheda video con il motore",
+    cur: "Motore installato: {a}",
+    need: "La tua scheda richiede: {b}",
+    install: "Installa {fork}",
+    c_install: "Installare {fork} per la tua scheda video? Il motore attuale verrà sostituito; modelli e impostazioni restano.",
+    retry: "Controlla di nuovo",
+    skip: "Ignora",
+    skip_toast: "Nasconde solo l'avviso: l'avvio resta bloccato",
+    retry_ok: "Tutto compatibile: {fork}",
+    skip_reason: "{gpu}: richiede {fork}, installato {inst}",
+    foot: "motore",
+    pill: "motore non adatto a questa scheda",
+    first_ok: "Server avviato: primo avvio di {fork} completato",
+    driver: "Il driver NVIDIA {v} è troppo vecchio: serve {min} o successivo"
+  },
+  "ko": {
+    t_mismatch: "하드웨어가 변경된 것 같습니다: 이 엔진은 이 그래픽 카드에 맞지 않습니다",
+    t_unsupported: "이 그래픽 카드를 지원하는 엔진 빌드가 없습니다",
+    t_unknown_gpu: "그래픽 카드를 인식할 수 없습니다",
+    t_no_gpu: "NVIDIA 그래픽 카드를 찾을 수 없습니다",
+    t_arm_no_build: "이 그래픽 카드용 Arm64 엔진 빌드가 없습니다",
+    t_err: "그래픽 카드와 엔진을 비교할 수 없습니다",
+    cur: "설치된 엔진: {a}",
+    need: "이 카드에 필요한 엔진: {b}",
+    install: "{fork} 설치",
+    c_install: "이 그래픽 카드에 {fork}을(를) 설치할까요? 현재 엔진이 교체되며 모델과 설정은 그대로입니다.",
+    retry: "다시 확인",
+    skip: "건너뛰기",
+    skip_toast: "경고만 숨겨지며 실행은 계속 차단됩니다",
+    retry_ok: "모두 일치합니다: {fork}",
+    skip_reason: "{gpu}: {fork} 필요, 설치됨 {inst}",
+    foot: "엔진",
+    pill: "이 카드에 맞지 않는 엔진",
+    first_ok: "서버 실행됨 — {fork} 첫 실행이 완료되었습니다",
+    driver: "NVIDIA 드라이버 {v}가 너무 오래되었습니다 — {min} 이상 필요"
+  },
+  "tr": {
+    t_mismatch: "Donanım değişmiş görünüyor: bu motor ekran kartınıza uymaz",
+    t_unsupported: "Ekran kartınızı destekleyen bir motor derlemesi yok",
+    t_unknown_gpu: "Ekran kartı algılanamıyor",
+    t_no_gpu: "NVIDIA ekran kartı bulunamadı",
+    t_arm_no_build: "Ekran kartınız için Arm64 motor derlemesi yok",
+    t_err: "Ekran kartı ile motor karşılaştırılamıyor",
+    cur: "Kurulu motor: {a}",
+    need: "Kartınızın ihtiyacı: {b}",
+    install: "{fork} kur",
+    c_install: "Ekran kartınız için {fork} kurulsun mu? Mevcut motor değiştirilir; modeller ve ayarlar kalır.",
+    retry: "Yeniden denetle",
+    skip: "Atla",
+    skip_toast: "Yalnızca uyarıyı gizler; başlatma hâlâ kapalı",
+    retry_ok: "Her şey uyumlu: {fork}",
+    skip_reason: "{gpu}: gereken {fork}, kurulu {inst}",
+    foot: "motor",
+    pill: "bu karta uygun olmayan motor",
+    first_ok: "Sunucu çalışıyor — {fork} ilk kez başlatıldı",
+    driver: "NVIDIA sürücüsü {v} çok eski — {min} veya yenisi gerekiyor"
+  },
+  "zh": {
+    t_mismatch: "硬件似乎已更改：此引擎不适用于您的显卡",
+    t_unsupported: "没有支持您显卡的引擎构建",
+    t_unknown_gpu: "无法检测显卡",
+    t_no_gpu: "未找到 NVIDIA 显卡",
+    t_arm_no_build: "您的显卡没有 Arm64 引擎构建",
+    t_err: "无法比对显卡与引擎",
+    cur: "已安装引擎：{a}",
+    need: "您的显卡需要：{b}",
+    install: "安装 {fork}",
+    c_install: "要为您的显卡安装 {fork} 吗？当前引擎将被替换，模型和设置保留。",
+    retry: "重新检查",
+    skip: "跳过",
+    skip_toast: "仅隐藏警告，启动仍然被阻止",
+    retry_ok: "全部匹配：{fork}",
+    skip_reason: "{gpu}：需要 {fork}，已安装 {inst}",
+    foot: "引擎",
+    pill: "与此显卡不符的引擎",
+    first_ok: "服务器已启动 — {fork} 首次启动成功",
+    driver: "NVIDIA 驱动 {v} 过旧，需要 {min} 或更高版本"
+  }
+};
+
+function renderFork(s) {
+  const f = s.fork || {};
+  const bn = $("#fork-ban");
+  forkSkipTip = "";
+  FKN = f.fork_name || f.installed_name || "";
+  FREPO = f.repo || "";
+  const fp = $("#launch-fork");
+  if (fp) {
+    fp.textContent = FKN;
+    fp.className = "pill " + (f.ok ? "ok" : "bad");
+    fp.style.display = FKN ? "" : "none";
+  }
+  document.querySelectorAll("[data-fork]").forEach(e => { e.textContent = FKN || "Basalt"; });
+  document.querySelectorAll("[data-repo]").forEach(e => { e.textContent = FREPO || "Basalt"; });
+  const bad = !f.ok && !!f.engine;
+  if (!bad) {
+    forkBan(bn, "", false);
+    forkTop(s);
+    return;
+  }
+  const fc = forkFacts(f);
+  if (f.notice_skipped) {
+    /* «Пропустить» скрывает баннер, но плашка в карточке запуска остаётся,
+       а кнопка «Запустить» глушится на сервере (fork_gate) */
+    forkSkipTip = f.needs_switch ? forkT("skip_reason", fc)
+                                 : forkT("t_" + f.state, {}) || forkT("t_err", {});
+    forkBan(bn, "", false);
+    forkTop(s);
+    return;
+  }
+  let h = '<div><div class="t">' + esc(forkT("t_" + f.state, {}) || forkT("t_err", {})) + "</div>";
+  /* «установлен → нужен» показываем только когда нужный форк действительно есть:
+     при неподдерживаемой или нераспознанной карте нужного нет, и «нужен
+     движок: —» было бы обманом — там говорим только про установленный */
+  if (f.fork_name) {
+    h += '<div class="mut small">' + esc(forkT("cur", fc)) + " → <b>"
+       + esc(forkT("need", fc)) + "</b></div>";
+  } else if (f.installed_name) {
+    h += '<div class="mut small">' + esc(forkT("cur", fc)) + "</div>";
+  }
+  if (f.driver_warn) h += '<div class="mut small">' + esc(forkT("driver", fc)) + "</div>";
+  h += "</div><div class=\"fa\">";
+  if (f.can_install) {
+    h += '<button class="btn tiny primary" data-fork-go="1">'
+       + esc(forkT("install", fc)) + "</button>";
+  }
+  h += '<button class="btn tiny" id="fork-retry">' + esc(forkT("retry", fc)) + "</button>";
+  h += '<button class="btn tiny" id="fork-skip">' + esc(forkT("skip", fc)) + "</button></div>";
+  forkBan(bn, h, true);
+  forkTop(s);
+}
+
+async function poll() {
+  try {
+    const s = await (await fetch("/api/state?lang=" + (document.documentElement.lang || "ru"))).json();
+    if (s.error) throw new Error(s.error);
+    S = s;
+    renderStatus(s);
+    renderFork(s);
+    renderLaunch(s);
+    renderMon(s);
+    renderEng(s);
+    renderInst(s);
+    renderCatalog(s);
+    renderDl(s.models && s.models.dl);
+    renderClients(s);
+    renderNet(s);
+    renderSettings(s);
+    renderLog(s);
+    renderSide(s);
+    renderWizard(s);
+    if (!booted) {
+      booted = true;
+      /* первый снимок: инициализируем графики текущими значениями */
+      METRICS.forEach(m => { if (m.hist.length) updSpark(m); });
+    }
+  } catch (e) {
+    const el = document.getElementById("ss-server");
+    if (el) {
+      el.className = "v bad";
+      el.innerHTML = '<i class="dot"></i>yöneticiden bağlantı yok';
+    }
+  }
+}
+
+/* ================= инициализация ================= */
+document.body.insertAdjacentHTML("afterbegin",
+  '<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="sparkgrad" x1="0" y1="0" x2="0" y2="1">' +
+  '<stop offset="0" stop-color="#f2662b"/><stop offset="1" stop-color="#f2662b" stop-opacity="0"/></linearGradient></defs></svg>');
+monBuild();
+
+/* ================= настройки: вкладки индекса и поиск ================= */
+(function () {
+  const index = $("#set-index");
+  if (!index) return;
+  const items = Array.from(index.querySelectorAll(".set-index__item"));
+  function activate(btn) {
+    items.forEach(b => {
+      const on = b === btn;
+      b.setAttribute("aria-selected", on ? "true" : "false");
+      b.tabIndex = on ? 0 : -1;
+    });
+    document.querySelectorAll(".set-panel").forEach(p => { p.hidden = p.id !== btn.dataset.panel; });
+  }
+  items.forEach(b => b.addEventListener("click", () => { clearSearch(); activate(b); }));
+  index.addEventListener("keydown", e => {
+    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const i = items.findIndex(b => b.getAttribute("aria-selected") === "true");
+    const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
+      : (i + (["ArrowDown", "ArrowRight"].includes(e.key) ? 1 : -1) + items.length) % items.length;
+    items[next].focus();
+    clearSearch();
+    activate(items[next]);
+  });
+
+  const qInput = $("#set-q"), clearBtn = $("#set-clear");
+  const body = $("#set-body"), results = $("#set-results");
+  const srWrap = $("#sr-sections-wrap"), srPanels = $("#sr-panels");
+  const srFields = $("#sr-fields"), srEmpty = $("#sr-empty");
+  function clearSearch() {
+    qInput.value = "";
+    clearBtn.style.display = "none";
+    results.style.display = "none";
+    body.style.display = "";
+  }
+  clearBtn.addEventListener("click", () => { clearSearch(); qInput.focus(); });
+  function doSearch() {
+    const needle = qInput.value.trim().toLowerCase();
+    clearBtn.style.display = needle ? "" : "none";
+    if (!needle) { clearSearch(); return; }
+    results.style.display = "";
+    body.style.display = "none";
+    srPanels.innerHTML = "";
+    srFields.innerHTML = "";
+    let panelHits = 0, fieldHits = 0;
+    items.forEach(tab => {
+      const panelName = tab.textContent.trim();
+      const panel = document.getElementById(tab.dataset.panel);
+      if (!panel) return;
+      const panelQ = ((tab.dataset.q || "") + " " + panelName).toLowerCase();
+      const panelMatched = panelQ.includes(needle);
+      const matched = Array.from(panel.querySelectorAll(".frow")).filter(row => {
+        const sec = row.closest(".set-section");
+        const section = sec ? (sec.querySelector(".h3") || {}).textContent || "" : "";
+        const hay = ((row.dataset.q || "") + " " + row.textContent + " " + section).toLowerCase();
+        return hay.includes(needle);
+      });
+      if (panelMatched || matched.length) {
+        panelHits++;
+        const chip = document.createElement("button");
+        chip.className = "btn tiny";
+        chip.textContent = panelName;
+        chip.addEventListener("click", () => { clearSearch(); activate(tab); });
+        srPanels.appendChild(chip);
+      }
+      matched.forEach(row => {
+        fieldHits++;
+        const clone = row.cloneNode(true);
+        /* у клонов убираем id (иначе дубли в документе) и обработчики не нужны */
+        clone.querySelectorAll("[id]").forEach(el => el.removeAttribute("id"));
+        const sec = row.closest(".set-section");
+        const section = sec ? (sec.querySelector(".h3") || {}).textContent || "" : "";
+        const where = document.createElement("span");
+        where.className = "sr-where";
+        where.textContent = panelName + " · " + section;
+        const lb = clone.querySelector(".lb");
+        if (lb) lb.prepend(where);
+        srFields.appendChild(clone);
+      });
+    });
+    srWrap.style.display = panelHits ? "" : "none";
+    srEmpty.style.display = (panelHits || fieldHits) ? "none" : "";
+    srFields.parentElement.style.display = fieldHits ? "" : "none";
+  }
+  qInput.addEventListener("input", doSearch);
+})();
+
+/* ================= настройки: язык и тема ================= */
+(function () {
+  const langSel = $("#ui-lang-sel");
+  if (langSel) {
+    langSel.value = document.documentElement.lang || "ru";
+    langSel.addEventListener("change", function () {
+      location.href = location.pathname + "?lang=" + this.value;
+    });
+  }
+  const themeSel = $("#theme-sel");
+  if (themeSel) {
+    themeSel.value = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    themeSel.addEventListener("change", function () { themeApply(this.value); });
+  }
+})();
+
+initTheme();
+poll();
+setInterval(poll, 2000);
+/* ================= переключатель языка ================= */
+const LANGS = {ru:"Rusça", en:"İngilizce", es:"İspanyolca", it:"İtalyanca", ko:"Korece", tr:"Türkçe", zh:"Çince"};
+(function(){
+  const SEL = document.createElement('select');
+  SEL.id = 'ui-lang';
+  SEL.title = 'Arayüz dili';
+  SEL.style.cssText = 'position:fixed;top:8px;right:8px;z-index:70;background:var(--panel2);color:var(--tx);border:1px solid var(--line2);border-radius:6px;padding:4px 6px;font:inherit;font-size:12px';
+  for (const k in LANGS) {
+    const o = document.createElement('option');
+    o.value = k;
+    o.textContent = LANGS[k];
+    if ((document.documentElement.lang || 'ru') === k) o.selected = true;
+    SEL.appendChild(o);
+  }
+  SEL.onchange = function(){ location.href = location.pathname + '?lang=' + SEL.value; };
+  document.body.appendChild(SEL);
+})();
+</script>
+</body>
+</html>

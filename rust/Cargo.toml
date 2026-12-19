@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["spike", "panel"]
+# spike — исследовательский прототип партии 0; его ассеты (spike/assets/)
+# генерируются и в git не входят, поэтому обычная сборка/тест из свежего
+# клона не должны задевать spike: cargo build/test работает только с panel.
+default-members = ["panel"]
+
+# Религиозно следим за размером: панель — фоновая утилита, а не приложение.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "unwind"        # catch_unwind на границе запроса, а не abort()
+strip = true

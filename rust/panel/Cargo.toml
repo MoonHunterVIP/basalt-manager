@@ -1,0 +1,50 @@
+[package]
+name = "basalt-manager-panel"
+version = "1.0.0"
+description = "Basalt Manager — локальная панель сервера Basalt (Rust-ядро)"
+edition = "2021"
+rust-version = "1.77"
+license-file = "../../LICENSE"
+
+[dependencies]
+# HTTPS-клиент для Hugging Face и GitHub API (партия 4-5): rustls, без системных зависимостей
+ureq = { version = "2", default-features = false, features = ["tls"] }
+# распаковка архивов релизов движка и uv (партия 5): gzip-распаковка tar.gz,
+# tar-извлечение, zip — архивы релизов Windows-ветки
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+tar = { version = "0.4", default-features = false }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+# Только то, без чего панель была бы медленнее или кривее относительно Python.
+# Никаких HTTP-фреймворков и логов: см. раздел 6 аудита.
+# preserve_order — чтобы порядок ключей совпадал с Python (dict сохраняет порядок
+# вставки): тогда снимок можно сравнивать и побайтово, а не только по смыслу.
+serde_json = { version = "1", default-features = false, features = ["std", "preserve_order"] }
+
+# Тре́й (партия 8): чистый Rust D-Bus — SNI-протокол org.kde.StatusNotifierItem
+# и com.canonical.dbusmenu без системных libdbus/-devel (п. 11 аудита).
+# Однопоточный tokio-рантайм живёт внутри потока трея; панель его не видит.
+# Только Unix: на Windows трей — Shell_NotifyIconW (партия W3), D-Bus там нет.
+[target.'cfg(unix)'.dependencies]
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+# rt + time: однопоточный рантайм потока трея; io-driver и остальное
+# zbus включает сам (свои фичи tokio), фичи крейтов унифицируются
+tokio = { version = "1", default-features = false, features = ["rt", "time"] }
+
+# Нативное окно (W9), Windows: WebView2. Биндинги чистые (windows crate),
+# gnu-цель поддерживается; на gnu ссылка динамическая — WebView2Loader.dll
+# из каталога крейта кладётся сборочными скриптами рядом с exe (требование
+# Microsoft: learn.microsoft.com/edge/webview2/concepts/distribution).
+# На Linux окна нет из этих крейтов: GTK3/WebKit2GTK грузятся через dlopen
+# (системные библиотеки, devel-пакетов нет — раздел 16 аудита).
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Gdi",
+] }
+
+[build-dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

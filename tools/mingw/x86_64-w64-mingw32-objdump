@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Обёртка x86_64-w64-mingw32-objdump (дизассемблер/дамп секций) — иногда
+# нужен сборочным скриптам. См. шапку gcc-обёртки.
+set -euo pipefail
+exec distrobox enter winebox -- /usr/bin/x86_64-w64-mingw32-objdump "$@"

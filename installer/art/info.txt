@@ -1,0 +1,17 @@
+Что устанавливается
+
+• Папка программы: %LOCALAPPDATA%\Basalt Manager.
+• Установка персональная — права администратора не нужны.
+• Ярлык в меню «Пуск».
+• Автозапуск при входе — по желанию (задача «Автозапуск»: значок в трее, без браузера).
+• Движок и модели НЕ устанавливаются — панель предложит установить движок при первом запуске.
+• Удаление спросит про настройки/логи и модели; движок сохраняется.
+
+What is installed
+
+• Program folder: %LOCALAPPDATA%\Basalt Manager.
+• Per-user install — no admin rights needed.
+• Start menu shortcut.
+• Autostart at login — optional (task "Autostart": tray icon, no browser).
+• Engine and models are NOT installed — the panel offers to install the engine on first launch.
+• Uninstall asks about settings/logs and models; the engine is kept.

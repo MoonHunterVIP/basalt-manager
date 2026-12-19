@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Обёртка x86_64-w64-mingw32-windres (компилятор ресурсов .rc) —
+# на случай .rc-ресурсов в сборках (иконка exe). См. шатку gcc-обёртки.
+set -euo pipefail
+exec distrobox enter winebox -- /usr/bin/x86_64-w64-mingw32-windres "$@"

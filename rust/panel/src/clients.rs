@@ -1,0 +1,1397 @@
+//! Конфиги клиентских приложений: 10 приложений (Python: раздел 10 —
+//! `write_client_configs` и удаление/состояние карточки «Приложения»).
+//!
+//! `app=None` — перегенерировать провайдера basalt в ГЛОБАЛЬном конфиге
+//! OpenCode (~/.config/opencode/opencode.json): так делают закачка модели,
+//! сохранение параметров запуска, смена сети и перенос моделей. `app=<имя>` —
+//! конфиг конкретного приложения; куда писать выбирает target: «local» — в
+//! настройки приложения на этом ПК, «remote» — файл в «Загрузки/basalt-clients»
+//! для другого ПК (нужен режим «Домашняя сеть»).
+//!
+//! Удаление разбирается аккуратно: файлы, которые менеджер пишет целиком
+//! (Goose, Continue, Aider, dsh), стираются только по его отметке в тексте;
+//! общие конфиги (Zed, OpenCode, Cline, Crush, OpenClaw, OpenClaude) — из них
+//! убирается лишь блок Basalt, чужие настройки остаются.
+
+use crate::{hw, models, paths, settings, state};
+use serde_json::{json, Map, Value};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Python: `CLIENTS` — порядок алфавитный по отображаемому имени
+/// (список в карточке API и README).
+pub const CLIENTS: [(&str, &str); 10] = [
+    ("aider", "Aider"),
+    ("cline", "Cline"),
+    ("continue", "Continue"),
+    ("crush", "Crush"),
+    ("dsh", "DeepSeek Harness"),
+    ("goose", "Goose"),
+    ("openclaude", "OpenClaude"),
+    ("openclaw", "OpenClaw"),
+    ("opencode", "OpenCode"),
+    ("zed", "Zed"),
+];
+
+/// Python: `_CLIENT_REMOTE` — имена файлов для «другого ПК» (target remote).
+const CLIENT_REMOTE: [(&str, &str); 10] = [
+    ("opencode", "opencode.json"),
+    ("continue", "continue-config.yaml"),
+    ("zed", "zed-settings.json"),
+    ("goose", "goose-basalt.json"),
+    ("aider", "aider.conf.yml"),
+    ("cline", "cline-providers.json"),
+    ("crush", "crush-basalt.json"),
+    ("dsh", "dsh-cordis-patch.yml"),
+    ("openclaw", "openclaw-basalt.json"),
+    ("openclaude", "openclaude-env.json"),
+];
+
+/// Python: `_OPENCLAUDE_ENV_KEYS` — ключи блока env конфига OpenClaude,
+/// которые пишет менеджер.
+const OPENCLAUDE_ENV_KEYS: [&str; 6] = [
+    "OPENCLAUDE_USE_OPENAI",
+    "OPENAI_BASE_URL",
+    "OPENAI_MODEL",
+    "OPENAI_API_KEY",
+    "OPENCLAUDE_OPENAI_CONTEXT_WINDOWS",
+    "OPENCLAUDE_OPENAI_MAX_OUTPUT_TOKENS",
+];
+
+/// Python: `_OWNED_CLIENT_APPS` — конфиги, которые менеджер пишет целиком.
+const OWNED_CLIENT_APPS: [&str; 4] = ["goose", "continue", "aider", "dsh"];
+
+/// Python: `_OWN_MARK` — отметка в текстовых конфигах, которые менеджер
+/// генерирует от начала до конца.
+const OWN_MARK: &str = "Basalt Manager";
+
+/// Python: `_clients_readme` — содержимое README.txt в папке basalt-clients.
+/// Python: `_clients_readme` — содержимое README.txt в папке
+/// basalt-clients (байт в байт: пути установки каждого клиента).
+const CLIENTS_README: &str = "Конфиги клиентов Basalt — сгенерировано Basalt Manager.\nВНИМАНИЕ: файлы содержат API-ключ этого сервера — не публикуйте их.\n\nКуда класть на ДРУГОМ ПК:\n  Aider     aider.conf.yml        — в корень проекта или домашнюю папку (~/.aider.conf.yml)\n  Cline     cline-providers.json  — ~/.cline/data/settings/providers.json\n                                    (Windows: %USERPROFILE%\\.cline\\data\\settings\\providers.json):\n                                    влейте запись openai-compatible в секцию providers\n                                    и перезапустите Cline. Если формат изменился — задайте\n                                    в панели Cline: шестерёнка → API Provider →\n                                    OpenAI Compatible → Base URL / API Key / Model ID\n  Continue  continue-config.yaml  — ~/.continue/config.yaml\n                                    (Windows: %USERPROFILE%\\.continue\\config.yaml;\n                                     если есть config.json — удалите/переименуйте его,\n                                     config.yaml важнее)\n  Crush    crush-basalt.json      — провайдер basalt: влейте в секцию providers файла\n                                    ~/.config/crush/crush.json\n                                    (Windows: %USERPROFILE%\\.config\\crush\\crush.json)\n  DSH       dsh-cordis-patch.yml  — home-патч DeepSeek Harness: ~/.dsh/cordis.patch.yml\n                                    (или $DSH_HOME/cordis.patch.yml). Если файл уже есть —\n                                    допишите строку «- insert:» в конец (YAML менеджер\n                                    сам не смешивает). Провайдер действует на все профили\n                                    (web и CLI). Ключ: задайте переменную среды\n                                    BASALT_API_KEY (значение — из карточки API;\n                                    если ключ не задан, подойдёт любое).\n                                    Если гарнес отклоняет запросы, добавьте в провайдер\n                                    «compat: {maxTokensField: max_tokens}»\n  Goose     goose-basalt.json     — ~/.config/goose/custom_providers/basalt.json\n                                    (Windows: %APPDATA%\\Block\\goose\\config\\custom_providers\\);\n                                    затем goose configure → провайдер Basalt, или строка\n                                    active_provider: basalt в ~/.config/goose/config.yaml;\n                                    ключ: export BASALT_API_KEY=<ключ>\n  OpenClaude openclaude-env.json  — блок env из файла объедините с глобальным\n                                    ~/.openclaude.json\n                                    (Windows: %USERPROFILE%\\.openclaude.json),\n                                    затем перезапустите openclaude\n  OpenClaw  openclaw-basalt.json  — на другом ПК влейте блоки models.providers.basalt\n                                    и agents.defaults в ~/.openclaw/openclaw.json\n                                    (Windows: %USERPROFILE%\\.openclaw\\openclaw.json;\n                                    файл в формате json5 — комментарии допустимы),\n                                    затем перезапустите шлюз: openclaw gateway restart\n  OpenCode  opencode.json         — глобальный конфиг ~/.config/opencode/opencode.json\n                                    (Windows: %USERPROFILE%\\.config\\opencode\\).\n                                    Если там уже есть конфиг — влейте блок providers.basalt,\n                                    не затирайте файл целиком\n  Zed       zed-settings.json     — сниппет: влейте блок language_models в settings.json\n                                    (~/.config/zed/settings.json; Windows: %APPDATA%\\Zed\\).\n                                    Ключ в файл НЕ кладётся (так устроен Zed): введите его\n                                    в Agent Settings → LLM Providers → Basalt или задайте\n                                    переменную среды BASALT_API_KEY\n";
+
+// -------------------------------------------------------------  папки и пути
+
+/// Python: `downloads_dir` — папка «Загрузки» (учитываем локализованное имя
+/// на русском Linux); если нет ни одной — создаём Downloads.
+pub fn downloads_dir() -> PathBuf {
+    for name in ["Downloads", "Загрузки"] {
+        let p = paths::home().join(name);
+        if p.is_dir() {
+            return p;
+        }
+    }
+    let p = paths::home().join("Downloads");
+    let _ = fs::create_dir_all(&p);
+    p
+}
+
+/// Python: `_clients_dir` — ~/Загрузки/basalt-clients: папка конфигов
+/// «для другого ПК» + README.
+pub fn clients_dir() -> PathBuf {
+    let d = downloads_dir().join("basalt-clients");
+    let _ = fs::create_dir_all(&d);
+    d
+}
+
+/// Python: `_clients_readme` — пишет README.txt (текст байт в байт из Python).
+/// На Windows Python пишет в текстовом режиме — \n превращаются в \r\n;
+/// повторяем (файл пользовательский, его открывают в блокноте).
+fn clients_readme() {
+    #[cfg(windows)]
+    let text: Vec<u8> = CLIENTS_README.replace('\n', "\r\n").into_bytes();
+    #[cfg(unix)]
+    let text: Vec<u8> = CLIENTS_README.as_bytes().to_vec();
+    let _ = fs::write(clients_dir().join("README.txt"), &text);
+}
+
+/// Python: `_zed_settings_path`. Windows: %APPDATA%\Zed\settings.json
+/// (фолбэк — домашняя папка).
+fn zed_settings_path() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let base = std::env::var("APPDATA")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| paths::home().display().to_string());
+        return PathBuf::from(base).join("Zed").join("settings.json");
+    }
+    #[cfg(unix)]
+    {
+        paths::home().join(".config").join("zed").join("settings.json")
+    }
+}
+
+/// Python: `_goose_dir`. Windows: %APPDATA%\Block\goose\config
+/// (фолбэк — домашняя папка).
+fn goose_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let base = std::env::var("APPDATA")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| paths::home().display().to_string());
+        return PathBuf::from(base).join("Block").join("goose").join("config");
+    }
+    #[cfg(unix)]
+    {
+        paths::home().join(".config").join("goose")
+    }
+}
+
+/// Python: `_cline_providers_path` — общий для расширения VS Code, CLI и SDK.
+fn cline_providers_path() -> PathBuf {
+    paths::home()
+        .join(".cline")
+        .join("data")
+        .join("settings")
+        .join("providers.json")
+}
+
+/// Python: `_crush_config_path` — legacy JSON всё ещё обнаруживается;
+/// %LOCALAPPDATA%\crush\crush.json — файл состояния, в него писать нельзя.
+fn crush_config_path() -> PathBuf {
+    paths::home().join(".config").join("crush").join("crush.json")
+}
+
+/// Python: `_opencode_file` — глобальный конфиг OpenCode на всех платформах.
+fn opencode_file() -> PathBuf {
+    paths::home()
+        .join(".config")
+        .join("opencode")
+        .join("opencode.json")
+}
+
+/// Python: `_dsh_home` — $DSH_HOME или ~/.dsh.
+fn dsh_home() -> PathBuf {
+    let env = std::env::var("DSH_HOME").unwrap_or_default();
+    let env = env.trim();
+    if !env.is_empty() {
+        return paths::expanduser(env);
+    }
+    paths::home().join(".dsh")
+}
+
+/// Python: `_openclaw_config_path` — json5; чистый JSON — его подмножество,
+/// поэтому слияние возможно, только если файл без комментариев.
+fn openclaw_config_path() -> PathBuf {
+    paths::home().join(".openclaw").join("openclaw.json")
+}
+
+/// Python: `_client_local_path` — куда лёг бы конфиг приложения на этом ПК
+/// (target «local»).
+fn client_local_path(app: &str) -> PathBuf {
+    match app {
+        "opencode" => opencode_file(),
+        "continue" => paths::home().join(".continue").join("config.yaml"),
+        "zed" => zed_settings_path(),
+        "goose" => goose_dir().join("custom_providers").join("basalt.json"),
+        "aider" => paths::home().join(".aider.conf.yml"),
+        "cline" => cline_providers_path(),
+        "crush" => crush_config_path(),
+        "dsh" => dsh_home().join("cordis.patch.yml"),
+        "openclaw" => openclaw_config_path(),
+        _ => paths::home().join(".openclaude.json"), // openclaude
+    }
+}
+
+fn remote_name(app: &str) -> &'static str {
+    CLIENT_REMOTE
+        .iter()
+        .find(|(k, _)| *k == app)
+        .map(|(_, v)| *v)
+        .unwrap_or("")
+}
+
+/// Python: `read_settings_target` — куда писать конфиги клиентов: «local»
+/// (на этом ПК) или «remote» (другой ПК), ключ settings.json «client-target».
+fn read_settings_target(st: &Value) -> String {
+    match st.get("client-target").and_then(|v| v.as_str()) {
+        Some(s) if !s.is_empty() => s.to_string(),
+        _ => "local".to_string(),
+    }
+}
+
+// -------------------------------------------------------------  модели и записи
+
+/// Python: `_client_models` — (alias, контекст) ВСЕХ моделей из
+/// basalt_config.json: в конфиги клиентов попадают все скачанные модели,
+/// поэтому переключение модели в приложении не требует перегенерации.
+fn client_models(p: &paths::Paths) -> Vec<(String, i64)> {
+    let cfg = paths::read_json(&p.config);
+    let mut out: Vec<(String, i64)> = Vec::new();
+    let Some(list) = cfg.get("models").and_then(|v| v.as_array()) else {
+        return out;
+    };
+    for m in list {
+        let Some(obj) = m.as_object() else { continue };
+        let model = obj.get("model").and_then(|v| v.as_str()).unwrap_or("");
+        // Python: str(m.get("alias") or model_alias(...)) — пустой alias
+        // тоже «нет»
+        let alias = match obj.get("alias").and_then(|v| v.as_str()) {
+            Some(a) if !a.is_empty() => a.to_string(),
+            _ => models::model_alias(model),
+        };
+        // Python: int(m.get("max-context", 8192) or 8192) — 0 и пусто — тоже 8192
+        let ctx = match obj.get("max-context") {
+            None => 8192,
+            Some(Value::Number(n)) => n.as_i64().filter(|x| *x != 0).unwrap_or(8192),
+            Some(Value::String(s)) => s.trim().parse::<i64>().ok().filter(|x| *x != 0).unwrap_or(8192),
+            Some(_) => 8192,
+        };
+        if !alias.is_empty() && (out.is_empty() || out.last().unwrap().0 != alias) {
+            out.push((alias, ctx));
+        }
+    }
+    out
+}
+
+/// Python: `_models_note` — «модель qwen4» при одной модели или
+/// «модели: qwen4, gemma4» при нескольких.
+fn models_note(mes: &[(String, i64)]) -> String {
+    let names: Vec<&str> = mes.iter().map(|(a, _)| a.as_str()).collect();
+    if names.len() == 1 {
+        format!("модель {}", names[0])
+    } else {
+        format!("модели: {}", names.join(", "))
+    }
+}
+
+/// Python: `_opencode_provider` — запись providers.basalt для конфига
+/// OpenCode (opencode.ai/docs/config).
+fn opencode_provider(base: &str, mes: &[(String, i64)], key: &str, label: &str) -> Value {
+    let mut models_obj = Map::new();
+    for (alias, ctx) in mes {
+        models_obj.insert(
+            alias.clone(),
+            json!({
+                "name": format!("{alias} ({label})"),
+                "limit": {"context": ctx, "output": ctx.min(&32768)},
+                "capabilities": {"tools": true},
+            }),
+        );
+    }
+    json!({
+        "name": label,
+        "package": "@opencode/ai/providers/openai-compatible",
+        "settings": {
+            "baseURL": format!("{base}/v1"),
+            "apiKey": key,
+            "headerTimeout": 600000,
+            "chunkTimeout": false,
+        },
+        "models": models_obj,
+    })
+}
+
+/// Python: `_write_opencode_local` — пишет провайдера basalt в ГЛОБАЛЬНЫЙ
+/// конфиг OpenCode (~/.config/opencode/). Существующий файл, если он
+/// разборный как строгий JSON, сливается (чужие провайдеры и настройки
+/// сохраняются). Неразборный файл (jsonc с комментариями) не трогаем —
+/// отдаём сниппет на ручное слияние, как это делает builder Zed.
+fn write_opencode_local(base: &str, mes: &[(String, i64)], key: &str, label: &str) -> (bool, String) {
+    let pt = opencode_file();
+    let pt_s = pt.display().to_string();
+    let names: Vec<&str> = mes.iter().map(|(a, _)| a.as_str()).collect();
+    let provider = opencode_provider(base, mes, key, label);
+    if pt.exists() {
+        let old = fs::read_to_string(&pt)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .filter(|v| v.is_object());
+        if let Some(mut old) = old {
+            let obj = old.as_object_mut().unwrap();
+            // Python: {**prov, "basalt": provider} — чужие ключи сохраняются,
+            // наш добавляется в конец (или заменяется на месте)
+            let mut prov_new = match obj.get("providers").and_then(|v| v.as_object()) {
+                Some(prov) => prov.clone(),
+                None => Map::new(),
+            };
+            prov_new.insert("basalt".to_string(), provider);
+            obj.insert("providers".to_string(), json!(prov_new));
+            let _ = paths::write_json(&pt, &old);
+            return (true, format!("Записан {pt_s} (глобальный конфиг; модели: {})", names.join(", ")));
+        }
+        let p2 = clients_dir().join("opencode-basalt.json");
+    let p2_s = p2.display().to_string();
+        let _ = paths::write_json(&p2, &json!({"providers": {"basalt": provider}}));
+        return (
+            true,
+            format!(
+                "Существующий {pt_s} не удалось разобрать как JSON (jsonc с комментариями?) — готов сниппет {p2_s}; объедините блок providers.basalt вручную. Адрес: {base}"
+            ),
+        );
+    }
+    let data = json!({
+        "$schema": "https://opencode.ai/config.json",
+        "providers": {"basalt": provider},
+    });
+    if let Some(parent) = pt.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = paths::write_json(&pt, &data);
+    (true, format!("Записан {pt_s} (глобальный конфиг; модели: {})", names.join(", ")))
+}
+
+// -------------------------------------------------------------  генерация
+
+/// Python: `write_client_configs` — генерация конфигов клиентов.
+///
+/// `app=None` — перегенерировать провайдера basalt в глобальном конфиге
+/// OpenCode (вызывается после скачивания/удаления модели, сохранения
+/// параметров запуска и смены сети). `app=<имя>` — конфиг конкретного
+/// приложения; без target берётся значение из settings.json
+/// («client-target»).
+pub fn write(app: Option<&str>, target: Option<&str>, p: &paths::Paths) -> (bool, String) {
+    let st = settings::load(&p.settings);
+    let mes = client_models(p);
+    if mes.is_empty() {
+        return (
+            false,
+            "В конфиге сервера нет моделей — сначала скачайте модель (раздел «Модели»)"
+                .to_string(),
+        );
+    }
+    if app.is_none() {
+        let ns = settings::net_settings(&st, &p.key);
+        let key = if ns.key.is_empty() { "local-no-key" } else { &ns.key };
+        let base = format!("http://{}:{}", state::NET_HOST_LOCAL, ns.port);
+        return write_opencode_local(&base, &mes, key, "Basalt, local");
+    }
+    let app = app.unwrap().trim().to_lowercase();
+    if !CLIENTS.iter().any(|(k, _)| *k == app) {
+        return (false, "Неизвестное приложение".to_string());
+    }
+    // Python: target = str(target or read_settings_target()).lower()
+    let target = {
+        let raw = target.filter(|t| !t.is_empty());
+        let t = match raw {
+            Some(t) => t.to_lowercase(),
+            None => read_settings_target(&st),
+        };
+        if t == "local" || t == "remote" { t } else { "local".to_string() }
+    };
+    let (alias, _ctx) = &mes[0]; // основная модель — для форматов с одним значением
+    let alias = alias.clone();
+    let ns = settings::net_settings(&st, &p.key);
+    let key = if ns.key.is_empty() { "local-no-key".to_string() } else { ns.key.clone() };
+    let port = ns.port;
+    let host = if target == "local" {
+        state::NET_HOST_LOCAL.to_string()
+    } else {
+        if ns.mode != "lan" {
+            return (
+                false,
+                "Сервер слушает только этот ПК — включите «Домашняя сеть» в карточке API и повторите"
+                    .to_string(),
+            );
+        }
+        match hw::lan_ip() {
+            None => {
+                return (
+                    false,
+                    "Не удалось определить IP этого ПК — проверьте сетевые подключения".to_string(),
+                )
+            }
+            Some(ip) => {
+                if ns.key.is_empty() {
+                    return (
+                        false,
+                        "Для доступа из домашней сети нужен API-ключ — включите его в карточке API"
+                            .to_string(),
+                    );
+                }
+                ip
+            }
+        }
+    };
+    let base = format!("http://{host}:{port}");
+    match app.as_str() {
+        "opencode" => opencode_branch(&base, &mes, &key, &target),
+        "continue" => continue_branch(&base, &mes, &key, &target),
+        "zed" => zed_branch(&base, &mes, &key, &target, ns.key.is_empty()),
+        "goose" => goose_branch(&base, &mes, &target, ns.key.is_empty()),
+        "cline" => cline_branch(&base, &mes, &key, &target),
+        "crush" => crush_branch(&base, &mes, &key, &target),
+        "dsh" => dsh_branch(&base, &mes, &target, ns.key.is_empty(), &key),
+        "openclaw" => openclaw_branch(&base, &mes, &key, &alias, &target, ns.key.is_empty()),
+        "openclaude" => openclaude_branch(&base, &mes, &key, &alias, &target, ns.key.is_empty()),
+        _ => aider_branch(&base, &mes, &key, &alias, &target),
+    }
+}
+
+/// Python: ветка opencode (4582–4594).
+fn opencode_branch(base: &str, mes: &[(String, i64)], key: &str, target: &str) -> (bool, String) {
+    let label = if target == "local" { "Basalt, local" } else { "Basalt" };
+    if target == "local" {
+        return write_opencode_local(base, mes, key, label);
+    }
+    let data = json!({
+        "$schema": "https://opencode.ai/config.json",
+        "providers": {"basalt": opencode_provider(base, mes, key, label)},
+    });
+    let pt = clients_dir().join("opencode.json");
+    let pt_s = pt.display().to_string();
+    let _ = paths::write_json(&pt, &data);
+    clients_readme();
+    (
+        true,
+        format!(
+            "Файл {pt_s} — на другом ПК положите как глобальный конфиг ~/.config/opencode/opencode.json (если там уже есть конфиг — влейте блок providers.basalt, не затирайте файл). Внутри адрес {base} и ключ; см. README.txt там же"
+        ),
+    )
+}
+
+/// Python: ветка continue (4596–4625).
+fn continue_branch(base: &str, mes: &[(String, i64)], key: &str, target: &str) -> (bool, String) {
+    let mut blocks = String::new();
+    for (a, _) in mes {
+        blocks += &format!(
+            "  - name: {a} (Basalt)\n    provider: openai\n    model: {a}\n    apiBase: {base}/v1\n    apiKey: {key}\n    roles:\n      - chat\n      - edit\n      - apply\n"
+        );
+    }
+    let names: Vec<&str> = mes.iter().map(|(a, _)| a.as_str()).collect();
+    let text = format!(
+        "# Сгенерировано Basalt Manager. Модели: {}. Сервер: {base}\nname: Basalt\nversion: 1.0.0\nschema: v1\nmodels:\n{blocks}",
+        names.join(", ")
+    );
+    if target == "local" {
+        let d = paths::home().join(".continue");
+        let _ = fs::create_dir_all(&d);
+        let p = d.join("config.yaml");
+    let p_s = p.display().to_string();
+        let _ = fs::write(&p, text.as_bytes());
+        return (true, format!("Записан {p_s} ({})", models_note(mes)));
+    }
+    let p = clients_dir().join("continue-config.yaml");
+    let p_s = p.display().to_string();
+    let _ = fs::write(&p, text.as_bytes());
+    clients_readme();
+    (
+        true,
+        format!(
+            "Файл {p_s} — на другом ПК положите как ~/.continue/config.yaml (Windows: %USERPROFILE%\\.continue\\config.yaml). Внутри ключ; см. README.txt"
+        ),
+    )
+}
+
+/// Python: ветка zed (4627–4667).
+fn zed_branch(base: &str, mes: &[(String, i64)], key: &str, target: &str, no_key: bool) -> (bool, String) {
+    let mut available = Vec::new();
+    for (a, c) in mes {
+        available.push(json!({
+            "name": a,
+            "display_name": format!("{a} (Basalt)"),
+            "max_tokens": c,
+            "capabilities": {"tools": true},
+        }));
+    }
+    let block = json!({
+        "api_url": format!("{base}/v1"),
+        "available_models": available,
+    });
+    let snippet = json!({"language_models": {"openai_compatible": {"basalt": block.clone()}}});
+    let snippet_text = format!("{}\n", serde_json::to_string_pretty(&snippet).unwrap_or_default());
+    let key_note = if no_key {
+        "Ключ в файл не кладётся (так устроен Zed): введите его в Agent Settings → LLM Providers → Basalt или задайте переменную среды BASALT_API_KEY (сервер без ключа — подойдёт любой).".to_string()
+    } else {
+        format!(
+            "Ключ в файл не кладётся (так устроен Zed): введите его в Agent Settings → LLM Providers → Basalt или задайте переменную среды BASALT_API_KEY (значение: {key})."
+        )
+    };
+    if target == "remote" {
+        let p = clients_dir().join("zed-settings.json");
+    let p_s = p.display().to_string();
+        let _ = fs::write(&p, snippet_text.as_bytes());
+        clients_readme();
+        return (
+            true,
+            format!(
+                "Файл {p_s} — на другом ПК влейте блок language_models в settings.json (zed: open settings). {key_note} Адрес: {base}"
+            ),
+        );
+    }
+    let pt = zed_settings_path();
+    let pt_s = pt.display().to_string();
+    let mut old: Option<Value> = None;
+    if pt.exists() {
+        old = fs::read_to_string(&pt)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .filter(|v| v.is_object());
+        if old.is_none() {
+            // чужой/нерегулярный файл не трогаем — отдаём сниппет
+            let p2 = clients_dir().join("zed-settings.json");
+    let p2_s = p2.display().to_string();
+            let _ = fs::write(&p2, snippet_text.as_bytes());
+            return (
+                true,
+                format!(
+                    "Существующий {pt_s} не удалось разобрать как JSON — готов сниппет {p2_s}; объедините блоки вручную. {key_note}"
+                ),
+            );
+        }
+    }
+    let mut old = old.unwrap_or_else(|| json!({})); // файла нет — создаём сами
+    let obj = old.as_object_mut().unwrap();
+    let lm = obj
+        .entry("language_models".to_string())
+        .or_insert_with(|| json!({}));
+    let lm_obj = lm.as_object_mut().unwrap();
+    let oc = lm_obj
+        .entry("openai_compatible".to_string())
+        .or_insert_with(|| json!({}));
+    oc.as_object_mut().unwrap().insert("basalt".to_string(), block);
+    if let Some(parent) = pt.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = paths::write_json(&pt, &old);
+    (true, format!("Провайдер «basalt» записан в {pt_s}. {key_note}"))
+}
+
+/// Python: ветка goose (4669–4696).
+fn goose_branch(base: &str, mes: &[(String, i64)], target: &str, no_key: bool) -> (bool, String) {
+    let names: Vec<&str> = mes.iter().map(|(a, _)| a.as_str()).collect();
+    let mut models_list = Vec::new();
+    for (a, c) in mes {
+        models_list.push(json!({"name": a, "context_limit": c}));
+    }
+    let provider = json!({
+        "name": "basalt",
+        "engine": "openai",
+        "display_name": "Basalt",
+        "description": format!("Локальные модели Basalt: {}", names.join(", ")),
+        "api_key_env": "BASALT_API_KEY",
+        "base_url": format!("{base}/v1/chat/completions"),
+        "models": models_list,
+        "supports_streaming": true,
+        "requires_auth": !no_key,
+    });
+    let text = format!("{}\n", serde_json::to_string_pretty(&provider).unwrap_or_default());
+    if target == "remote" {
+        let p = clients_dir().join("goose-basalt.json");
+    let p_s = p.display().to_string();
+        let _ = fs::write(&p, text.as_bytes());
+        clients_readme();
+        return (
+            true,
+            format!(
+                "Файл {p_s} — на другом ПК положите как ~/.config/goose/custom_providers/basalt.json (Windows: %APPDATA%\\Block\\goose\\config\\custom_providers\\), затем goose configure → Basalt. Ключ: export BASALT_API_KEY=<ключ>. Адрес: {base}; см. README.txt"
+            ),
+        );
+    }
+    let d = goose_dir().join("custom_providers");
+    let _ = fs::create_dir_all(&d);
+    let p = d.join("basalt.json");
+    let p_s = p.display().to_string();
+    let _ = fs::write(&p, text.as_bytes());
+    let mut msg = format!(
+        "Провайдер записан: {p_s}. Выберите его: goose configure → Basalt (или active_provider: basalt)"
+    );
+    if no_key {
+        msg += ". Ключ не задан — сервер принимает запросы без него";
+    } else {
+        msg += ". Ключ: export BASALT_API_KEY=<ключ из карточки API>";
+    }
+    (true, msg)
+}
+
+/// Python: ветка cline (4698–4735).
+fn cline_branch(base: &str, mes: &[(String, i64)], key: &str, target: &str) -> (bool, String) {
+    let entry = json!({
+        "settings": {
+            "provider": "openai-compatible",
+            "baseUrl": format!("{base}/v1"),
+            "apiKey": key,
+        },
+        "updatedAt": utc_now_iso(),
+        "tokenSource": "manual",
+    });
+    let snippet = json!({"providers": {"openai-compatible": entry.clone()}});
+    let snippet_text = format!("{}\n", serde_json::to_string_pretty(&snippet).unwrap_or_default());
+    if target == "remote" {
+        let p = clients_dir().join("cline-providers.json");
+    let p_s = p.display().to_string();
+        let _ = fs::write(&p, snippet_text.as_bytes());
+        clients_readme();
+        return (
+            true,
+            format!(
+                "Файл {p_s} — на другом ПК влейте запись openai-compatible в секцию providers файла ~/.cline/data/settings/providers.json (Windows: %USERPROFILE%\\.cline\\data\\settings\\providers.json) и перезапустите Cline. Внутри адрес {base} и ключ; см. README.txt"
+            ),
+        );
+    }
+    let pt = cline_providers_path();
+    let pt_s = pt.display().to_string();
+    let mut old: Option<Value> = None;
+    if pt.exists() {
+        old = fs::read_to_string(&pt)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .filter(|v| v.is_object());
+    }
+    if pt.exists() && old.is_none() {
+        let p2 = clients_dir().join("cline-providers.json");
+    let p2_s = p2.display().to_string();
+        let _ = fs::write(&p2, snippet_text.as_bytes());
+        return (
+            true,
+            format!(
+                "Существующий {pt_s} не удалось разобрать — готов сниппет {p2_s}; объедините вручную либо задайте подключение в панели Cline (шестерёнка → API Provider → OpenAI Compatible). Адрес: {base}"
+            ),
+        );
+    }
+    let mut old = old.unwrap_or_else(|| json!({}));
+    let obj = old.as_object_mut().unwrap();
+    let prov = obj
+        .entry("providers".to_string())
+        .or_insert_with(|| json!({}));
+    prov.as_object_mut()
+        .unwrap()
+        .insert("openai-compatible".to_string(), entry);
+    if let Some(parent) = pt.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = paths::write_json(&pt, &old);
+    (
+        true,
+        format!(
+            "Провайдер openai-compatible записан в {pt_s} — перезапустите Cline (VS Code); ID моделей введите в панели Cline ({})",
+            models_note(mes)
+        ),
+    )
+}
+
+/// Python: ветка crush (4737–4781).
+fn crush_branch(base: &str, mes: &[(String, i64)], key: &str, target: &str) -> (bool, String) {
+    let mut models_list = Vec::new();
+    for (a, c) in mes {
+        models_list.push(json!({
+            "id": a, "name": a,
+            "pricing": {"input": 0, "output": 0, "cache_create": 0, "cache_hit": 0},
+            "context_window": c,
+            "default_max_tokens": c.min(&8192),
+            "reasoning": {"thinking": "none"},
+            "capabilities": {"vision": false, "audio": false},
+        }));
+    }
+    let provider = json!({
+        "name": "Basalt",
+        "base_url": format!("{base}/v1"),
+        "type": "openai",
+        "api_key": key,
+        "discover_models": false,
+        "models": models_list,
+    });
+    let snippet = json!({
+        "$schema": "https://charm.land/crush.json",
+        "providers": {"basalt": provider},
+    });
+    let snippet_text = format!("{}\n", serde_json::to_string_pretty(&snippet).unwrap_or_default());
+    if target == "remote" {
+        let p = clients_dir().join("crush-basalt.json");
+    let p_s = p.display().to_string();
+        let _ = fs::write(&p, snippet_text.as_bytes());
+        clients_readme();
+        return (
+            true,
+            format!(
+                "Файл {p_s} — на другом ПК влейте провайдера basalt в секцию providers файла ~/.config/crush/crush.json (Windows: %USERPROFILE%\\.config\\crush\\crush.json). Внутри адрес {base} и ключ; см. README.txt"
+            ),
+        );
+    }
+    let pt = crush_config_path();
+    let pt_s = pt.display().to_string();
+    let mut old: Option<Value> = None;
+    if pt.exists() {
+        old = fs::read_to_string(&pt)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .filter(|v| v.is_object());
+    }
+    if pt.exists() && old.is_none() {
+        let p2 = clients_dir().join("crush-basalt.json");
+    let p2_s = p2.display().to_string();
+        let _ = fs::write(&p2, snippet_text.as_bytes());
+        return (
+            true,
+            format!(
+                "Существующий {pt_s} не удалось разобрать как JSON — готов сниппет {p2_s}; объедините блоки вручную. Адрес: {base}"
+            ),
+        );
+    }
+    let mut old = old.unwrap_or_else(|| json!({}));
+    let obj = old.as_object_mut().unwrap();
+    let prov = obj.entry("providers".to_string()).or_insert_with(|| json!({}));
+    prov.as_object_mut()
+        .unwrap()
+        .insert("basalt".to_string(), json!({
+            "name": "Basalt",
+            "base_url": format!("{base}/v1"),
+            "type": "openai",
+            "api_key": key,
+            "discover_models": false,
+            "models": mes.iter().map(|(a, c)| json!({
+                "id": a, "name": a,
+                "pricing": {"input": 0, "output": 0, "cache_create": 0, "cache_hit": 0},
+                "context_window": c,
+                "default_max_tokens": c.min(&8192),
+                "reasoning": {"thinking": "none"},
+                "capabilities": {"vision": false, "audio": false},
+            })).collect::<Vec<_>>(),
+        }));
+    if let Some(parent) = pt.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = paths::write_json(&pt, &old);
+    (
+        true,
+        format!("Провайдер basalt записан в {pt_s} — выберите модель в Crush: /models → Basalt"),
+    )
+}
+
+/// Python: ветка dsh (4783–4822): home-патч $DSH_HOME/cordis.patch.yml —
+/// YAML менеджер не смешивает автоматически, существующий файл не трогаем.
+fn dsh_branch(base: &str, mes: &[(String, i64)], target: &str, no_key: bool, key: &str) -> (bool, String) {
+    let names: Vec<&str> = mes.iter().map(|(a, _)| a.as_str()).collect();
+    let mut models_lines = String::new();
+    for (a, _) in mes {
+        models_lines += &format!("          - id: {a}\n");
+    }
+    let text = format!(
+        "# Сгенерировано Basalt Manager. Модели: {}. Сервер: {base}\n- insert:\n    - id: llm-pi-ai-basalt\n      name: '@deepseek-ai/dsh-llm-pi-ai/provider'\n      config:\n        provider: basalt\n        displayName: Basalt\n        apiKeyEnv: BASALT_API_KEY\n        api: openai-completions\n        baseURL: {base}/v1\n        models:\n{models_lines}",
+        names.join(", ")
+    );
+    if target == "remote" {
+        let p = clients_dir().join("dsh-cordis-patch.yml");
+    let p_s = p.display().to_string();
+        let _ = fs::write(&p, text.as_bytes());
+        clients_readme();
+        return (
+            true,
+            format!(
+                "Файл {p_s} — на другом ПК допишите строку «- insert:» в файл ~/.dsh/cordis.patch.yml (или $DSH_HOME/cordis.patch.yml). Ключ: задайте переменную среды BASALT_API_KEY. Внутри адрес {base}; см. README.txt там же"
+            ),
+        );
+    }
+    let p = dsh_home().join("cordis.patch.yml");
+    let p_s = p.display().to_string();
+    if p.exists() {
+        let p2 = clients_dir().join("dsh-cordis-patch.yml");
+    let p2_s = p2.display().to_string();
+        let _ = fs::write(&p2, text.as_bytes());
+        return (
+            true,
+            format!(
+                "Файл {p_s} уже существует — YAML автоматически не смешивается; готов сниппет {p2_s}: допишите строку «- insert:» в конец файла. Адрес: {base}. Ключ: задайте переменную среды BASALT_API_KEY"
+            ),
+        );
+    }
+    if let Some(parent) = p.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(&p, text.as_bytes());
+    let key_note = if no_key {
+        "подойдёт любое значение — сервер работает без ключа".to_string()
+    } else {
+        format!("Значение: {key}")
+    };
+    (
+        true,
+        format!(
+            "Записан {p_s} — провайдер Basalt для всех профилей dsh ({}). Ключ: задайте переменную среды BASALT_API_KEY ({key_note})",
+            names.join(", ")
+        ),
+    )
+}
+
+/// Python: ветка openclaw (4824–4897).
+fn openclaw_branch(base: &str, mes: &[(String, i64)], key: &str, alias: &str, target: &str, has_key: bool) -> (bool, String) {
+    let names: Vec<&str> = mes.iter().map(|(a, _)| a.as_str()).collect();
+    let mut models_list = Vec::new();
+    for (a, c) in mes {
+        models_list.push(json!({
+            "id": a, "name": format!("{a} (Basalt)"),
+            "contextWindow": c, "maxTokens": c.min(&8192),
+        }));
+    }
+    let mut provider = json!({
+        "baseUrl": format!("{base}/v1"),
+        "api": "openai-completions",
+        "timeoutSeconds": 600,          // медленный локальный сервер
+        "models": models_list,
+    });
+    // без ключа сервера OpenClaw требует явный auth: "none" (иначе шлёт
+    // пустой Authorization и проверка онбординга падает)
+    if has_key {
+        provider
+            .as_object_mut()
+            .unwrap()
+            .insert("apiKey".to_string(), json!(key));
+    } else {
+        provider
+            .as_object_mut()
+            .unwrap()
+            .insert("auth".to_string(), json!("none"));
+    }
+    let snippet = json!({
+        "agents": {"defaults": {"model": {"primary": format!("basalt/{alias}")}}},
+        "models": {"providers": {"basalt": provider.clone()}},
+    });
+    let snippet_text = format!("{}\n", serde_json::to_string_pretty(&snippet).unwrap_or_default());
+    if target == "remote" {
+        let p = clients_dir().join("openclaw-basalt.json");
+    let p_s = p.display().to_string();
+        let _ = fs::write(&p, snippet_text.as_bytes());
+        clients_readme();
+        return (
+            true,
+            format!(
+                "Файл {p_s} — на другом ПК влейте блоки models.providers.basalt и agents.defaults в ~/.openclaw/openclaw.json (Windows: %USERPROFILE%\\.openclaw\\openclaw.json), затем openclaw gateway restart. Внутри адрес {base}; см. README.txt"
+            ),
+        );
+    }
+    let pt = openclaw_config_path();
+    let pt_s = pt.display().to_string();
+    let mut old: Option<Value> = None;
+    if pt.exists() {
+        old = fs::read_to_string(&pt)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .filter(|v| v.is_object());
+    }
+    if pt.exists() && old.is_none() {
+        let p2 = clients_dir().join("openclaw-basalt.json");
+    let p2_s = p2.display().to_string();
+        let _ = fs::write(&p2, snippet_text.as_bytes());
+        return (
+            true,
+            format!(
+                "Существующий {pt_s} не удалось разобрать (json5 с комментариями?) — готов сниппет {p2_s}; объедините блоки basalt вручную. Адрес: {base}"
+            ),
+        );
+    }
+    let mut old = old.unwrap_or_else(|| json!({}));
+    let obj = old.as_object_mut().unwrap();
+    // слияние: провайдер + модель по умолчанию (чужих настроек не трогаем)
+    let sec = obj
+        .entry("models".to_string())
+        .or_insert_with(|| json!({}));
+    let sec = sec.as_object_mut().unwrap();
+    let prov = sec
+        .entry("providers".to_string())
+        .or_insert_with(|| json!({}));
+    prov.as_object_mut().unwrap().insert("basalt".to_string(), provider);
+    let agents = obj.entry("agents".to_string()).or_insert_with(|| json!({}));
+    let defaults = agents
+        .as_object_mut()
+        .unwrap()
+        .entry("defaults".to_string())
+        .or_insert_with(|| json!({}));
+    let model_sec = defaults
+        .as_object_mut()
+        .unwrap()
+        .entry("model".to_string())
+        .or_insert_with(|| json!({}));
+    let mut primary_set = false;
+    let no_primary = model_sec
+        .get("primary")
+        .map(|v| v.as_str().unwrap_or("").is_empty())
+        .unwrap_or(true);
+    if no_primary {
+        model_sec
+            .as_object_mut()
+            .unwrap()
+            .insert("primary".to_string(), json!(format!("basalt/{alias}")));
+        primary_set = true;
+    }
+    if let Some(parent) = pt.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = paths::write_json(&pt, &old);
+    let mut msg = format!(
+        "Провайдер basalt записан в {pt_s} ({}); перезапустите: openclaw gateway restart",
+        names.join(", ")
+    );
+    if primary_set {
+        msg += &format!("; модель по умолчанию: basalt/{alias}");
+    }
+    (true, msg)
+}
+
+/// Python: ветка openclaude (4899–4944).
+fn openclaude_branch(base: &str, mes: &[(String, i64)], key: &str, alias: &str, target: &str, has_key: bool) -> (bool, String) {
+    let mut env = Map::new();
+    env.insert("OPENCLAUDE_USE_OPENAI".to_string(), json!("1"));
+    env.insert("OPENAI_BASE_URL".to_string(), json!(format!("{base}/v1")));
+    env.insert("OPENAI_MODEL".to_string(), json!(alias));
+    if has_key {
+        env.insert("OPENAI_API_KEY".to_string(), json!(key));
+    }
+    let mut cw = Map::new();
+    let mut mo = Map::new();
+    for (a, c) in mes {
+        cw.insert(a.clone(), json!(c));
+        mo.insert(a.clone(), json!(c.min(&8192)));
+    }
+    env.insert(
+        "OPENCLAUDE_OPENAI_CONTEXT_WINDOWS".to_string(),
+        json!(cw),
+    );
+    env.insert(
+        "OPENCLAUDE_OPENAI_MAX_OUTPUT_TOKENS".to_string(),
+        json!(mo),
+    );
+    let env_json = json!({"env": env});
+    if target == "remote" {
+        let p = clients_dir().join("openclaude-env.json");
+    let p_s = p.display().to_string();
+        let _ = paths::write_json(&p, &env_json);
+        clients_readme();
+        return (
+            true,
+            format!(
+                "Файл {p_s} — на другом ПК объедините блок env с глобальным ~/.openclaude.json (Windows: %USERPROFILE%\\.openclaude.json), затем перезапустите openclaude. Ключ: OPENAI_API_KEY. См. README.txt"
+            ),
+        );
+    }
+    let pt = paths::home().join(".openclaude.json");
+    let pt_s = pt.display().to_string();
+    let old: Option<Value> = if !pt.is_file() {
+        Some(json!({})) // файла нет — создаём с нуля
+    } else {
+        fs::read_to_string(&pt)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .filter(|v| v.is_object())
+    };
+    let Some(mut old) = old else {
+        let snippet = clients_dir().join("openclaude-env.json");
+    let snippet_s = snippet.display().to_string();
+        let _ = paths::write_json(&snippet, &env_json);
+        return (
+            true,
+            format!("{pt_s} не удаётся разобрать как JSON — готов сниппет {snippet_s}; объедините блок env вручную."),
+        );
+    };
+    let obj = old.as_object_mut().unwrap();
+    let env_sec = obj
+        .entry("env".to_string())
+        .or_insert_with(|| json!({}));
+    let env_sec = env_sec.as_object_mut().unwrap();
+    for (k, v) in env {
+        env_sec.insert(k, v);
+    }
+    let _ = paths::write_json(&pt, &old);
+    #[cfg(unix)]
+    {
+        // в конфиге может быть ключ — закрываем права
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&pt, fs::Permissions::from_mode(0o600));
+    }
+    (
+        true,
+        format!("Блок env записан в {pt_s} (модель {alias}); перезапустите openclaude"),
+    )
+}
+
+/// Python: aider — формат принимает одну модель: берём основную, остальные
+/// перечисляем в комментарии (переключение = заменить значение строки model:).
+fn aider_branch(base: &str, mes: &[(String, i64)], key: &str, alias: &str, target: &str) -> (bool, String) {
+    let others: Vec<&str> = mes.iter().map(|(a, _)| a.as_str()).filter(|a| *a != alias).collect();
+    let note = if others.is_empty() {
+        String::new()
+    } else {
+        format!("# Также доступны: {} — для переключения замените имя в строке model:\n", others.join(", "))
+    };
+    let text = format!(
+        "# Сгенерировано Basalt Manager. Сервер: {base}\n{note}model: openai/{alias}\nopenai-api-base: {base}/v1\nopenai-api-key: {key}\n"
+    );
+    if target == "local" {
+        let p = paths::home().join(".aider.conf.yml");
+    let p_s = p.display().to_string();
+        let _ = fs::write(&p, text.as_bytes());
+        let mut msg = format!("Записан {p_s} (модель openai/{alias})");
+        if !others.is_empty() {
+            msg += &format!(
+                "; другие скачанные модели: {} — переключаются строкой model:",
+                others.join(", ")
+            );
+        }
+        msg += ". Aider также читает .aider.conf.yml в корне проекта — он важнее домашнего";
+        return (true, msg);
+    }
+    let p = clients_dir().join("aider.conf.yml");
+    let p_s = p.display().to_string();
+    let _ = fs::write(&p, text.as_bytes());
+    clients_readme();
+    (
+        true,
+        format!(
+            "Файл {p_s} — на другом ПК положите в корень проекта (.aider.conf.yml) или в домашнюю папку. Внутри адрес {base} и ключ; см. README.txt"
+        ),
+    )
+}
+
+/// Python: `time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())` — UTC-время
+/// без сторонних библиотек (гражданские даты из дней эпохи).
+fn utc_now_iso() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let days = secs.div_euclid(86400);
+    let rem = secs.rem_euclid(86400);
+    let (y, m, d) = civil_from_days(days);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, (rem % 3600) / 60, rem % 60)
+}
+
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+// -------------------------------------------------------------  состояние карточки
+
+/// Кэш проверки блока: путь -> (метка файла (mtime_ns, размер), признак).
+/// Карточки приложений пересчитываются на каждом опросе состояния, а читать
+/// и разбирать чужие конфиги каждые две секунды незачем.
+static BLOCK_CACHE: OnceLock<Mutex<HashMap<String, (i64, u64, bool)>>> = OnceLock::new();
+
+fn block_cache() -> &'static Mutex<HashMap<String, (i64, u64, bool)>> {
+    BLOCK_CACHE.get_or_init(Default::default)
+}
+
+fn cache_key(p: &Path) -> String {
+    p.to_string_lossy().to_string()
+}
+
+/// Python: `_basalt_block_present` — содержит ли конфиг приложения блок
+/// Basalt, который поставил менеджер.
+fn basalt_block_present(app: &str, p: &Path) -> bool {
+    if app == "goose" {
+        return true; // отдельный файл менеджера
+    }
+    let Ok(text) = fs::read_to_string(p) else {
+        return false;
+    };
+    if OWNED_CLIENT_APPS.iter().any(|&x| x == app) {
+        // Continue, Aider, dsh — текст с отметкой
+        return text.contains(OWN_MARK);
+    }
+    if app == "openclaude" {
+        match serde_json::from_str::<Value>(&text) {
+            Ok(node) => match node.get("env").and_then(|v| v.as_object()) {
+                Some(env) => OPENCLAUDE_ENV_KEYS.iter().any(|k| env.contains_key(*k)),
+                None => false,
+            },
+            // разобрать не удалось — по наличию наших ключей в тексте
+            Err(_) => OPENCLAUDE_ENV_KEYS.iter().any(|k| text.contains(*k)),
+        }
+    } else {
+        let keys: &[&str] = match app {
+            "opencode" => &["providers", "basalt"],
+            "zed" => &["language_models", "openai_compatible", "basalt"],
+            "cline" => &["providers", "openai-compatible"],
+            "crush" => &["providers", "basalt"],
+            "openclaw" => &["models", "providers", "basalt"],
+            _ => &[],
+        };
+        if keys.is_empty() {
+            return true;
+        }
+        let Ok(node) = serde_json::from_str::<Value>(&text) else {
+            // YAML и прочие — по имени провайдера
+            return text.to_lowercase().contains("basalt");
+        };
+        let mut cur = node;
+        for k in keys {
+            match cur.get(*k) {
+                Some(next) => cur = next.clone(),
+                None => return false,
+            }
+        }
+        true
+    }
+}
+
+/// Python: `_has_basalt_block` — то же, что `_basalt_block_present`, но с
+/// кэшем по метке файла.
+pub fn has_basalt_block(app: &str, p: &Path) -> bool {
+    let stamp = match p.metadata() {
+        Ok(m) => {
+            let ns = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos() as i64)
+                .unwrap_or(0);
+            (ns, m.len())
+        }
+        Err(_) => {
+            forget_client(p);
+            return false;
+        }
+    };
+    let key = cache_key(p);
+    {
+        let cache = block_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((ns, sz, found)) = cache.get(&key) {
+            if (*ns, *sz) == stamp {
+                return *found;
+            }
+        }
+    }
+    let found = basalt_block_present(app, p);
+    block_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(key, (stamp.0, stamp.1, found));
+    found
+}
+
+/// Python: `_forget_client` — сбросить кэш-признак после того, как менеджер
+/// сам тронул конфиг.
+pub fn forget_client(p: &Path) {
+    block_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&cache_key(p));
+}
+
+/// Python: `clients_state` — состояние карточки «Приложения»: цель
+/// (local/remote), путь конфига, записан ли он уже.
+pub fn state(st: &Value) -> Vec<Value> {
+    let target = read_settings_target(st);
+    // существующая папка basalt-clients (создавать не обязательно)
+    let mut cdir: Option<PathBuf> = None;
+    for name in ["Downloads", "Загрузки"] {
+        let cand = paths::home().join(name).join("basalt-clients");
+        if cand.is_dir() {
+            cdir = Some(cand);
+            break;
+        }
+    }
+    let mut out = Vec::new();
+    for (app, name) in CLIENTS {
+        let (where_, written) = if target == "remote" {
+            let rname = remote_name(app);
+            match &cdir {
+                Some(cd) => {
+                    let pth = cd.join(rname);
+                    (pth.to_string_lossy().to_string(), pth.exists())
+                }
+                None => (format!("~/Загрузки/basalt-clients/{rname}"), false),
+            }
+        } else {
+            let pth = client_local_path(app);
+            let where_ = pth.to_string_lossy().to_string();
+            // конфиг может принадлежать самому приложению, поэтому «записан»
+            // означает «в файле есть наш блок», а не «файл есть на диске»
+            let written = pth.exists() && has_basalt_block(app, &pth);
+            (where_, written)
+        };
+        out.push(json!({"id": app, "name": name, "target": target,
+                        "where": where_, "written": written}));
+    }
+    out
+}
+
+// -------------------------------------------------------------  удаление
+
+/// Python: `_strip_basalt_block` — убрать блок Basalt из конфига, который
+/// принадлежит самому приложению. Чужие настройки не трогаются.
+/// Возвращает текст ошибки или None при успехе.
+fn strip_basalt_block(app: &str, p: &Path) -> Option<String> {
+    let p_s = p.display().to_string();
+    let text = fs::read_to_string(p).ok()?;
+    let Ok(mut old) = serde_json::from_str::<Value>(&text) else {
+        return Some(format!("{p_s} не удаётся разобрать как JSON — удалите блок Basalt вручную"));
+    };
+    if !old.is_object() {
+        return Some(format!("{p_s} не является JSON-объектом — удалите блок Basalt вручную"));
+    }
+    let obj = old.as_object_mut().unwrap();
+    match app {
+        "opencode" => {
+            if let Some(prov) = obj.get_mut("providers").and_then(|v| v.as_object_mut()) {
+                prov.remove("basalt");
+            }
+        }
+        "zed" => {
+            if let Some(lm) = obj.get_mut("language_models").and_then(|v| v.as_object_mut()) {
+                if let Some(oc) = lm.get_mut("openai_compatible").and_then(|v| v.as_object_mut()) {
+                    oc.remove("basalt");
+                }
+            }
+        }
+        "cline" | "crush" => {
+            let name = if app == "cline" { "openai-compatible" } else { "basalt" };
+            if let Some(prov) = obj.get_mut("providers").and_then(|v| v.as_object_mut()) {
+                prov.remove(name);
+            }
+        }
+        "openclaw" => {
+            if let Some(prov) = obj
+                .get_mut("models")
+                .and_then(|v| v.get_mut("providers"))
+                .and_then(|v| v.as_object_mut())
+            {
+                prov.remove("basalt");
+            }
+            let defaults = obj
+                .get("agents")
+                .and_then(|v| v.get("defaults"))
+                .and_then(|v| v.get("model"));
+            if let Some(model_sec) = defaults.and_then(|v| v.as_object()) {
+                let primary = model_sec.get("primary").and_then(|v| v.as_str()).unwrap_or("");
+                if primary.starts_with("basalt/") {
+                    if let Some(mo) = obj
+                        .get_mut("agents")
+                        .and_then(|v| v.get_mut("defaults"))
+                        .and_then(|v| v.get_mut("model"))
+                        .and_then(|v| v.as_object_mut())
+                    {
+                        mo.remove("primary");
+                    }
+                }
+            }
+        }
+        "openclaude" => {
+            if let Some(env) = obj.get_mut("env").and_then(|v| v.as_object_mut()) {
+                for k in OPENCLAUDE_ENV_KEYS {
+                    env.remove(k);
+                }
+            }
+        }
+        _ => {}
+    }
+    let _ = paths::write_json(p, &old);
+    None
+}
+
+/// Python: `delete_client_config` — удалить сгенерированный менеджером
+/// конфиг приложения. Удаляется только то, что создавал сам менеджер: общие
+/// конфиги не стираются, из них убирается лишь блок Basalt; файлы, которые
+/// менеджер пишет целиком, удаляются только по его отметке в тексте.
+pub fn delete(app: &str) -> (bool, String) {
+    let app = app.trim().to_lowercase();
+    let Some((_, name)) = CLIENTS.iter().find(|(k, _)| *k == app) else {
+        return (false, "Неизвестное приложение".to_string());
+    };
+    let st = settings::load(&paths::state_dir().join("settings.json"));
+    if read_settings_target(&st) == "remote" {
+        let p = clients_dir().join(remote_name(&app));
+    let p_s = p.display().to_string();
+        if !p.exists() {
+            return (
+                false,
+                format!(
+                    "{name}: файл {} не найден — удалять нечего",
+                    p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
+                ),
+            );
+        }
+        let _ = fs::remove_file(&p);
+        forget_client(&p);
+        return (true, format!("Удалён {p_s}"));
+    }
+    let p = client_local_path(&app);
+    let p_s = p.display().to_string();
+    if !p.exists() {
+        return (
+            false,
+            format!("{name}: конфиг {p_s} не найден — удалять нечего"),
+        );
+    }
+    forget_client(&p);
+    let bak = p.with_file_name(format!(
+        "{}.basalt-bak",
+        p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
+    ));
+    if bak.exists() {
+        // след от прежних версий менеджера: старое содержимое есть где взять
+        if app == "continue" {
+            let _ = fs::copy(&bak, &p); // вернуть старый конфиг пользователя
+            let _ = fs::remove_file(&bak);
+            forget_client(&p);
+            return (
+                true,
+                format!(
+                    "Старый конфиг восстановлен из копии {}; модели Basalt убраны из {p_s}",
+                    bak.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
+                ),
+            );
+        }
+        match strip_basalt_block(&app, &p) {
+            None => {
+                forget_client(&p);
+                return (true, format!("Блок Basalt убран из {p_s}"));
+            }
+            Some(err) => return (false, err),
+        }
+    }
+    if OWNED_CLIENT_APPS.iter().any(|&x| x == app) {
+        // Goose получает свой отдельный basalt.json; остальные файлы общие —
+        // стираем только по отметке менеджера, иначе их создал человек.
+        if app != "goose" {
+            let head: String = fs::read_to_string(&p)
+                .map(|t| t.chars().take(200).collect())
+                .unwrap_or_default();
+            if !head.contains(OWN_MARK) {
+                return (
+                    false,
+                    format!("{p_s} создан не менеджером — удалите блок Basalt вручную"),
+                );
+            }
+        }
+        let _ = fs::remove_file(&p);
+        return (true, format!("Удалён {p_s}"));
+    }
+    if !has_basalt_block(&app, &p) {
+        return (false, format!("{p_s}: блока Basalt там нет — удалять нечего"));
+    }
+    match strip_basalt_block(&app, &p) {
+        None => {
+            forget_client(&p);
+            (true, format!("Блок Basalt убран из {p_s}"))
+        }
+        Some(err) => (false, err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utc_время_и_гражданские_даты() {
+        // дни эпохи: 0 = 1970-01-01; 1970 не високосный — 364 дня в году
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(364), (1970, 12, 31));
+        assert_eq!(civil_from_days(365), (1971, 1, 1));
+        assert_eq!(civil_from_days(-1), (1969, 12, 31));
+        let s = utc_now_iso();
+        assert_eq!(s.len(), 20, "{s}");
+        assert!(s.ends_with('Z'), "{s}");
+    }
+
+    #[test]
+    fn заметка_о_моделях() {
+        let one = vec![("qwen4".to_string(), 32768)];
+        assert_eq!(models_note(&one), "модель qwen4");
+        let two = vec![("qwen4".to_string(), 32768), ("gemma4".to_string(), 8192)];
+        assert_eq!(models_note(&two), "модели: qwen4, gemma4");
+    }
+}

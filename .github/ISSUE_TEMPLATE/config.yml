@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Движок Basalt: апстрим / Basalt engine: upstream
+    url: https://github.com/jesdga95/basalt
+    about: Вопросы про сам движок (сборка, запуск, модели) — туда / Questions about the engine itself go there
+  - name: Форк Ampere (RTX 3000) / Fork Ampere (RTX 3000)
+    url: https://github.com/dunkman/Basalt-Ampere/issues
+    about: Проблемы сборки движка для RTX 30xx / Engine build issues for RTX 30xx
+  - name: Форк Ada (RTX 4000) / Fork Ada (RTX 4000)
+    url: https://github.com/KurrynDev13/Basalt-Ada/issues
+    about: Проблемы сборки движка для RTX 40xx / Engine build issues for RTX 40xx

@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basalt Manager — макет v4</title>
+<style>
+:root{
+  --bg:#0a0d12;--bg2:#0b0f15;--panel:#0f141c;--panel2:#131a24;
+  --line:#1c2532;--line2:#27344a;
+  --tx:#e9eef5;--mut:#94a5ba;--dim:#5e738c;
+  --e1:#ffc566;--e2:#f2662b;--e2h:#ff8347;
+  --ok:#41d787;--warn:#ffb454;--bad:#ff6060;
+  --r:10px;--rs:7px;
+  --mono:ui-monospace,"JetBrains Mono","Cascadia Mono",Consolas,monospace;
+  --hex:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17.32' height='30'%3E%3Cpath d='M8.66 -10L17.32 -5L17.32 5L8.66 10L0 5L0 -5Z M0 5L8.66 10L8.66 20L0 25L-8.66 20L-8.66 10Z M17.32 5L25.98 10L25.98 20L17.32 25L8.66 20L8.66 10Z M8.66 20L17.32 25L17.32 35L8.66 40L0 35L0 25Z' fill='none' stroke='%23ffc566' stroke-opacity='.09' stroke-width='1'/%3E%3C/svg%3E");
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.55 Inter,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+::selection{background:rgba(242,102,43,.35)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#242f3d;border-radius:5px;border:2px solid var(--bg)}
+.mut{color:var(--mut)} .small{font-size:12px} .mono{font-family:var(--mono)}
+.hexbg{background-image:var(--hex)}
+
+/* ===== каркас ===== */
+.app{display:grid;grid-template-columns:236px 1fr;min-height:100vh}
+aside{border-right:1px solid var(--line);background:var(--bg2);position:sticky;top:0;height:100vh;display:flex;flex-direction:column}
+.logo{display:flex;gap:11px;align-items:center;padding:18px 18px 14px}
+.logo svg{flex:none}
+.logo .n{font-weight:700;font-size:15px;letter-spacing:.2px}
+.logo .d{color:var(--dim);font-size:11.5px;margin-top:1px}
+nav{padding:6px 10px;display:flex;flex-direction:column;gap:2px}
+.nv{display:flex;align-items:center;gap:10px;padding:9px 12px;border:0;background:none;color:var(--mut);font:inherit;font-size:13.5px;border-radius:var(--rs);cursor:pointer;text-align:left}
+.nv svg{flex:none;opacity:.7}
+.nv:hover{background:#141b26;color:var(--tx)}
+.nv.on{background:linear-gradient(90deg,rgba(242,102,43,.16),rgba(242,102,43,.04));color:var(--tx);box-shadow:inset 0 0 0 1px rgba(242,102,43,.25)}
+.nv.on svg{opacity:1;color:var(--e2)}
+.side-specs{margin-top:auto;padding:13px 16px 15px;border-top:1px solid var(--line)}
+.side-specs .sh{display:flex;align-items:center;gap:7px;color:var(--mut);font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;margin-bottom:8px}
+.side-specs .sh svg{color:var(--e1);opacity:.75;flex:none}
+.sp-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:4.5px 0;border-bottom:1px dashed rgba(255,255,255,.06);font-size:11.5px}
+.sp-row:last-child{border-bottom:none;padding-bottom:0}
+.sp-row .k{color:var(--dim);white-space:nowrap}
+.sp-row .v{color:var(--mut);text-align:right;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+main{min-width:0}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:14px;padding:13px 26px;background:rgba(10,13,18,.88);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.top .h{font-size:17px;font-weight:700;letter-spacing:.2px}
+.top .c{color:var(--dim);font-size:12px;margin-top:1px}
+.chip{margin-left:auto;display:flex;align-items:center;gap:8px;padding:6px 13px;border:1px solid rgba(65,215,135,.3);border-radius:999px;font-size:12.5px;color:var(--ok);cursor:pointer;background:rgba(65,215,135,.06)}
+.dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.wrap{padding:22px 26px 44px;max-width:1280px}
+section[data-page]{display:none}
+section.on{display:block}
+
+/* ===== элементы ===== */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px;margin-bottom:16px}
+.card-h{display:flex;align-items:flex-start;gap:14px;margin-bottom:14px}
+.card-h .t{font-size:15px;font-weight:700;letter-spacing:.2px;display:flex;align-items:center;gap:9px}
+.card-h .t svg{flex:none;color:var(--e2);opacity:.9}
+.card-h .s{color:var(--mut);font-size:12.5px;margin-top:4px;max-width:78ch}
+.card-h .act{margin-left:auto;display:flex;gap:8px;align-items:center;flex:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 14px;border:1px solid var(--line2);border-radius:var(--rs);background:var(--panel2);color:var(--tx);font:inherit;font-size:13px;cursor:pointer;transition:.15s}
+.btn:hover{border-color:#33415a;background:#18202c}
+.btn.primary{background:linear-gradient(180deg,var(--e2h),var(--e2));border-color:var(--e2);color:#1a0b04;font-weight:600}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.danger{border-color:rgba(255,96,96,.4);color:#ff8f8f}
+.btn.danger:hover{background:rgba(255,96,96,.1)}
+.btn.tiny{padding:5px 10px;font-size:12px}
+.btn:disabled{opacity:.45;cursor:default}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:4px 11px;border-radius:6px;font-size:11.5px;font-weight:600;letter-spacing:.3px;border:1px solid transparent}
+.pill.ok{background:rgba(65,215,135,.1);color:var(--ok);border-color:rgba(65,215,135,.25)}
+.pill.warn{background:rgba(255,180,84,.1);color:var(--warn);border-color:rgba(255,180,84,.25)}
+.pill.bad{background:rgba(255,96,96,.1);color:var(--bad);border-color:rgba(255,96,96,.25)}
+.pill.gray{background:#161e29;color:var(--mut);border-color:var(--line2)}
+.pill.acc{background:rgba(242,102,43,.12);color:var(--e1);border-color:rgba(242,102,43,.3)}
+.alert{display:block;padding:10px 14px;border-radius:var(--rs);font-size:12.5px;border:1px solid;margin-top:12px;line-height:1.6}
+.alert.info{background:rgba(96,165,250,.07);border-color:rgba(96,165,250,.22);color:#bcd3f7}
+.alert.warn{background:rgba(255,180,84,.07);border-color:rgba(255,180,84,.25);color:#ffd9a1}
+.alert.bad{background:rgba(255,96,96,.08);border-color:rgba(255,96,96,.3);color:#ffc0c0}
+.field{display:flex;flex-direction:column;gap:6px;font-size:11.5px;color:var(--mut);font-weight:700;letter-spacing:.5px;text-transform:uppercase}
+.field input,.field select{background:var(--panel2);border:1px solid var(--line2);border-radius:var(--rs);color:var(--tx);padding:8px 11px;font:inherit;font-size:13.5px;outline:none;text-transform:none;letter-spacing:normal;font-weight:400;width:100%}
+.field input:focus,.field select:focus{border-color:var(--e2);box-shadow:0 0 0 3px rgba(242,102,43,.15)}
+.hint{font-size:11.5px;color:var(--dim);font-weight:400;letter-spacing:0;text-transform:none}
+.grid{display:grid;gap:12px}
+.c2{grid-template-columns:1fr 1fr}.c3{grid-template-columns:1fr 1fr 1fr}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:var(--rs);overflow:hidden;background:var(--panel2)}
+.seg button{padding:8px 14px;border:0;background:none;color:var(--mut);font:inherit;font-size:12.5px;cursor:pointer;border-right:1px solid var(--line2)}
+.seg button:last-child{border-right:0}
+.seg button.on{background:rgba(242,102,43,.14);color:var(--e1);font-weight:600}
+.seg2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg2 button{padding:9px 12px;border:1px solid var(--line2);border-radius:var(--rs);background:var(--panel2);color:var(--mut);cursor:pointer;text-align:left;font:inherit;font-size:11.5px}
+.seg2 button b{display:block;color:var(--tx);font-size:13px;margin-bottom:2px}
+.seg2 button.on{border-color:var(--e2);background:rgba(242,102,43,.1);box-shadow:0 0 0 3px rgba(242,102,43,.12)}
+.seg2 button.on b{color:var(--e1)}
+.sw{position:relative;width:40px;height:22px;border-radius:999px;background:#2a3542;border:1px solid var(--line2);cursor:pointer;transition:.18s;flex:none}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#8fa0b5;transition:.18s}
+.sw.on{background:rgba(242,102,43,.35);border-color:var(--e2)}
+.sw.on::after{left:20px;background:var(--e1)}
+.bar{height:6px;border-radius:3px;background:#1a2230;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--e2),var(--e1));border-radius:3px;transition:width .25s}
+
+/* ===== главная: запуск ===== */
+.launch{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:12px}
+.kv-mini{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:13px;padding-top:13px;border-top:1px solid var(--line)}
+.kv-mini .kv-l{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--mut)}
+.kv-mini .kv-l svg{color:var(--e2);opacity:.9}
+.seg.mini button{padding:5px 11px;font-size:12px;font-family:var(--mono)}
+.launch-foot{display:flex;align-items:center;gap:14px;margin-top:15px}
+.status-line{display:flex;align-items:center;gap:12px;flex:1;min-width:0}
+/* ===== главная: мониторинг ===== */
+.mon-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.mon-card{background:var(--panel2);border:1px solid var(--line);border-radius:var(--r);padding:16px 16px 13px;position:relative;overflow:hidden}
+.mon-card .hx{position:absolute;top:-14px;right:-14px;opacity:.5;color:var(--e2)}
+.mon-card .mt{font-size:10.5px;letter-spacing:.9px;text-transform:uppercase;color:var(--dim);font-weight:700;position:relative}
+.mon-card .mv{font-size:30px;font-weight:700;margin:7px 0 4px;letter-spacing:-.5px;position:relative}
+.mon-card svg.spark{width:100%;height:86px;display:block;position:relative}
+.mon-card .mc{font-size:11.5px;color:var(--dim);margin-top:6px;position:relative}
+/* ===== строки моделей ===== */
+.mrow{display:flex;gap:14px;align-items:center;padding:12px 14px;border:1px solid var(--line);border-radius:var(--rs);background:var(--panel2);margin-bottom:8px}
+.mrow-l{flex:1;min-width:0}
+.fname{font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fmeta{display:flex;gap:10px;align-items:center;margin-top:6px;flex-wrap:wrap}
+.mrow-r{display:flex;gap:8px;flex:none}
+
+/* ===== каталог ===== */
+.search{display:flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--line2);border-radius:var(--rs);padding:8px 12px;margin-bottom:14px}
+.search input{flex:1;background:none;border:0;color:var(--tx);font:inherit;font-size:13px;outline:none}
+.dlbox{border:1px solid rgba(242,102,43,.35);border-radius:var(--rs);padding:11px 14px;margin-bottom:14px;background:rgba(242,102,43,.05)}
+.dlbox .row{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.cat-group{margin-bottom:18px}
+.cg-h{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.cg-h b{font-size:13px}
+.cg-h .repo{color:var(--dim);font-size:11.5px}
+.cat-row{display:grid;grid-template-columns:1.2fr 90px 1fr auto;gap:12px;align-items:center;padding:9px 12px;border-radius:var(--rs);border:1px solid transparent}
+.cat-row:hover{background:#141b26;border-color:var(--line)}
+.cat-row .name{font-size:13px;font-weight:600}
+.cat-row .size{font-family:var(--mono);font-size:12px;color:var(--mut);text-align:right}
+.cat-row .desc{font-size:12px;color:var(--mut)}
+.cat-row .ops{text-align:right}
+.cat-row.having{opacity:.72}
+/* ===== api / клиенты ===== */
+.key-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:11px 14px;border:1px solid var(--line2);border-radius:var(--rs);background:var(--panel2)}
+.key-row b{font-size:13px}
+.url-line{display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px dashed var(--line2);border-radius:var(--rs);margin-top:12px;font-size:13px}
+.cc-row{display:grid;grid-template-columns:190px 1fr auto;gap:14px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}
+.cc-row:last-of-type{border-bottom:0}
+.capp b{font-size:13.5px}
+.capp .d{color:var(--dim);font-size:11.5px;margin-top:1px}
+.cc-row .path{font-size:12px;color:var(--mut)}
+.cc-row .ops{display:flex;gap:8px}
+/* ===== журнал / настройки ===== */
+.term{background:#0a0e14;border:1px solid var(--line);border-radius:var(--rs);padding:13px 15px;font-family:var(--mono);font-size:12px;line-height:1.75;color:#c6d2e0;overflow-x:auto;white-space:pre-wrap}
+.term .t-dim{color:#5e738c}.term .t-ok{color:#41d787}.term .t-warn{color:#ffb454}
+.info-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.info-cell{border:1px solid var(--line);border-radius:var(--rs);padding:10px 13px;background:var(--panel2)}
+.info-cell .k{font-size:10.5px;letter-spacing:.7px;text-transform:uppercase;color:var(--dim);font-weight:700}
+.info-cell .v{font-size:13px;margin-top:4px}
+/* ===== прочее ===== */
+.foot{color:var(--dim);font-size:11.5px;text-align:center;padding:8px 0 0}
+.toasts{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:50}
+.toast{background:#18202c;border:1px solid var(--line2);border-left:3px solid var(--e2);border-radius:var(--rs);padding:10px 14px;font-size:12.5px;max-width:380px;box-shadow:0 8px 24px rgba(0,0,0,.45);animation:tin .22s}
+.toast.ok{border-left-color:var(--ok)} .toast.err{border-left-color:var(--bad)}
+@keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (max-width:1150px){.mon-grid{grid-template-columns:repeat(3,1fr)}.launch{grid-template-columns:1fr 1fr}.c3{grid-template-columns:1fr 1fr}}
+@media (max-width:840px){.app{grid-template-columns:1fr}aside{position:static;height:auto}.mon-grid{grid-template-columns:1fr 1fr}.launch{grid-template-columns:1fr}.cc-row{grid-template-columns:1fr}.info-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="logo">
+      <svg width="34" height="38" viewBox="0 0 34 38" aria-hidden="true">
+        <path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="#f2662b" stroke-width="2"/>
+        <path d="M17 10 L24.5 14.2 L24.5 22.8 L17 27 L9.5 22.8 L9.5 14.2 Z" fill="rgba(242,102,43,.28)" stroke="#ffc566" stroke-width="1.4"/>
+      </svg>
+      <div><div class="n">Basalt Manager</div><div class="d">локальный сервер LLM</div></div>
+    </div>
+    <nav id="nav">
+      <button class="nv on" data-nav="main">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>
+        Главная</button>
+      <button class="nv" data-nav="models">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4.5v9L12 20l-8-4.5v-9L12 2z"/><path d="M12 11L4 6.5M12 11l8-4.5M12 11v9"/></svg>
+        Модели</button>
+      <button class="nv" data-nav="api">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 4 5.6 4 9s-1.5 6.4-4 9c-2.5-2.6-4-5.6-4-9s1.5-6.4 4-9z"/></svg>
+        API</button>
+      <button class="nv" data-nav="log">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg>
+        Журнал</button>
+      <button class="nv" data-nav="settings">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4.9a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.5a7 7 0 0 0-2 1.2l-2.4-.9-2 3.5 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.5 2.4-.9a7 7 0 0 0 2 1.2L10 21h4l.5-2.5a7 7 0 0 0 2-1.2l2.4.9 2-3.5-2-1.5c.07-.4.1-.8.1-1.2z"/></svg>
+        Настройки</button>
+    </nav>
+    <div class="side-specs">
+      <div class="sh">
+        <svg width="11" height="13" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+        Этот ПК
+      </div>
+      <div class="sp-row"><span class="k">ОС</span><span class="v">Ubuntu 24.04 LTS</span></div>
+      <div class="sp-row"><span class="k">Ядро</span><span class="v">Linux 6.8.0</span></div>
+      <div class="sp-row"><span class="k">ЦП</span><span class="v">Ryzen 7 5800X3D</span></div>
+      <div class="sp-row"><span class="k">ОЗУ</span><span class="v">32 ГБ</span></div>
+      <div class="sp-row"><span class="k">GPU</span><span class="v">RTX 4070 Ti · 16 ГБ</span></div>
+      <div class="sp-row"><span class="k">Диск</span><span class="v">1 ТБ NVMe · ext4</span></div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="top">
+      <div>
+        <div class="h" id="page-title">Главная</div>
+        <div class="c" id="page-crumb">запуск модели и мониторинг системы</div>
+      </div>
+      <div class="chip" id="srv-chip"><i class="dot"></i>сервер работает</div>
+    </div>
+
+    <div class="wrap">
+      <!-- ============ ГЛАВНАЯ ============ -->
+      <section data-page="main" class="on">
+        <div class="card hexbg">
+          <div class="card-h">
+            <div>
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                Запуск модели
+              </div>
+              <div class="s">Выберите модель и параметры — запуск, остановка и прогресс в одном месте.</div>
+            </div>
+            <div class="act"><span class="pill gray mono" id="launch-size">27.5 ГБ</span></div>
+          </div>
+
+          <div class="launch">
+            <label class="field">Модель
+              <select id="q-model"></select>
+            </label>
+            <label class="field">Контекст
+              <select id="q-ctx">
+                <option>32K</option>
+                <option>64K</option>
+                <option selected>128K</option>
+                <option>256K</option>
+                <option>512K</option>
+                <option>1M</option>
+              </select>
+              <span class="hint">128K — рекомендуется для RTX 4070 Ti</span>
+            </label>
+            <div class="field">Видеопамять
+              <div class="seg2" id="vram-seg">
+                <button class="on" data-v="full"><b>Вся память</b>полная производительность</button>
+                <button data-v="res"><b>Запас 20%</b>остаётся системе</button>
+              </div>
+              <span class="hint" id="vram-hint">резерв 0 — модель занимает всю видеопамять (16 ГБ)</span>
+            </div>
+          </div>
+
+          <div class="kv-mini">
+            <span class="kv-l">
+              <svg width="13" height="15" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+              KV-кэш</span>
+            <div class="seg mini" id="kv-seg">
+              <button data-k="fp16">fp16</button>
+              <button data-k="int8">int8</button>
+              <button class="on" data-k="nvfp4">nvfp4</button>
+            </div>
+            <span class="hint" id="kv-hint">nvfp4 — сжатие KV в 4 бита: экономит память, качество почти как fp16</span>
+          </div>
+
+          <div class="launch-foot">
+            <div class="status-line">
+              <span class="pill ok" id="q-status"><i class="dot"></i>запущена</span>
+              <div class="bar" id="q-bar-wrap" style="display:none;flex:1"><i id="q-bar" style="width:0%"></i></div>
+            </div>
+            <button class="btn" id="open-basalt" title="Веб-интерфейс движка Basalt · http://127.0.0.1:8080">Интерфейс Basalt ↗</button>
+            <button class="btn primary" id="q-btn" style="min-width:160px">Остановить</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">
+            <div>
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                Система
+              </div>
+              <div class="s">Нагрузка в реальном времени</div>
+            </div>
+            <div class="act"><span class="pill gray mono">RTX 4070 Ti · 16 ГБ</span></div>
+          </div>
+          <div class="mon-grid" id="mon-grid"></div>
+        </div>
+      </section>
+
+      <!-- ============ МОДЕЛИ ============ -->
+      <section data-page="models">
+        <div class="card">
+          <div class="card-h">
+            <div>
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                Установленные модели
+              </div>
+              <div class="s">Файлы .basalt в папке движка. Запуск и остановка — на главной; отсюда модель можно только удалить.</div>
+            </div>
+            <div class="act"><span class="pill gray mono" id="inst-count"></span></div>
+          </div>
+          <div id="inst-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">
+            <div>
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                Каталог
+              </div>
+              <div class="s">Паки .basalt с Hugging Face. Паки сгруппированы по моделям, внутри группы — от мощного кванта к слабому. Всё качается в папку движка, система не засоряется.</div>
+            </div>
+            <div class="act"><span class="pill gray mono">18 паков · 10 групп</span></div>
+          </div>
+
+          <div class="search">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#5e738c" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <input placeholder="Поиск по имени или описанию…" id="cat-search">
+          </div>
+
+          <div class="dlbox" id="dlbox" style="display:none">
+            <div class="row">
+              <span class="mono" id="dlname" style="font-weight:600"></span>
+              <span style="flex:1"></span>
+              <span class="mut small" id="dlinfo"></span>
+              <button class="btn tiny danger" id="dl-cancel">Отменить</button>
+            </div>
+            <div class="bar"><i id="dlbar" style="width:0%"></i></div>
+          </div>
+
+          <div id="cat-list"></div>
+        </div>
+      </section>
+
+      <!-- ============ API ============ -->
+      <section data-page="api">
+        <div class="card">
+          <div class="card-h">
+            <div>
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                Доступ к серверу
+              </div>
+              <div class="s">Кто может подключаться к серверу Basalt: только этот компьютер или устройства домашней сети.</div>
+            </div>
+          </div>
+
+          <div class="seg" id="net-seg">
+            <button class="on" data-mode="local">Только на этом ПК</button>
+            <button data-mode="lan">Домашняя сеть</button>
+          </div>
+
+          <div class="grid c3" style="margin-top:14px">
+            <label class="field">Порт сервера
+              <input type="number" value="8080" min="1024" max="65535">
+            </label>
+          </div>
+
+          <div id="lan-block" style="display:none;margin-top:14px">
+            <div class="key-row">
+              <span class="sw on" id="key-sw" title="Включить / выключить API-ключ"></span>
+              <b>API-ключ</b>
+              <span class="mut small" id="key-state">включён</span>
+              <span style="flex:1"></span>
+              <span id="key-tools" style="display:flex;gap:8px;align-items:center">
+                <input type="password" value="basalt-8f3a91c2d7e4" id="net-key" autocomplete="off"
+                       style="background:var(--panel2);border:1px solid var(--line2);border-radius:var(--rs);color:var(--tx);padding:7px 11px;font-family:var(--mono);font-size:12.5px;width:210px;outline:none">
+                <button class="btn tiny" id="key-gen">Сгенерировать</button>
+                <button class="btn tiny" id="key-show">Показать</button>
+                <button class="btn tiny" id="key-copy">Копировать</button>
+              </span>
+            </div>
+            <span class="hint" style="display:block;margin-top:7px">формат: basalt- + 12 символов · ключ передаётся движку через файл, в аргументах процесса не светится</span>
+          </div>
+
+          <div class="url-line" id="net-url">
+            <span class="mono">http://127.0.0.1:8080/v1</span>
+            <span class="mut small">адрес для этого ПК</span>
+          </div>
+
+          <div class="alert info" id="net-alert">ℹ️ Сервер доступен только с этого компьютера — извне подключиться нельзя.</div>
+
+          <div style="margin-top:13px"><button class="btn primary">Сохранить</button></div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">
+            <div>
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                Конфиги клиентов
+              </div>
+              <div class="s">Подключение к Basalt из других приложений. В каждый конфиг попадают <b>все скачанные модели</b> — переключение в приложении не требует перегенерации.</div>
+            </div>
+          </div>
+          <div class="cc-row">
+            <div class="capp"><b>OpenCode</b><div class="d">CLI-агент</div></div>
+            <div class="path mono">opencode.jsonc — каталог проекта</div>
+            <div class="ops"><button class="btn tiny">Этот ПК</button><button class="btn tiny">Другой ПК</button></div>
+          </div>
+          <div class="cc-row">
+            <div class="capp"><b>Continue</b><div class="d">расширение VS Code / JetBrains</div></div>
+            <div class="path mono">~/.continue/config.yaml</div>
+            <div class="ops"><button class="btn tiny">Этот ПК</button><button class="btn tiny">Другой ПК</button></div>
+          </div>
+          <div class="cc-row">
+            <div class="capp"><b>Zed</b><div class="d">редактор</div></div>
+            <div class="path mono">settings.json — блок language_models</div>
+            <div class="ops"><button class="btn tiny">Этот ПК</button><button class="btn tiny">Другой ПК</button></div>
+          </div>
+          <div class="cc-row">
+            <div class="capp"><b>Goose</b><div class="d">CLI-агент (Block)</div></div>
+            <div class="path mono">custom_providers/basalt.json</div>
+            <div class="ops"><button class="btn tiny">Этот ПК</button><button class="btn tiny">Другой ПК</button></div>
+          </div>
+          <div class="cc-row">
+            <div class="capp"><b>Aider</b><div class="d">CLI-кодер</div></div>
+            <div class="path mono">.aider.conf.yml — проект или домашняя папка</div>
+            <div class="ops"><button class="btn tiny">Этот ПК</button><button class="btn tiny">Другой ПК</button></div>
+          </div>
+          <div class="cc-row">
+            <div class="capp"><b>Cline</b><div class="d">агент для VS Code</div></div>
+            <div class="path mono">~/.cline/data/settings/providers.json</div>
+            <div class="ops"><button class="btn tiny">Этот ПК</button><button class="btn tiny">Другой ПК</button></div>
+          </div>
+          <div class="cc-row">
+            <div class="capp"><b>Crush</b><div class="d">TUI-агент (Charm)</div></div>
+            <div class="path mono">~/.config/crush/crush.json</div>
+            <div class="ops"><button class="btn tiny">Этот ПК</button><button class="btn tiny">Другой ПК</button></div>
+          </div>
+          <div class="alert info" style="margin-top:14px">📁 <b>Куда кладутся конфиги:</b> «Этот ПК» — запишет в правильные места приложений на этом компьютере (пути в таблице слева). «Другой ПК» — сохранит готовый конфиг в <span class="mono">~/Загрузки/basalt-clients</span> вместе с README: перенесите папку на второй компьютер и запустите там менеджер или скопируйте файлы вручную.</div>
+        </div>
+      </section>
+
+      <!-- ============ ЖУРНАЛ ============ -->
+      <section data-page="log">
+        <div class="card">
+          <div class="card-h">
+            <div style="flex:1">
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                Журнал сервера
+              </div>
+              <div class="s">последние строки вывода процесса Basalt · файл .manager/server.log</div>
+            </div>
+            <button class="btn tiny">Очистить лог</button>
+          </div>
+          <div class="term">
+<span class="t-dim">[00:28:01]</span> basalt-serve v0.7.3-ada.5 (engine: bin/basalt)
+<span class="t-dim">[00:28:01]</span> config: 1 модель, основная qwen4 (Qwen4-35B-A3B-STQ-2.750bpw-12GB.basalt)
+<span class="t-ok">[00:28:03]</span> GPU: NVIDIA GeForce RTX 4070 Ti (sm_89) — ok
+<span class="t-dim">[00:28:04]</span> загрузка модели… 27.5 ГБ, kv=nvfp4, max-context=131072
+<span class="t-ok">[00:28:41]</span> модель загружена, VRAM 12.4/16.0 ГБ
+<span class="t-ok">[00:28:41]</span> сервер слушает http://127.0.0.1:8080
+<span class="t-dim">[00:31:12]</span> POST /v1/chat/completions — 200 · 4.2 с · 312 ток/с
+<span class="t-dim">[00:33:40]</span> POST /v1/chat/completions — 200 · 1.8 с · 298 ток/с
+<span class="t-warn">[00:35:02]</span> контекст заполнен на 78% — рекомендуется /clear в клиенте
+          </div>
+          <div class="alert warn" style="margin-top:13px">⚠ Если сервер запущен извне (терминал или интерфейс Basalt), его вывод в этот журнал не попадает — перезапустите модель под управлением менеджера.</div>
+        </div>
+      </section>
+
+      <!-- ============ НАСТРОЙКИ ============ -->
+      <section data-page="settings">
+        <div class="card">
+          <div class="card-h">
+            <div>
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                Обновление движка
+              </div>
+              <div class="s">Только из релизов форка под вашу видеокарту. Проверка не чаще раза в 6 часов.</div>
+            </div>
+            <div class="act">
+              <span class="pill ok" id="upd-pill"><i class="dot"></i>актуальна</span>
+              <button class="btn" id="upd-check">Проверить</button>
+              <button class="btn primary" disabled>Обновить</button>
+            </div>
+          </div>
+          <div class="info-grid" style="margin-top:0">
+            <div class="info-cell"><div class="k">Установлена</div><div class="v mono">v0.7.3-ada.5</div></div>
+            <div class="info-cell"><div class="k">Последний релиз</div><div class="v mono">v0.7.3-ada.5 · проверено 12 минут назад</div></div>
+          </div>
+          <div class="mut small" style="margin-top:13px">Обновление останавливает сервер, заменяет движок и перезапускает его. Модели и настройки не затрагиваются.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">
+            <div>
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                Папка с моделями
+              </div>
+              <div class="s">Где на диске лежат установленные модели .basalt.</div>
+            </div>
+          </div>
+          <div class="info-cell" style="margin-bottom:12px">
+            <div class="k">Текущая папка</div>
+            <div class="v mono" id="folder-cur">~/Basalt/models</div>
+          </div>
+          <div id="folder-new" style="display:none">
+            <label class="field" style="max-width:420px">Новая папка
+              <input id="folder-path" value="~/Data/basalt-models">
+            </label>
+            <div class="alert warn">⚠ Установленные модели будут <b>скопированы</b> в новую папку — место на диске удвоится на время копирования. Старая папка останется без изменений.</div>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:12px">
+            <button class="btn" id="folder-edit">Изменить папку</button>
+            <button class="btn primary" id="folder-move" style="display:none">Скопировать модели</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">
+            <div>
+              <div class="t">
+                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+                Ярлык в системе
+              </div>
+              <div class="s">Быстрый запуск менеджера из меню системы. Ярлык создаётся под вашу ОС автоматически.</div>
+            </div>
+            <div class="act"><span class="pill ok" id="lnk-status"><i class="dot"></i>уже создан</span></div>
+          </div>
+          <div class="info-cell" style="margin-bottom:11px">
+            <div class="k">Linux</div>
+            <div class="v mono" style="font-size:12.5px;font-weight:400">~/.local/share/applications/basalt-manager.desktop — появится в меню «Приложения»</div>
+          </div>
+          <div class="info-cell" style="margin-bottom:13px">
+            <div class="k">Windows</div>
+            <div class="v mono" style="font-size:12.5px;font-weight:400">ярлык в меню «Пуск» — «Basalt Manager» (создаётся при первом запуске)</div>
+          </div>
+          <button class="btn" id="lnk-btn">Убрать ярлык</button>
+        </div>
+
+        <div class="card">
+          <div class="card-h">
+            <div><div class="t">
+              <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+              О менеджере</div></div>
+          </div>
+          <div class="info-grid" style="margin-top:0">
+            <div class="info-cell"><div class="k">Версия менеджера</div><div class="v">1.2</div></div>
+            <div class="info-cell"><div class="k">Движок Basalt</div><div class="v mono">v0.7.3 · форк под видеокарту</div></div>
+            <div class="info-cell"><div class="k">Папка движка</div><div class="v mono">~/Basalt</div></div>
+            <div class="info-cell"><div class="k">Журнал менеджера</div><div class="v mono">.manager/manager.log</div></div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="foot">Basalt Manager 1.2 · движок Basalt v0.7.3 · Linux и Windows · работает из одного файла</footer>
+    </div>
+  </main>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+/* ================= данные ================= */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+const MODELS = [
+  {id:"qwen4",  name:"Qwen4-35B-A3B-STQ-2.750bpw-12GB.basalt", size:"27.5 ГБ",  main:true,  status:"running", progress:0, err:null},
+  {id:"gemma",  name:"Gemma-4-26B-A4B-it-NVFP4-F8.basalt",     size:"17.2 ГБ",  main:false, status:"stopped", progress:0, err:null},
+  {id:"qwen38", name:"Qwen3.8-27B-QUASAR-NVFP4.basalt",        size:"19.7 ГБ",  main:false, status:"stopped", progress:0, err:null},
+  {id:"ernie",  name:"ERNIE-5.5-Flash-Preview-MXFP4.basalt",   size:"155.3 ГБ", main:false, status:"error",   progress:0,
+   err:"недостаточно места на диске: нужно 155 ГБ, свободно 118 ГБ"},
+];
+const ST = {
+  running:{pill:"ok",  label:"запущена"},
+  loading:{pill:"warn",label:"загружается"},
+  stopped:{pill:"gray",label:"остановлена"},
+  error:  {pill:"bad", label:"ошибка"},
+};
+const VRAM_TOTAL = 16; /* ГБ видеопамяти RTX 4070 Ti */
+let vramMode = "full";
+let cur = "qwen4";
+const loaders = {};
+
+/* ================= главная: запуск ================= */
+function fillQ(){
+  $("#q-model").innerHTML = MODELS.map(m =>
+    `<option value="${m.id}" ${m.id === cur ? "selected" : ""}>${esc(m.name)} · ${m.size}</option>`).join("");
+}
+function syncQ(){
+  const m = MODELS.find(x => x.id === cur);
+  const btn = $("#q-btn"), st = $("#q-status"), wrap = $("#q-bar-wrap");
+  $("#launch-size").textContent = m ? m.size : "—";
+  if (!m){ btn.textContent = "Запустить"; btn.disabled = false; st.className = "pill gray"; st.innerHTML = '<i class="dot"></i>нет модели'; wrap.style.display = "none"; return; }
+  const s = ST[m.status];
+  st.className = "pill " + s.pill;
+  st.innerHTML = `<i class="dot"></i>${s.label}`;
+  if (m.status === "running"){ btn.textContent = "Остановить"; btn.disabled = false; wrap.style.display = "none"; }
+  else if (m.status === "loading"){
+    btn.textContent = "Загружается…"; btn.disabled = true;
+    wrap.style.display = ""; $("#q-bar").style.width = m.progress + "%";
+  }
+  else { btn.textContent = m.status === "error" ? "Повторить" : "Запустить"; btn.disabled = false; wrap.style.display = "none"; }
+}
+function startLoad(m){
+  m.status = "loading"; m.progress = 0; m.err = null;
+  clearInterval(loaders[m.id]);
+  loaders[m.id] = setInterval(() => {
+    m.progress = Math.min(100, m.progress + 8 + Math.random() * 9);
+    if (cur === m.id){ $("#q-bar").style.width = m.progress + "%"; }
+    const rb = document.getElementById("bar-" + m.id);
+    if (rb) rb.style.width = m.progress + "%";
+    if (m.progress >= 100){
+      clearInterval(loaders[m.id]);
+      m.status = "running";
+      toast("ok", "Модель " + m.name + " запущена");
+      renderInst(); syncQ();
+    }
+  }, 300);
+  renderInst(); syncQ();
+}
+function stopModel(m){
+  clearInterval(loaders[m.id]);
+  m.status = "stopped"; m.progress = 0;
+  toast("ok", "Модель остановлена: " + m.name);
+  renderInst(); syncQ();
+}
+$("#q-model").addEventListener("change", e => { cur = e.target.value; syncQ(); });
+$("#q-btn").addEventListener("click", () => {
+  const m = MODELS.find(x => x.id === cur);
+  if (!m) return;
+  if (m.status === "running") stopModel(m);
+  else startLoad(m);
+});
+
+/* видеопамять: два положения */
+$("#vram-seg").addEventListener("click", e => {
+  const b = e.target.closest("[data-v]");
+  if (!b) return;
+  vramMode = b.dataset.v;
+  document.querySelectorAll("#vram-seg button").forEach(x => x.classList.toggle("on", x === b));
+  $("#vram-hint").textContent = vramMode === "full"
+    ? "резерв 0 — модель занимает всю видеопамять (" + VRAM_TOTAL + " ГБ)"
+    : "резерв ≈" + (VRAM_TOTAL * 0.2).toFixed(1) + " ГБ — 20% от " + VRAM_TOTAL + " ГБ видеопамяти";
+});
+
+/* KV-кэш: компактная строка */
+const KV_HINT = {
+  fp16: "fp16 — максимум качества KV, но больше памяти",
+  int8: "int8 — баланс качества и памяти",
+  nvfp4: "nvfp4 — сжатие KV в 4 бита: экономит память, качество почти как fp16",
+};
+$("#kv-seg").addEventListener("click", e => {
+  const b = e.target.closest("[data-k]");
+  if (!b) return;
+  document.querySelectorAll("#kv-seg button").forEach(x => x.classList.toggle("on", x === b));
+  $("#kv-hint").textContent = KV_HINT[b.dataset.k];
+});
+
+/* ================= главная: мониторинг ================= */
+const METRICS = [
+  {id:"cpu",  title:"Процессор",         val:23,  min:5,  max:95,  cap:"8 ядер · среднее за 1 мин", fmt:v => Math.round(v) + " %"},
+  {id:"ram",  title:"Оперативная память",val:9.2, min:4,  max:28,  cap:"32 ГБ · занято ~29 %",      fmt:v => v.toFixed(1) + " ГБ"},
+  {id:"vram", title:"Видеопамять",       val:12.4,min:8,  max:15.6,cap:"16 ГБ · занято ~78 %",      fmt:v => v.toFixed(1) + " ГБ"},
+  {id:"gpu",  title:"Загрузка GPU",      val:64,  min:10, max:99,  cap:"RTX 4070 Ti · ядра",        fmt:v => Math.round(v) + " %"},
+  {id:"disk", title:"Диск · чтение и запись", val:42, val2:18, min:2, max:130, cap:"занято 59% · /home · ext4", fmt:(v, m) => Math.round(v) + " / " + Math.round(m.val2) + " МБ/с"},
+];
+METRICS.forEach(m => { m.hist = Array.from({length:40}, () => m.val * (0.85 + Math.random() * 0.3)); });
+
+function renderMon(){
+  $("#mon-grid").innerHTML = METRICS.map(m => `
+    <div class="mon-card">
+      <svg class="hx" width="72" height="80" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="1" opacity=".18"/></svg>
+      <div class="mt">${m.title}</div>
+      <div class="mv" id="mv-${m.id}">${m.fmt(m.val, m)}</div>
+      <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
+        <path id="spa-${m.id}" fill="url(#sparkgrad)" opacity=".3"></path>
+        <polyline id="spl-${m.id}" fill="none" stroke="var(--e2)" stroke-width="1.4" stroke-linejoin="round"></polyline>
+      </svg>
+      <div class="mc">${m.cap}</div>
+    </div>`).join("");
+}
+function updSpark(m){
+  const pts = m.hist.map((v, i) => {
+    const x = i / (m.hist.length - 1) * 100;
+    const norm = (v - m.min) / (m.max - m.min);
+    const y = 28 - Math.max(0, Math.min(1, norm)) * 26;
+    return x.toFixed(1) + "," + y.toFixed(1);
+  });
+  const poly = document.getElementById("spl-" + m.id);
+  const area = document.getElementById("spa-" + m.id);
+  if (poly) poly.setAttribute("points", pts.join(" "));
+  if (area) area.setAttribute("d", "M0,30 L" + pts.join(" L") + " L100,30 Z");
+}
+setInterval(() => {
+  METRICS.forEach(m => {
+    const drift = (Math.random() - 0.5) * (m.max - m.min) * 0.18;
+    m.val = Math.max(m.min, Math.min(m.max, m.val + drift));
+    if (m.val2 != null) m.val2 = Math.max(m.min, Math.min(m.max, m.val2 + (Math.random() - 0.5) * (m.max - m.min) * 0.22));
+    m.hist.push(m.val); if (m.hist.length > 40) m.hist.shift();
+    const el = document.getElementById("mv-" + m.id);
+    if (el) el.textContent = m.fmt(m.val, m);
+    updSpark(m);
+  });
+}, 1800);
+
+/* ================= модели: установленные ================= */
+function instRow(m){
+  return `<div class="mrow">
+    <div class="mrow-l">
+      <div class="fname">${esc(m.name)} ${m.main ? '<span class="pill acc" style="padding:1px 9px;font-size:10.5px">основная</span>' : ""}</div>
+      <div class="fmeta"><span class="mut small">${m.size}</span></div>
+    </div>
+    <div class="mrow-r"><button class="btn tiny danger" data-act="del" data-id="${m.id}">Удалить</button></div>
+  </div>`;
+}
+function renderInst(){
+  $("#inst-list").innerHTML = MODELS.map(instRow).join("");
+  const n = MODELS.length;
+  const form = n % 10 === 1 && n % 100 !== 11 ? "модель" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "модели" : "моделей";
+  $("#inst-count").textContent = n + " " + form + " · " + (VRAM_TOTAL) + " ГБ VRAM";
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-act]");
+  if (!b || b.dataset.act !== "del") return;
+  const m = MODELS.find(x => x.id === b.dataset.id);
+  if (!m) return;
+  MODELS.splice(MODELS.indexOf(m), 1);
+  if (cur === m.id) cur = MODELS.length ? MODELS[0].id : "";
+  fillQ(); syncQ(); renderInst();
+  toast("ok", "Модель удалена из папки: " + m.name);
+});
+
+/* ================= каталог ================= */
+const GROUPS = [
+  {family:"Qwen4-35B-A3B-STQ", repo:"florian862-art/Qwen4-35B-A3B-STQ-Basalt", items:[
+    ["Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt","26.6 ГБ","Qwen4-35B-A3B · под 16 ГБ VRAM · максимум качества в линейке STQ",false,false],
+    ["Qwen4-35B-A3B-STQ-2.750bpw-12GB.basalt","27.5 ГБ","Qwen4-35B-A3B · под 12 ГБ VRAM — рекомендуется",true,true],
+    ["Qwen4-35B-A3B-STQ-2.500bpw-8GB.basalt","24.7 ГБ","Qwen4-35B-A3B · под 8 ГБ VRAM",false,false],
+  ]},
+  {family:"Qwen4-35B-A3B", repo:"jesdga/Qwen4-35B-A3B-Basalt", items:[
+    ["Qwen4-35B-A3B-MXFP8.basalt","57.6 ГБ","максимальное качество (MXFP8) · контекст 1M",false,false],
+    ["Qwen4-35B-A3B-NVFP4.basalt","32.0 ГБ","качество выше · часть экспертов в ОЗУ",false,false],
+  ]},
+  {family:"Qwen3.8-27B", repo:"jesdga/Qwen3.8-27B-Basalt", items:[
+    ["Qwen3.8-27B-QUASAR-NVFP4.basalt","19.7 ГБ","Qwen3.8-27B (dense) · на 12 ГБ VRAM будет медленной",false,false],
+  ]},
+  {family:"Qwen3.6-35B-A3B", repo:"jesdga/Qwen3.6-35B-A3B-Basalt", items:[
+    ["Qwen3.6-35B-A3B-NVFP4.basalt","21.1 ГБ","Qwen3.6-35B-A3B · целиком в VRAM (нужно >21 ГБ)",false,false],
+  ]},
+  {family:"Qwen3.8-Flash-Next", repo:"jesdga/Qwen3.8-Flash-Next-Basalt", items:[
+    ["Qwen3.8-FN-NVFP4-DQ6_K.basalt","122.8 ГБ","пак по умолчанию · 262K контекст, vision",false,false],
+    ["Qwen3.8-FN-UD-IQ4_XS.basalt","90.9 ГБ","сбалансированный квант · 262K контекст, vision",false,false],
+    ["Qwen3.8-FN-UD-IQ1_S.basalt","65.6 ГБ","минимальный квант · 262K контекст, vision",false,false],
+  ]},
+  {family:"DeepSeek-V4.1-Flash-1017", repo:"jesdga/DeepSeek-V4.1-Flash-1017-Basalt", items:[
+    ["DeepSeek-V4.1-Flash-1017-NVFP4.basalt","399.0 ГБ","максимальное качество · контекст 1M",false,false],
+    ["DeepSeek-V4.1-Flash-1017-UD-IQ1_M.basalt","242.1 ГБ","контекст 1M · для мощных серверов",false,false],
+  ]},
+  {family:"Hy4-flash", repo:"jesdga/Hy4-flash-Basalt", items:[
+    ["Hy4-flash-NVFP4.basalt","147.8 ГБ","Tencent · контекст 1M, vision · эксперты в ОЗУ",false,false],
+  ]},
+  {family:"Inkling-2-Mini", repo:"jesdga/Inkling-2-Mini-Basalt", items:[
+    ["Inkling-2-Mini-NVFP4-MX8.basalt","18.3 ГБ","компактный MoE · контекст 1M, vision",false,false],
+  ]},
+  {family:"ERNIE-5.5-Flash-Preview", repo:"florian862-art/ERNIE-5.5-Flash-Preview-Basalt", items:[
+    ["ERNIE-5.5-Flash-Preview-MXFP4.basalt","155.3 ГБ","Baidu · только текст · контекст 1M",false,false],
+  ]},
+  {family:"Gemma-4", repo:"jesdga/Gemma-4-Basalt", items:[
+    ["Gemma-4-31B-it-NVFP4-F8.basalt","24.3 ГБ","dense с vision · нужно >22 ГБ VRAM",false,false],
+    ["Gemma-4-26B-A4B-it-NVFP4-F8.basalt","17.2 ГБ","MoE с vision · пак Gemma по умолчанию",false,true],
+    ["Gemma-4-12B-it-F8.basalt","13.4 ГБ","плотная, только текст · впритык для 12 ГБ",false,false],
+  ]},
+];
+function pluralPak(n){
+  if (n % 10 === 1 && n % 100 !== 11) return "пак";
+  if (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) return "пака";
+  return "паков";
+}
+function renderCatalog(filter){
+  const q = (filter || "").toLowerCase();
+  let html = "";
+  for (const g of GROUPS){
+    const items = g.items.filter(it => !q || it[0].toLowerCase().includes(q) || it[2].toLowerCase().includes(q));
+    if (!items.length) continue;
+    html += `<div class="cat-group">
+      <div class="cg-h"><b>${esc(g.family)}</b><span class="repo mono">${esc(g.repo)}</span>
+        <span class="pill gray" style="margin-left:auto">${items.length} ${pluralPak(items.length)}</span></div>
+      ${items.map(it => {
+        const [name, size, desc, have, rec] = it;
+        return `<div class="cat-row ${have ? "having" : ""}">
+          <div><div class="name">${esc(name)} ${rec ? '<span class="pill acc" style="padding:1px 9px;font-size:10.5px">рекомендуется</span>' : ""}</div></div>
+          <div class="size">${size}</div>
+          <div class="desc">${esc(desc)}</div>
+          <div class="ops">${have
+            ? '<span class="pill ok"><i class="dot"></i>есть</span>'
+            : `<button class="btn tiny" data-dl="${esc(name)}">Скачать</button>`}</div>
+        </div>`;
+      }).join("")}
+    </div>`;
+  }
+  $("#cat-list").innerHTML = html || '<div class="mut small" style="padding:14px">Ничего не найдено</div>';
+}
+$("#cat-search").addEventListener("input", e => renderCatalog(e.target.value));
+
+/* демо-скачивание */
+let dlTimer = null;
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-dl]");
+  if (!b) return;
+  const name = b.dataset.dl;
+  $("#dlbox").style.display = "";
+  $("#dlname").textContent = name;
+  let p = 0;
+  clearInterval(dlTimer);
+  $("#dlbar").style.width = "0%";
+  dlTimer = setInterval(() => {
+    p = Math.min(100, p + 7 + Math.random() * 8);
+    $("#dlbar").style.width = p + "%";
+    $("#dlinfo").textContent = Math.round(p) + "% · " + (8 + Math.random() * 6).toFixed(1) + " МБ/с";
+    if (p >= 100){
+      clearInterval(dlTimer);
+      $("#dlinfo").textContent = "завершено ✓";
+      toast("ok", "Модель " + name + " скачана — конфиги клиентов обновятся автоматически");
+      setTimeout(() => { $("#dlbox").style.display = "none"; renderCatalog($("#cat-search").value); }, 1600);
+    }
+  }, 260);
+});
+$("#dl-cancel").addEventListener("click", () => {
+  clearInterval(dlTimer);
+  $("#dlbox").style.display = "none";
+  toast("err", "Скачивание отменено — неполный файл удалён");
+});
+
+/* ================= API: режимы и ключ ================= */
+let netMode = "local", keyOn = true;
+function renderNet(){
+  document.querySelectorAll("#net-seg button").forEach(x => x.classList.toggle("on", x.dataset.mode === netMode));
+  $("#lan-block").style.display = netMode === "lan" ? "" : "none";
+  const url  = netMode === "local" ? "http://127.0.0.1:8080/v1" : "http://192.168.1.42:8080/v1";
+  const note = netMode === "local" ? "адрес для этого ПК" : "адрес для других ПК в сети";
+  $("#net-url").innerHTML = `<span class="mono">${url}</span><span class="mut small">${note}</span>`;
+  const a = $("#net-alert");
+  if (netMode === "local"){
+    a.className = "alert info";
+    a.innerHTML = "ℹ️ Сервер доступен только с этого компьютера — извне подключиться нельзя.";
+  } else if (keyOn){
+    a.className = "alert warn";
+    a.innerHTML = "⚠ В домашней сети подключаться смогут только устройства с API-ключом.";
+  } else {
+    a.className = "alert bad";
+    a.innerHTML = "⛔ Внимание: без ключа подключаться <b>любое</b> устройство в домашней сети. Включайте такой режим только в доверенной сети.";
+  }
+  $("#key-sw").classList.toggle("on", keyOn);
+  $("#key-state").textContent = keyOn ? "включён" : "выключен";
+  $("#key-tools").style.display = keyOn ? "flex" : "none";
+}
+$("#net-seg").addEventListener("click", e => {
+  const b = e.target.closest("[data-mode]");
+  if (!b) return;
+  netMode = b.dataset.mode;
+  renderNet();
+});
+$("#key-sw").addEventListener("click", () => { keyOn = !keyOn; renderNet(); });
+function genKey(){
+  const hex = [...crypto.getRandomValues(new Uint8Array(6))]
+    .map(b => b.toString(16).padStart(2, "0")).join("");
+  return "basalt-" + hex;
+}
+$("#key-gen").addEventListener("click", () => {
+  const k = genKey();
+  $("#net-key").value = k;
+  toast("ok", "Ключ сгенерирован: " + k);
+});
+$("#key-show").addEventListener("click", e => {
+  const inp = $("#net-key");
+  inp.type = inp.type === "password" ? "text" : "password";
+  e.target.textContent = inp.type === "password" ? "Показать" : "Скрыть";
+});
+$("#key-copy").addEventListener("click", () => {
+  if (navigator.clipboard) navigator.clipboard.writeText($("#net-key").value).catch(() => {});
+  toast("ok", "Ключ скопирован в буфер обмена");
+});
+
+/* ================= настройки ================= */
+$("#folder-edit").addEventListener("click", () => {
+  const open = $("#folder-new").style.display === "none";
+  $("#folder-new").style.display = open ? "" : "none";
+  $("#folder-move").style.display = open ? "" : "none";
+  $("#folder-edit").textContent = open ? "Отмена" : "Изменить папку";
+});
+$("#folder-move").addEventListener("click", () => {
+  const p = $("#folder-path").value.trim() || "~/Data/basalt-models";
+  toast("ok", "Копирование " + MODELS.length + " моделей в " + p + "…");
+  setTimeout(() => toast("ok", "Готово: модели скопированы, старая папка не тронута"), 1800);
+});
+$("#upd-check").addEventListener("click", () =>
+  toast("ok", "Проверка: обновлений нет — v0.7.3-ada.5 актуальна"));
+$("#open-basalt").addEventListener("click", () =>
+  toast("ok", "Открываю интерфейс Basalt: http://127.0.0.1:8080"));
+let lnkExists = true;
+$("#lnk-btn").addEventListener("click", () => {
+  lnkExists = !lnkExists;
+  $("#lnk-btn").textContent = lnkExists ? "Убрать ярлык" : "Создать ярлык";
+  const s = $("#lnk-status");
+  s.className = "pill " + (lnkExists ? "ok" : "gray");
+  s.innerHTML = '<i class="dot"></i>' + (lnkExists ? "уже создан" : "не создан");
+  toast("ok", lnkExists ? "Ярлык создан (Linux: меню «Приложения»)" : "Ярлык убран из системы");
+});
+
+/* ================= навигация ================= */
+const TITLES = {
+  main:     ["Главная", "запуск модели и мониторинг системы"],
+  models:   ["Модели", "установленные модели и каталог паков"],
+  api:      ["API", "доступ к серверу и конфиги клиентов"],
+  log:      ["Журнал", "вывод процесса сервера"],
+  settings: ["Настройки", "обновление, папки, ярлык и сведения"],
+};
+$("#nav").addEventListener("click", e => {
+  const b = e.target.closest("[data-nav]");
+  if (!b) return;
+  document.querySelectorAll("#nav .nv").forEach(x => x.classList.toggle("on", x === b));
+  const page = b.dataset.nav;
+  document.querySelectorAll("section[data-page]").forEach(s => s.classList.toggle("on", s.dataset.page === page));
+  $("#page-title").textContent = TITLES[page][0];
+  $("#page-crumb").textContent = TITLES[page][1];
+  window.scrollTo({top:0});
+});
+$("#srv-chip").addEventListener("click", () => document.querySelector('[data-nav="main"]').click());
+
+/* ================= тосты ================= */
+function toast(kind, text){
+  const t = document.createElement("div");
+  t.className = "toast " + kind;
+  t.textContent = text;
+  $("#toasts").appendChild(t);
+  setTimeout(() => t.remove(), 3800);
+}
+
+/* ================= инициализация ================= */
+document.body.insertAdjacentHTML("afterbegin",
+  '<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="sparkgrad" x1="0" y1="0" x2="0" y2="1">' +
+  '<stop offset="0" stop-color="#f2662b"/><stop offset="1" stop-color="#f2662b" stop-opacity="0"/></linearGradient></defs></svg>');
+fillQ();
+renderInst();
+syncQ();
+renderMon();
+METRICS.forEach(updSpark);
+renderCatalog("");
+renderNet();
+</script>
+</body>
+</html>
