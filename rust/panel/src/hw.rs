@@ -406,7 +406,7 @@ pub fn now_s() -> f64 {
 
 /// /proc/diskstats: секторы прочитано/записано по физическим устройствам
 /// (partition/loop/ram/zram/dm- отброшены — регулярка та же, что в Python).
-/// Windows: Python хранит только время (скорости — separately через typeperf).
+/// Windows: Python хранит только время (скорости — отдельно через typeperf).
 fn disk_sample() -> DiskSnap {
     #[cfg(windows)]
     {
@@ -579,12 +579,71 @@ pub fn disk_stats(target: &Path, prev: Option<&DiskSnap>) -> DiskOut {
 
 // ------------------------------------------------------------------------  ОС
 
+/// Редакция Windows («Pro», «Home», …) из реестра. EditionID
+/// (HKLM\…\CurrentVersion) достовернее ProductName: тот может устареть и
+/// врать номером версии. None — редакцию определить не удалось.
+#[cfg(windows)]
+fn win_edition() -> Option<String> {
+    const CV: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    if let Some(id) = crate::win::reg_str(crate::win::HKEY_LOCAL_MACHINE, CV, "EditionID") {
+        let trimmed = id.trim();
+        let mapped = match trimmed {
+            "Professional" => Some("Pro"),
+            "ProfessionalEducation" => Some("Education"),
+            "ProfessionalWorkstation" => Some("Pro for Workstations"),
+            "Core" => Some("Home"),
+            "CoreN" => Some("Home N"),
+            "CoreCountrySpecific" => Some("Home China"),
+            "CoreSingleLanguage" => Some("Home Single Language"),
+            "Education" => Some("Education"),
+            "Enterprise" => Some("Enterprise"),
+            "EnterpriseN" => Some("Enterprise N"),
+            "EnterpriseG" => Some("Enterprise"),
+            "EnterpriseGN" => Some("Enterprise N"),
+            "EnterpriseS" => Some("Enterprise S"),
+            _ => None,
+        };
+        if let Some(e) = mapped {
+            return Some(e.to_string());
+        }
+        // неизвестная редакция — показываем как есть, если строка непустая
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    // Запасной путь: суффикс редакции из ProductName («Windows 10 Pro» → «Pro»)
+    let product = crate::win::reg_str(crate::win::HKEY_LOCAL_MACHINE, CV, "ProductName")?;
+    for prefix in ["Windows 11 ", "Windows 10 "] {
+        if let Some(rest) = product.strip_prefix(prefix) {
+            let rest = rest.trim();
+            if !rest.is_empty() {
+                return Some(rest.to_string());
+            }
+        }
+    }
+    None
+}
+
 pub fn os_info() -> serde_json::Value {
     #[cfg(windows)]
     {
-        // Python: os = "Windows" + ProductName из реестра; kernel =
-        // platform.release() (на Windows 10/11 это «10» — реестровскому
-        // CurrentVersion соответствует)
+        // Версию берём из RtlGetVersion (данные ядра), а не из реестра:
+        // ProductName/CurrentVersion могут устареть или быть подделаны — на
+        // настоящей Windows 11 там может лежать «Windows 10 Pro» / «6.3».
+        // Номер версии: build >= 22000 — Windows 11, иначе Windows 10.
+        // Редацию берём из EditionID (достовернее ProductName), а «ядро»
+        // показываем как реальную версию NT с build.
+        let (major, minor, build) = crate::win::rtl_version();
+        if build > 0 {
+            let num = if build >= 22000 { "11" } else { "10" };
+            let os = match win_edition() {
+                Some(e) => format!("Windows {num} {e}"),
+                None => format!("Windows {num}"),
+            };
+            let kernel = format!("{major}.{minor} (build {build})");
+            return serde_json::json!({"os": os, "kernel": kernel});
+        }
+        // Запасной путь (RtlGetVersion не удался) — как раньше, из реестра.
         let os = crate::win::reg_str(
             crate::win::HKEY_LOCAL_MACHINE,
             r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",

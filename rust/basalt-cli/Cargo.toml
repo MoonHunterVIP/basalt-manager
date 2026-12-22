@@ -1,0 +1,19 @@
+[package]
+name = "basalt-cli"
+version = "1.1.0"
+description = "Basalt terminal — команда basalt: запуск, мониторинг, модели и клиенты сервера Basalt"
+edition = "2021"
+rust-version = "1.77"
+license-file = "../../LICENSE"
+
+[[bin]]
+name = "basalt"
+path = "src/main.rs"
+
+[dependencies]
+# Всё поведение — из ядра панели (тот же код, что у десктоп-панели: пути,
+# настройки, каталог, закачки, жизненный цикл сервера, конфиги клиентов).
+basalt-manager-panel = { path = "../panel" }
+serde_json = { version = "1", default-features = false, features = ["std", "preserve_order"] }
+# TUI-монитор (сырой режим, клавиши, alternate screen) — Windows и Linux.
+crossterm = "0.28"

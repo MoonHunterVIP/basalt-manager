@@ -458,6 +458,72 @@ fn unique_alias(name: &str, family: &str, taken: &HashSet<String>) -> String {
     cand.chars().take(40).collect()
 }
 
+/// Привести алиасы списка моделей к уникальным (пустые — заменить на алиас
+/// семьи/«basalt»). Движок отвергает конфиг, где две модели носят одно имя:
+/// `--config: 'qwen4' names two models: give each its own alias`.
+/// Порядок записей и все остальные поля не меняются; None — чинить нечего.
+fn dedup_model_aliases(list: &[Value]) -> Option<Vec<Value>> {
+    let mut taken: HashSet<String> = HashSet::new();
+    let mut out: Vec<Value> = Vec::with_capacity(list.len());
+    let mut changed = false;
+    for e in list {
+        let mref = e.get("model").and_then(|v| v.as_str()).unwrap_or("");
+        let name = Path::new(mref)
+            .file_name()
+            .map(|f| f.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let raw: String = e
+            .get("alias")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(40)
+            .collect();
+        let alias = if raw.is_empty() {
+            let fam = models::model_alias(&name);
+            unique_alias(&name, if fam.is_empty() { "basalt" } else { &fam }, &taken)
+        } else if taken.contains(&raw) {
+            unique_alias(&name, &raw, &taken)
+        } else {
+            raw
+        };
+        if Some(alias.as_str()) != e.get("alias").and_then(|v| v.as_str()) {
+            let mut e = e.clone();
+            e["alias"] = json!(alias);
+            changed = true;
+            out.push(e);
+        } else {
+            out.push(e.clone());
+        }
+        taken.insert(alias);
+    }
+    if changed {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+/// Починить уже записанный basalt_config.json (дубли алиасов после обновления
+/// менеджера или ручной правки). Вызывается при старте панели и перед запуском
+/// сервера; возвращает true, если конфиг был переписан.
+pub fn ensure_unique_aliases(p: &paths::Paths) -> bool {
+    let mut cfg = paths::read_json(&p.config);
+    let Some(list) = cfg.get("models").and_then(|v| v.as_array()) else {
+        return false;
+    };
+    let Some(fixed) = dedup_model_aliases(list) else {
+        return false;
+    };
+    cfg["models"] = json!(fixed);
+    if paths::write_json(&p.config, &cfg).is_err() {
+        return false;
+    }
+    let _ = crate::clients::auto_refresh(p);
+    true
+}
+
 /// Путь модели для basalt_config.json: относительный, если модели лежат внутри
 /// папки движка, абсолютный — если на другом диске/разделе (models_dir).
 /// Python: `_model_cfg_path`.
@@ -656,6 +722,20 @@ pub fn launch_config(app: &state::App, p: &paths::Paths, body: &Value) -> (bool,
     }
     let mut m = list[idx].clone();
 
+    // UI шлёт alias из cards.models.installed; если он устарел и совпадает с
+    // алиасом другой модели, движок не примет конфиг — сделаем его уникальным
+    let sel_name = Path::new(m.get("model").and_then(|v| v.as_str()).unwrap_or(""))
+        .file_name()
+        .map(|f| f.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let taken: HashSet<String> = list
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != idx)
+        .filter_map(|(_, e)| e.get("alias").and_then(|v| v.as_str()))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
     let alias = {
         let raw = body
             .get("alias")
@@ -664,8 +744,9 @@ pub fn launch_config(app: &state::App, p: &paths::Paths, body: &Value) -> (bool,
             .or_else(|| m.get("alias").and_then(|v| v.as_str()).filter(|s| !s.is_empty()))
             .unwrap_or("basalt");
         let a: String = raw.trim().chars().take(32).collect();
-        if a.is_empty() {
-            "basalt".to_string()
+        let a = if a.is_empty() { "basalt".to_string() } else { a };
+        if taken.contains(&a) {
+            unique_alias(&sel_name, &a, &taken)
         } else {
             a
         }
@@ -719,6 +800,19 @@ pub fn launch_config(app: &state::App, p: &paths::Paths, body: &Value) -> (bool,
     if reserve < 0 || reserve > 16_384 {
         return (false, "Некорректный резерв VRAM (0–16384 MiB)".into());
     }
+    // резерв ОЗУ и число потоков — как headroom у Strata (режимы shared/full)
+    let ram_reserve = int_of(body.get("ram_reserve_mib"))
+        .or_else(|| int_of(cfg.get("engine").and_then(|e| e.get("ram-reserve-mib"))))
+        .unwrap_or(0);
+    if ram_reserve < 0 || ram_reserve > 65_536 {
+        return (false, "Некорректный резерв ОЗУ (0–65536 MiB)".into());
+    }
+    let pool_workers = int_of(body.get("pool_workers"))
+        .or_else(|| int_of(cfg.get("engine").and_then(|e| e.get("pool-workers"))))
+        .unwrap_or(0);
+    if pool_workers < 0 || pool_workers > 4096 {
+        return (false, "Некорректное число потоков (0–4096)".into());
+    }
 
     // видение: ключ есть в теле только если карточка «Запуск» его отдала;
     // включать можно лишь модели с секцией vision/mmproj — движок иначе не стартует
@@ -752,19 +846,37 @@ pub fn launch_config(app: &state::App, p: &paths::Paths, body: &Value) -> (bool,
         .cloned()
         .unwrap_or_default();
     engine.insert("vram-reserve-mib".to_string(), json!(reserve));
+    if ram_reserve > 0 {
+        engine.insert("ram-reserve-mib".to_string(), json!(ram_reserve));
+    }
+    if pool_workers > 0 {
+        engine.insert("pool-workers".to_string(), json!(pool_workers));
+    }
     cfg2["engine"] = Value::Object(engine);
     // порядок записей в конфиге не трогаем: m — та же запись внутри models
     let mut new_models = list;
     new_models[idx] = m;
     cfg2["models"] = json!(new_models);
     let _ = paths::write_json(&p.config, &cfg2);
-    // конфиги клиентов перегенерируются (в Python — try/except и к ответу не ведёт)
-    let _ = crate::clients::write(None, None, &p);
+    // Запоминаем последнюю запущенную модель: вкладка «Главная» подставит её
+    // по умолчанию при следующем запуске панели (state.rs читает из settings.json)
+    if !file.is_empty() {
+        let _ = settings::save(&p.settings, &[("last_model", json!(file))]);
+    }
+    // конфиги клиентов: автоперегенерация, если включена (в Python — try/except
+    // и к ответу не ведёт)
+    let _ = crate::clients::auto_refresh(&p);
 
     let mut msg = format!(
         "Сохранено: {alias}, контекст {}, kv {kv}, резерв VRAM {reserve} MiB",
         fmt_ctx(ctx)
     );
+    if ram_reserve > 0 {
+        msg.push_str(format!(", резерв ОЗУ {ram_reserve} MiB").as_str());
+    }
+    if pool_workers > 0 {
+        msg.push_str(format!(", потоков {pool_workers}").as_str());
+    }
     if let Some(v) = &vision {
         msg.push_str(if v == "dynamic" { ", видение включено" } else { ", видение выключено" });
     }
@@ -926,10 +1038,11 @@ pub fn net_action(app: &state::App, p: &paths::Paths, body: &Value) -> Value {
         write_key_file(&p.key, &key);
     }
 
-    // host/port сервера и конфиг OpenCode зависят от этих настроек — обновляем
-    // конфиг и конфиги клиентов (в Python обёрнуты в try/except)
+    // host/port сервера зависят от этих настроек — обновляем конфиг сервера;
+    // конфиги клиентов — автоперегенерация, если включена (в Python обёрнуты
+    // в try/except)
     let _ = sync_basalt_config(app, p);
-    let _ = crate::clients::write(None, None, p);
+    let _ = crate::clients::auto_refresh(p);
 
     let where_ = if mode == "lan" {
         match hw::lan_ip() {
@@ -1225,6 +1338,48 @@ mod tests {
         assert_eq!(unique_alias("Qwen4-8GB.basalt", "qwen4", &taken), "qwen4-8");
         taken.insert("qwen4-8".to_string());
         assert_eq!(unique_alias("Qwen4-8GB.basalt", "qwen4", &taken), "qwen4-8-2");
+    }
+
+    /// Две модели Qwen4 с одинаковым алиасом: движок отказывается стартовать.
+    /// Починка при старте/запуске делает алиасы уникальными, сохраняя порядок,
+    /// настройки движка и уже уникальные алиасы.
+    #[test]
+    fn уникальные_алиасы_при_старте() {
+        let list = json!([
+            {"model": "models/Qwen4-35B-A3B-STQ-2.750bpw-12GB.basalt", "alias": "qwen4"},
+            {"model": "models/Qwen4-35B-A3B-NVFP4.basalt", "alias": "qwen4"},
+            {"model": "models/Qwen3.8-FN-UD-IQ3_XXS.basalt", "alias": "qwen38-fn"}
+        ]);
+        let arr = list.as_array().unwrap();
+        let fixed = dedup_model_aliases(arr).expect("дубль должен чиниться");
+        assert_eq!(fixed[0]["alias"], "qwen4");
+        assert_eq!(fixed[1]["alias"], "qwen4-nvfp4");
+        assert_eq!(fixed[2]["alias"], "qwen38-fn");
+        assert!(dedup_model_aliases(&fixed).is_none(), "повторный вызов ничего не меняет");
+
+        let dir = std::env::temp_dir().join("basalt-cfg-test-aliases");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut p = paths::Paths::new(&json!({}));
+        p.root = dir.clone();
+        p.engine = dir.clone();
+        p.models = dir.join("models");
+        p.config = dir.join("basalt_config.json");
+        paths::write_json(
+            &p.config,
+            &json!({
+                "version": 2,
+                "models": arr,
+                "engine": {"vram-reserve-mib": 614, "ram-reserve-mib": 7879, "pool-workers": 24}
+            }),
+        )
+        .unwrap();
+        assert!(ensure_unique_aliases(&p));
+        let cfg = paths::read_json(&p.config);
+        assert_eq!(cfg["models"][1]["alias"], "qwen4-nvfp4");
+        assert_eq!(cfg["engine"]["ram-reserve-mib"], 7879);
+        assert!(!ensure_unique_aliases(&p));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

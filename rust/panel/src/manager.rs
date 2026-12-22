@@ -26,9 +26,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// Python: MANAGER_CHECK_TTL — тот же срок, что у движка (6 часов).
-const CHECK_TTL: f64 = 6.0 * 3600.0;
-
 /// Минимальный размер бинаря в комплекте: бинарь панели заведомо больше
 /// мегабайта; меньше — не он.
 const KIT_BIN_MIN: usize = 1_000_000;
@@ -404,19 +401,14 @@ fn pick_release(rels: &[Value]) -> Option<&Value> {
 // -------------------------------------------------------------  проверка
 
 /// Python: `manager_update_check` — последний релиз панели и есть ли он новее
-/// MANAGER_VERSION (кэш 6 часов). Видеокарта здесь ни при чём: панель одна
-/// для всех форков. Ошибку не гасим: карточка обязана показать причину.
-pub fn check(app: &Arc<state::App>, force: bool) -> Value {
+/// MANAGER_VERSION. Видеокарта здесь ни при чём: панель одна для всех форков.
+/// Ошибку не гасим: карточка обязана показать причину. Проверка всегда идёт в
+/// сеть (кэша нет): её запускают только галочка при старте или кнопка «Проверить».
+pub fn check(app: &Arc<state::App>, _force: bool) -> Value {
     let p = current_paths();
     let now = now_f();
     let mut info = paths::read_json(&p.manager_update);
-    let fresh = info
-        .get("tag")
-        .and_then(|v| v.as_str())
-        .map(|s| !s.is_empty())
-        .unwrap_or(false)
-        && now - info.get("ts").and_then(|v| v.as_f64()).unwrap_or(0.0) < CHECK_TTL;
-    if !(fresh && !force) {
+    {
         {
             let mut m = mupd_lock(app);
             m.checking = true;
@@ -531,12 +523,13 @@ pub fn available(app: &state::App) -> bool {
     }
 }
 
-/// Python: `manager_auto_check` — галочка «проверять обновления панели при
-/// запуске» (settings.json, ключ manager_update_check). По умолчанию включена.
+/// Галочка «проверять обновления панели при запуске» (settings.json, ключ
+/// manager_update_check). По умолчанию выключена: авто-действия включаются
+/// явно (Python по умолчанию включал — у Basalt иначе).
 pub fn auto_check(st: &Value) -> bool {
     st.get("manager_update_check")
         .and_then(|v| v.as_bool())
-        .unwrap_or(true)
+        .unwrap_or(false)
 }
 
 /// Python: `manager_update_state` — снимок для /api/state: по нему карточка
@@ -611,7 +604,7 @@ pub fn start_update(app: &Arc<state::App>) -> (bool, String) {
         (m.asset.clone(), m.error.clone())
     };
     if asset.is_none() {
-        // нет ассета — проверка (кэш, если свежий), потом читаем снова
+        // нет ассета — проверка с сетью, потом читаем снова
         check(app, false);
         let m = mupd_lock(app);
         asset = m.asset.clone();
@@ -928,7 +921,7 @@ pub fn check_route(app: &Arc<state::App>, force: bool) -> Value {
 }
 
 /// Python: `_startup_manager_update_check` — фоновая проверка при запуске
-/// (своя галочка, свой кэш, свой поток: обновление движка и обновление
+/// (своя галочка, свой поток: обновление движка и обновление
 /// менеджера не должны ждать друг друга). Оповещение — словарь, а не фраза:
 /// страницу переводят семь языков, текст собирает JS.
 pub fn startup_check(app: &Arc<state::App>) {

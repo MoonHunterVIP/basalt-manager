@@ -1,331 +1,384 @@
-<div align="center">
+<p align="center">
+  <img src="basalt-mark.svg" alt="Basalt Manager" width="120">
+</p>
 
-<img src="basalt-mark.svg" alt="Basalt Manager" width="110">
+<h1 align="center">Basalt Manager</h1>
 
-# Basalt Manager
+<p align="center"><b>One control panel for every Basalt engine fork — run Basalt simply.</b></p>
 
-**Панель локального LLM-сервера: менеджер сам определяет видеокарту, ставит
-подходящий движок Basalt, качает модели, запускает сервер и показывает, что
-происходит — в собственном окне или в браузере. Один бинарный файл, без
-системных зависимостей.**
+<p align="center">
+  Detect your GPU, install the right engine build, download models, run the server and watch it live —
+  in its own window, a browser or the terminal. One binary file, no system dependencies.
+</p>
 
-![Version](https://img.shields.io/badge/version-1.0-orange)
-![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20Windows-lightgrey)
-![Rust](https://img.shields.io/badge/Rust-single%20binary-blue)
-![GPU](https://img.shields.io/badge/GPU-RTX%203000%20%C2%B7%204000%20%C2%B7%205000-green)
-![UI](https://img.shields.io/badge/UI-7%20%D1%8F%D0%B7%D1%8B%D0%BA%D0%BE%D0%B2-green)
-![License](https://img.shields.io/badge/license-MIT-yellow)
+<p align="center">
+  <a href="#install"><b>Install</b></a> ·
+  <a href="#models">Models</a> ·
+  <a href="#hardware">Hardware</a> ·
+  <a href="#terminal">Terminal</a> ·
+  <a href="#help">Help</a>
+</p>
 
-🇷🇺 Русский | [🇬🇧 English](README.en.md) | [🇨🇳 简体中文](README.zh.md)
+<p align="center">
+  <a href="https://github.com/MoonHunterVIP/basalt-manager/releases/latest"><img src="https://img.shields.io/github/v/release/MoonHunterVIP/basalt-manager?label=download&color=0ab887" alt="Download Basalt Manager"></a>
+  <img src="https://img.shields.io/badge/version-1.1-orange" alt="Version 1.1">
+  <img src="https://img.shields.io/badge/platforms-Linux%20%C2%B7%20Windows-lightgrey" alt="Platforms: Linux and Windows">
+  <img src="https://img.shields.io/badge/Rust-single%20binary-blue" alt="Rust, single binary">
+  <img src="https://img.shields.io/badge/GPU-RTX%203000%20%C2%B7%204000%20%C2%B7%205000-green" alt="GPU: RTX 3000 / 4000 / 5000">
+  <img src="https://img.shields.io/badge/UI-7%20languages-green" alt="Interface: 7 languages">
+  <img src="https://img.shields.io/badge/license-MIT-yellow" alt="MIT license">
+</p>
 
-</div>
+<p align="center"><sub><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.zh.md">简体中文</a></sub></p>
 
----
+<p align="center">
+  <img src="docs/media/basalt-banner.png" alt="Basalt Manager — control panel for the Basalt local LLM engine" width="100%">
+</p>
 
-## О проекте
+> **One app for every Basalt engine fork.** The Basalt engine is built separately for each NVIDIA
+> generation (Ampere, Ada, Blackwell) by different authors. Basalt Manager brings them together:
+> it detects your GPU, installs the matching build for you and lets you launch Basalt simply — from
+> a window, a browser or the `basalt` terminal. It is the manager, not the engine: it downloads
+> engine builds from the forks' releases and never redistributes them. [Hardware →](#hardware)
 
-**Basalt Manager** — однопользовательская панель управления локальным сервером
-инференса больших языковых моделей (движок [Basalt](https://basaltllm.com)).
-Менеджер ведёт весь цикл от «чистого ПК» до работающего сервера:
+<a id="about"></a>
 
-* **определяет поколение видеокарты NVIDIA** и сам подбирает форк движка
-  (Ampere / Ada / Blackwell) — скачивает его из релизов, распаковывает и
-  генерирует скрипты запуска;
-* **качает модели с Hugging Face** — каталог из 53 паков (9 семейств, включая
-  community-паки из дополнительных репозиториев); с докачкой после обрыва
-  связи и кнопкой «пауза / продолжить»;
-* **запускает и останавливает сервер** и в реальном времени показывает
-  мониторинг: скорость генерации и чтения промпта, VRAM, загрузку GPU, ЦП,
-  память и диск — этого ПК и движка;
-* **настраивает клиентские приложения** — готовые конфиги для 10 программ
-  (OpenCode, Zed, Cline, Continue и другие) одной кнопкой;
-* **работает в собственном окне** (GTK + WebKit на Linux, WebView2 на
-  Windows) или в браузере; есть трей, автозапуск и семь языков интерфейса.
+## What it does
 
-Всё живёт в домашней папке: админ-права не нужны, системные каталоги не
-трогаются, деинсталляция — удаление папки. Менеджер — **один бинарный файл**
-(Rust): системный Python не нужен, все страницы, каталоги и иконки встроены
-в бинарь на этапе сборки.
+**Basalt Manager** is a single-user control panel for a local large-language-model inference server
+(the [Basalt](https://basaltllm.com) engine). It covers the whole cycle from a clean PC to a running
+server:
 
-### Возможности
+* **detects the NVIDIA GPU generation** and picks the matching engine fork (Ampere / Ada /
+  Blackwell) — downloads it from the fork's releases, unpacks it and generates the launch scripts;
+* **downloads models from Hugging Face** — a catalog of 53 packs (9 model families, including
+  community packs from extra repositories); resumes after a connection drop and has a pause / resume
+  button;
+* **starts and stops the server** and shows live monitoring: generation and prompt-read speed, VRAM,
+  GPU load, CPU, memory and disk — for this PC and for the engine;
+* **configures client applications** — ready-made configs for 10 programs (OpenCode, Zed, Cline,
+  Continue and others) with one button;
+* **runs in its own window** (GTK + WebKit on Linux, WebView2 on Windows) or in a browser; tray icon,
+  autostart and seven interface languages.
 
-- **Сверка с видеокартой.** Движок собирается под конкретное поколение GPU,
-  поэтому менеджер выбирает форк по `compute capability` из `nvidia-smi` и не
-  даёт поставить или запустить сборку от другой карты. Проверка — при первом
-  запуске, при каждом старте менеджера и перед каждой установкой движка.
-- **Мастер первого запуска.** Установка движка, выбор папок движка и моделей
-  (корректные значения по умолчанию для Windows и Linux), подключение моделей.
-- **Движок из релизов форка под вашу карту.** Менеджер сам скачивает архив
-  версии, распаковывает и генерирует `run.sh` / `run.bat`. На диске хранятся
-  архивы версий (откат и чистка), смена версии и смена форка не трогают модели
-  и настройки — папка моделей отдельна.
-- **Обновления.** И движок, и сама панель сверяются с релизами GitHub: панель
-  берёт файл под свою систему и архитектуру и умеет обновить себя сама.
-- **Модели только с Hugging Face.** Каталог из 53 паков `.basalt` (9 семейств,
-  включая community-паки из дополнительных репозиториев) с описаниями и
-  требованиями на семи языках; колонка «VRAM+RAM» показывает размер экспертов
-  пака — если видеопамяти и ОЗУ меньше, эксперты читаются с SSD; проверка
-  скачанных паков по заголовку `BASALTMF` и сверка с репозиториями.
-- **Закачка с докачкой.** Обрыв связи не начинается заново: файл продолжается
-  с того же байта (HTTP `Range`); закачку можно поставить на паузу и продолжить;
-  очередь моделей, отмена и пауза — из панели.
-- **Мониторинг.** Генерация токенов (ток/с), чтение промпта, эксперты в VRAM и
-  ОЗУ, загрузка GPU, ЦП, память и диск; живые значения и графики.
-- **Интерфейс на 7 языках.** Русский, английский, испанский, итальянский,
-  корейский, турецкий, китайский; тёмная и светлая темы.
-- **Сервер API.** OpenAI-совместимый и Anthropic-совместимый режимы, ключи
-  доступа, журнал запросов, готовые конфиги для 10 клиентских приложений.
-- **Системная интеграция.** Нативное окно или браузер, трей с меню, автозапуск,
-  ярлык в меню приложений, перенос папки моделей, single-instance (повторный
-  запуск не поднимает второй экземпляр).
+Everything lives in your home folder: no admin rights, no system directories touched, uninstalling is
+deleting a folder. The manager is **one binary file** (Rust): no system Python needed, all pages,
+catalogs and icons are embedded into the binary at build time.
 
-### Интерфейс
+### Features
 
-Тёмная тема — запуск модели и мониторинг железа:
+- **GPU matching.** The engine is built for a specific GPU generation, so the manager picks the fork
+  by `compute capability` from `nvidia-smi` and refuses to install or run a build made for another
+  card. The check runs on first launch, on every manager start, and before every engine install.
+- **First-run wizard.** Engine installation, engine and models folders (sane defaults for Windows and
+  Linux), model hookup.
+- **Engine from the fork's releases for your card.** The manager downloads the version archive,
+  unpacks it and generates `run.sh` / `run.bat`. Version archives are kept on disk (rollback and
+  cleanup); switching versions or forks leaves models and settings untouched — the models folder is
+  separate.
+- **Updates.** Both the engine and the panel itself are checked against GitHub releases: the panel
+  downloads the file for its system and architecture and can update itself.
+- **Models only from Hugging Face.** A catalog of 53 `.basalt` packs (9 model families, including
+  community packs from extra repositories) with descriptions and requirements in seven languages; the
+  VRAM+RAM column shows the pack's expert size — if VRAM+RAM is smaller, experts are read from SSD;
+  integrity check of downloaded packs by the `BASALTMF` header and repository comparison.
+- **Resumable downloads.** A connection drop does not start over: the file continues from the same
+  byte (HTTP `Range`); a download can be paused and resumed; model queue, cancel and pause — from the
+  panel.
+- **Monitoring.** Token generation (tok/s), prompt read, VRAM and RAM experts, GPU load, CPU, memory
+  and disk; live values and charts.
+- **Launch with headroom.** Two resource modes — "Maximum performance" or "Leave room for others":
+  reserve VRAM/RAM and share CPU threads so the system stays responsive.
+- **Interface in 7 languages.** Russian, English, Spanish, Italian, Korean, Turkish, Chinese; dark and
+  light themes.
+- **API server.** OpenAI-compatible and Anthropic-compatible modes, access keys, request log,
+  ready-made configs for 10 client applications.
+- **System integration.** Native window or browser, tray with menu, autostart, application-menu
+  shortcut, models folder relocation, single-instance (a second launch does not start a second copy).
 
-![Главная панель, тёмная тема](docs/screenshots/ui-dark.jpeg)
+### Interface
 
-Светлая тема — тот же экран:
+Dark theme — model launch and hardware monitoring:
 
-![Главная панель, светлая тема](docs/screenshots/ui-light.jpeg)
+<p align="center">
+  <img src="docs/screenshots/home-dark.png" alt="Basalt Manager — Home tab, dark theme" width="840">
+</p>
 
-Вкладки: **Главная** (запуск модели и мониторинг), **Модели** (каталог и
-скачивание), **API** (режимы и ключи), **Журнал** (запросы сервера),
-**Настройки** (папки, язык, тема, обновления).
+Light theme — the same screen:
 
-## Как это понимает видеокарту
+<p align="center">
+  <img src="docs/screenshots/home-light.png" alt="Basalt Manager — Home tab, light theme" width="840">
+</p>
 
-Ключ — `compute capability` из `nvidia-smi`; имя карты — только запасной путь.
+Tabs: **Home** (model launch with headroom and monitoring), **Models** (catalog and downloads),
+**API** (access, keys, client configs), **Log** (server requests), **Settings** (storage, engine,
+language, theme, updates).
 
-| Карта | Архитектура | Форк движка |
+<a id="models"></a>
+
+## Models
+
+The manager downloads `.basalt` model packs from Hugging Face — a catalog of 53 packs across 9 model
+families (including community packs from extra repositories), with descriptions and hardware
+requirements in seven languages. The «VRAM+RAM» column shows a pack's expert size: if your VRAM+RAM
+is smaller than the pack, the experts are read from SSD (slower, but it still runs). Downloaded packs
+are integrity-checked by the `BASALTMF` header and compared against the source repositories.
+
+<p align="center">
+  <img src="docs/screenshots/models.png" alt="Basalt Manager — Models catalog with VRAM+RAM fit badges" width="840">
+</p>
+
+Models belong to their authors; the manager downloads them at runtime and does not redistribute them.
+
+<a id="hardware"></a>
+
+## Hardware
+
+The key is `compute capability` from `nvidia-smi`; the card name is only a fallback.
+
+| Card | Architecture | Engine fork |
 | --- | --- | --- |
 | RTX 3000 (3090, 3080, 3070, 3060), RTX A6000/A5000 | `sm_86` | [dunkman/Basalt-Ampere](https://github.com/dunkman/Basalt-Ampere) |
 | RTX 4000 (4090, 4080, 4070, 4060), RTX 6000 Ada, L4 | `sm_89` | [KurrynDev13/Basalt-Ada](https://github.com/KurrynDev13/Basalt-Ada) |
 | RTX 5000 (5090, 5080, 5070, 5060), RTX PRO Blackwell, DGX Spark | `sm_120`, `sm_121` | [jesdga95/basalt](https://github.com/jesdga95/basalt) |
-| Turing / Ampere-датацентровые / Hopper / Blackwell-B100 (`sm_75`, `sm_80`, `sm_90`, `sm_100`) | — | готовых сборок нет: установка и запуск запрещены |
-| карта не читается | — | «не можем определить видеокарту»: установка и запуск запрещены |
+| Turing / datacenter Ampere / Hopper / Blackwell B100 (`sm_75`, `sm_80`, `sm_90`, `sm_100`) | — | no ready builds: install and launch are blocked |
+| card unreadable | — | «cannot detect the GPU»: install and launch are blocked |
 
-Что из этого следует на практике:
+What this means in practice:
 
-- **Проверка не разовая.** Карта сверяется при первой установке, при каждом
-  запуске менеджера и перед каждой установкой или запуском движка.
-- **Папку движка можно переносить только целиком.** Все сборки живут в `~/Basalt`
-  (`%LOCALAPPDATA%\Basalt` на Windows), папка моделей отдельна — смена версии
-  или переход на другой форк модели и настройки не трогают.
-- **Если карту заменили**, менеджер показывает, что в папке лежит сборка другой
-  архитектуры, кнопка «Запустить» становится неактивной, а вместо неё
-  предлагается установить движок своей карты. Кнопка «Пропустить» только
-  убирает предупреждение — запуск всё равно закрыт, пока несовпадение не
-  устранено; «Проверить заново» переспрашивает видеокарту.
+- **The check is not one-off.** The card is verified on first install, on every manager start, and
+  before every engine install or launch.
+- **The engine folder can only be moved as a whole.** All builds live in `~/Basalt`
+  (`%LOCALAPPDATA%\Basalt` on Windows); the models folder is separate — switching versions or forks
+  leaves models and settings untouched.
+- **If the card was replaced**, the manager shows that the folder holds a build of another
+  architecture, the «Run» button becomes inactive, and installing the engine for your card is offered
+  instead. The «Skip» button only dismisses the warning — launch stays blocked until the mismatch is
+  resolved; «Re-check» asks the GPU again.
 
-## Требования
+**The engine is a separate project.** Basalt Manager neither bundles nor redistributes the engine. It
+downloads engine archives from the releases of the fork that matches your card:
+[Basalt-Ampere](https://github.com/dunkman/Basalt-Ampere) ·
+[Basalt-Ada](https://github.com/KurrynDev13/Basalt-Ada) ·
+[basalt](https://github.com/jesdga95/basalt) ·
+upstream [basaltllm.com](https://basaltllm.com).
 
-* **ОС:** Linux x64 (Ubuntu 22.04+, Fedora 38+, Arch и любые свежие
-  дистрибутивы; работает и на неизменяемых — Bazzite, Silverblue) или
-  Windows 10/11 x64.
-* **Системный Python не нужен.** Панель — чистый Rust-бинарь (страницы и
-  каталоги встроены в него). Движок Basalt — Python-сервер, но менеджер
-  разворачивает его локальное окружение (uv + Python 3.12 + cuBLAS) внутри
-  своей папки; пользователю ничего устанавливать не нужно.
-* **Видеокарта:** NVIDIA одного из трёх поколений — RTX 30xx (`sm_86`),
-  RTX 40xx (`sm_89`) или RTX 50xx (`sm_120`/`sm_121`); драйвер R580 или новее.
-  На других поколениях установка и запуск не предлагаются.
-* **Windows:** WebView2 Runtime (обычно уже стоит — его ставит Edge/Office;
-  панель проверяет и подсказывает, если его нет).
-* **Linux (нативное окно):** системные библиотеки GTK 3 и WebKit2GTK
-  (в дистрибутивах с графическим окружением есть; если их нет — панель честно
-  работает в браузере).
-* **Интернет:** движок скачивается с GitHub (релизы форка под вашу карту),
-  модели — с Hugging Face.
-* **Порты:** панель — 8090, движок — 8080 (задаются флагом/настройками).
+## Requirements
 
-## Установка
+* **OS:** Linux x64 (Ubuntu 22.04+, Fedora 38+, Arch and any fresh distribution; works on immutable
+  ones too — Bazzite, Silverblue) or Windows 10/11 x64.
+* **No system Python needed.** The panel is a pure Rust binary (pages and catalogs are embedded into
+  it). The Basalt engine is a Python server, but the manager sets up its local environment (uv +
+  Python 3.12 + cuBLAS) inside its own folder; the user does not need to install anything.
+* **GPU:** NVIDIA of one of three generations — RTX 30xx (`sm_86`), RTX 40xx (`sm_89`) or RTX 50xx
+  (`sm_120`/`sm_121`); driver R580 or newer. On other generations install and launch are not offered.
+* **Windows:** WebView2 Runtime (usually already installed — Edge/Office puts it there; the panel
+  checks and hints if it is missing).
+* **Linux (native window):** system GTK 3 and WebKit2GTK libraries (present in distributions with a
+  graphical environment; if missing, the panel honestly runs in a browser).
+* **Internet:** the engine is downloaded from GitHub (releases of the fork for your card), models —
+  from Hugging Face.
+* **Ports:** panel — 8090, engine — 8080 (set by flag/setting).
 
-### Linux
+<a id="install"></a>
 
-**Способ 1 — AppImage (рекомендуется).** Один файл, ничего не устанавливается,
-системный Python не нужен — работает на «чистой» системе и на Bazzite:
+## Install
 
-```bash
-chmod +x Basalt-Manager-1.0-Linux-x86_64.AppImage
-./Basalt-Manager-1.0-Linux-x86_64.AppImage
-```
+The desktop panel and the `basalt` terminal are installed **separately** — but they share
+the same folders, settings and engine build, so use one, both or side by side.
 
-AppImage монтирует своё содержимое через FUSE. Если в образе FUSE недоступен
-(сообщение про `libfuse` / `failed to mount`), запускайте без монтирования:
+### Desktop app (panel)
 
-```bash
-APPIMAGE_EXTRACT_AND_RUN=1 ./Basalt-Manager-1.0-Linux-x86_64.AppImage
-```
+**[Download Basalt Manager for Windows or Linux →](https://github.com/MoonHunterVIP/basalt-manager/releases/latest)**
 
-**Способ 2 — переносимый tar.gz.** Распакуйте и запустите бинарь:
+Run the installer for your system. The first-run wizard detects your GPU, installs the
+matching engine build and hooks up a model. The panel is one binary file — no system
+Python needed.
 
-```bash
-tar xzf Basalt-Manager-1.0-Linux-x86_64.tar.gz
-cd Basalt-Manager-1.0-Linux-x86_64
-./basalt-manager-panel            # панель на http://127.0.0.1:8090
-```
+<sub>Files: `Basalt-Manager-1.1-Windows-Setup.exe` · `Basalt-Manager-1.1-Linux-x86_64.AppImage` · `Basalt-Manager-1.1-Linux-x86_64.tar.gz`</sub>
 
-Чтобы поставить копию в систему (без root, всё в home — ярлык, лончер,
-автозапуск по желанию):
+[Full install guide](docs/INSTALL.md) — AppImage, portable tar.gz, a system copy, uninstall.
 
-```bash
-./basalt-manager-panel --install              # установка + запуск
-./basalt-manager-panel --install --autostart  # + запуск при входе (трей)
-```
+### Terminal app (`basalt`)
 
-После установки запуск — лончером `basalt-manager` или из меню приложений.
-Удаление копии: `./basalt-manager-panel --uninstall` (движок и модели
-сохраняются; `--purge` — также настройки и логи, `--models` — папку с моделями).
+The same server capabilities without a window: launch, monitoring, models and client
+connections — through the same core as the panel. The one-liner installs **only the
+terminal** (the panel is installed separately, above):
 
-### Windows
-
-**Установщик (рекомендуется):** `Basalt-Manager-1.0-Windows-Setup.exe` — копирует
-программу в систему, создаёт ярлык в меню «Пуск», предлагает автозапуск. Запуск —
-`BasaltManager.exe` из меню «Пуск».
-
-**Portable:** `Basalt-Manager-1.0-Windows-Portable.zip` — архив с portable-файлом
-и `WebView2Loader.dll`; ничего не устанавливается, запускайте с любого места.
-
-Состояние (настройки, логи) хранится в `%LOCALAPPDATA%\basalt-manager`, движок
-и модели панель ставит сама при первом запуске.
-
-### Из исходников
-
-Нужны Rust (1.77+) и cargo:
+**Linux (x86_64)**
 
 ```bash
-cd rust
-cargo build --release -j 2
-./target/release/basalt-manager-panel
+curl -fsSL --connect-timeout 15 --max-time 120 https://github.com/MoonHunterVIP/basalt-manager/releases/latest/download/install.sh -o install.sh && sh install.sh
 ```
 
-Кросс-сборка под Windows и комплекты (AppImage, tar.gz, установщик) —
-в [руководстве разработчика](docs/РУКОВОДСТВО-РАЗРАБОТЧИКА.md).
+**Windows (PowerShell)**
 
-## Быстрый старт
+```powershell
+irm -TimeoutSec 120 https://github.com/MoonHunterVIP/basalt-manager/releases/latest/download/install.ps1 | iex
+```
 
-1. **Запустите панель** — откроется мастер первого запуска.
-2. **Установите движок** — менеджер сам определит видеокарту и скачает
-   подходящий форк; выберите папки движка и моделей (или оставьте значения
-   по умолчанию).
-3. **Скачайте модель** — вкладка «Модели»: каталог с описаниями и расходом
-   памяти; кнопка «Скачать» — закачка с прогрессом, паузой и докачкой.
-4. **Запустите сервер** — вкладка «Главная»: выберите модель и нажмите
-   «Запустить»; ниже — мониторинг в реальном времени.
-5. **Подключите клиенты** — вкладка «Настройки» → конфиги для 10 клиентских
-   приложений; API-ключ — на вкладке «API».
+On Windows, open a new terminal afterwards, then run `basalt launch`. The installer asks
+whether to add the terminal to your PATH. Details — in the [install guide](docs/INSTALL.md)
+and the [terminal section](#terminal) below.
 
-Подробно — в [руководстве пользователя](docs/РУКОВОДСТВО-ПОЛЬЗОВАТЕЛЯ.md).
+## Quick start
 
-## Флаги командной строки
+1. **Launch the panel** — the first-run wizard opens.
+2. **Install the engine** — the manager detects your GPU and downloads the matching fork; pick the
+   engine and models folders (or keep the defaults).
+3. **Download a model** — the «Models» tab: catalog with descriptions and memory use; the «Download»
+   button — download with progress, pause and resume.
+4. **Start the server** — the «Home» tab: pick a model and press «Run»; below is live monitoring.
+5. **Connect clients** — «Settings» → configs for 10 client applications; the API key is on the «API»
+   tab.
+
+Details — in the [user guide](docs/USER_GUIDE.md).
+
+<p align="center">
+  <img src="docs/screenshots/api.png" alt="Basalt Manager — API tab: server access and ready-made client configs" width="840">
+</p>
+
+*The API tab — server access and one-click configs for 10 client applications.*
+
+<a id="terminal"></a>
+
+## The `basalt` terminal
+
+The same server capabilities without a window: launch, monitoring, models and client
+connections — through the same core as the panel (same folders, settings, catalog and
+engine fork), so panel and terminal can be used side by side. It is a single
+dependency-free binary.
+
+<p align="center">
+  <img src="docs/media/terminal-monitor.png" alt="basalt monitor — TUI with six live views" width="820">
+</p>
+
+*`basalt monitor` — six live views: overview, serving, requests, hardware, logs and connect.*
+
+Install it with the one-line command in [Install](#install) — it asks whether to add
+`basalt` to your PATH — or build it from source. **How to use it** (every command, flag
+and example) — in the [terminal guide](docs/TERMINAL_GUIDE.md).
+
+## Command-line flags
 
 ```
 basalt-manager-panel [--port PORT] [--lang LANG] [--no-browser] [--no-tray]
                      [--install] [--uninstall] [--launch] [--autostart]
-                     [--purge] [--models] [-h | --help]
+                     [--purge] [--models] [--engine] [--full] [-h | --help]
 ```
 
-| Флаг | Назначение |
+| Flag | Purpose |
 | --- | --- |
-| `--port PORT` | порт панели (по умолчанию 8090) |
-| `--lang LANG` | язык интерфейса: ru, en, es, it, ko, tr, zh |
-| `--no-browser` | не открывать браузер автоматически (нативное окно не создавать) |
-| `--no-tray` | не создавать трей-иконку |
-| `--install` | установить копию в систему (~/.local: ярлык, лончер) |
-| `--install --autostart` | установка + запуск при входе (трей) |
-| `--install --launch` | установка + сразу запустить панель |
-| `--uninstall` | удалить установленную копию (движок и модели сохраняются) |
-| `--uninstall --purge` | также настройки и логи |
-| `--uninstall --models` | также папку с моделями |
+| `--port PORT` | panel port (default 8090) |
+| `--lang LANG` | interface language: ru, en, es, it, ko, tr, zh |
+| `--no-browser` | do not open a browser automatically (do not create a native window) |
+| `--no-tray` | do not create a tray icon |
+| `--install` | install a copy into the system (~/.local: shortcut, launcher) |
+| `--install --autostart` | install + start at login (tray) |
+| `--install --launch` | install + launch the panel immediately |
+| `--uninstall` | remove the installed copy (engine and models are kept) |
+| `--uninstall --purge` | also settings and logs |
+| `--uninstall --models` | also the models folder |
+| `--uninstall --engine` | also the engine folder with all its contents (+ vision cache in %TEMP%) |
+| `--uninstall --full` | remove everything cleanly (settings, logs, models, engine), no questions |
 
-Если порт занят другим экземпляром менеджера — откроется уже работающая
-панель; если другой программой — менеджер сообщит об этом и завершится.
+If the port is taken by another manager instance — the running panel opens; if taken by another
+program — the manager reports it and exits.
 
-## Данные и пути
+## Data and paths
 
-| Что | Linux | Windows |
+| What | Linux | Windows |
 | --- | --- | --- |
-| Состояние панели (настройки, логи, кэши) | `~/.local/share/basalt-manager` | `%LOCALAPPDATA%\basalt-manager` |
-| Движок (сборки, скрипты запуска) | `~/Basalt` | `%LOCALAPPDATA%\Basalt` |
-| Модели (по умолчанию) | `~/Basalt/models` | `%LOCALAPPDATA%\Basalt\models` |
-| Архивы версий движка | в состоянии панели | в состоянии панели |
+| Panel state (settings, logs, caches) | `~/.local/share/basalt-manager` | `%LOCALAPPDATA%\basalt-manager` |
+| Engine (builds, launch scripts) | `~/Basalt` | `%LOCALAPPDATA%\Basalt` |
+| Models (default) | `~/Basalt/models` | `%LOCALAPPDATA%\Basalt\models` |
+| Engine version archives | in the panel state | in the panel state |
 
-Папки движка и моделей можно перенести в настройках («Папки»): перенос моделей
-копирует файлы на новый диск и проверяет целостность. Состояние панели —
-общее для бинаря, установленной копии и AppImage.
+The engine and models folders can be relocated in the settings («Folders»): relocating models copies
+the files to the new disk and checks integrity. The panel state is shared by the binary, the installed
+copy and the AppImage.
 
-## Обновления
+## Updates
 
-* **Движок** — вкладка «Главная»: проверка релизов форка под вашу карту,
-  список версий на диске, установка новой, откат, чистка старых архивов.
-  Модели и настройки при смене версии не трогаются.
-* **Панель** — «Настройки» → «Обновления»: проверка релизов GitHub, панель
-  скачивает файл под свою систему и архитектуру и обновляет себя; при
-  следующем запуске применяется новая версия. Автообновление можно
-  включить/выключить.
+* **Engine** — the «Home» tab: check the fork's releases for your card, list of versions on disk,
+  install a new one, rollback, clean up old archives. Models and settings are untouched when
+  switching versions.
+* **Panel** — «Settings» → «Updates»: check GitHub releases, the panel downloads the file for its
+  system and architecture and updates itself; the new version applies on the next launch. Auto-update
+  can be enabled/disabled.
 
-## Решение проблем
+<a id="help"></a>
 
-* **Порт занят.** Если 8090 занят другим экземпляром менеджера — откроется
-  работающая панель. Если другой программой — укажите свой порт:
-  `--port 8095`.
-* **Нет нативного окна (Linux).** Если системных библиотек GTK/WebKit нет или
-  нет дисплея — панель автоматически работает в браузере. Это нормально для
-  серверов и минимальных окружений.
-* **WebView2 не найден (Windows).** Панель проверит рантайм по реестру и
-  подскажет, если его нет: установите WebView2 Runtime (его ставит Edge или
-  отдельный пакет Microsoft). До установки панель работает в браузере.
-* **AppImage не монтируется.** Запустите с `APPIMAGE_EXTRACT_AND_RUN=1`
-  (см. выше).
-* **Модель не запускается / «битая».** Панель сверяет размер и заголовок
-  `BASALTMF` скачанного пака; при несовпадении предлагает перекачать. Целостность
-  можно проверить кнопкой «Проверить» на вкладке «Модели».
-* **Движок не запускается после смены видеокарты.** В папке лежит сборка другой
-  архитектуры — установите движок своей карты (кнопка в панели).
-* **Логи.** Вкладка «Журнал» — запросы сервера (файл `server.log` в каталоге
-  состояния, с ротацией); вывод самой панели — в консоль (stdout/stderr).
+## Help
 
-## Сборка из исходников
+### Troubleshooting
 
-Коротко (полное руководство — [docs/РУКОВОДСТВО-РАЗРАБОТЧИКА.md](docs/РУКОВОДСТВО-РАЗРАБОТЧИКА.md)):
+* **Port taken.** If 8090 is taken by another manager instance — the running panel opens. If taken by
+  another program — pick your own port: `--port 8095`.
+* **No native window (Linux).** If the system GTK/WebKit libraries are missing or there is no display
+  — the panel runs in a browser automatically. This is normal for servers and minimal environments.
+* **WebView2 not found (Windows).** The panel checks the runtime in the registry and hints if it is
+  missing: install the WebView2 Runtime (Edge puts it there, or the separate Microsoft package). Until
+  then the panel runs in a browser.
+* **AppImage does not mount.** Run it with `APPIMAGE_EXTRACT_AND_RUN=1` (see above).
+* **Model does not launch / «corrupt».** The panel compares the size and the `BASALTMF` header of the
+  downloaded pack; on mismatch it offers to re-download. Integrity can be checked with the «Check»
+  button on the «Models» tab.
+* **Engine does not launch after a GPU swap.** The folder holds a build of another architecture —
+  install the engine for your card (button in the panel).
+* **Logs.** The «Log» tab — server requests (the `server.log` file in the state directory, with
+  rotation); the panel's own output goes to the console (stdout/stderr).
+
+### Guides and support
+
+* [User guide](docs/USER_GUIDE.md) · [Developer guide](docs/DEVELOPER_GUIDE.md)
+* [All docs](docs) · [Changelog](CHANGELOG.md) ·
+  [Report a bug](https://github.com/MoonHunterVIP/basalt-manager/issues/new/choose)
+
+## Building from source
+
+Short version (full guide — [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)):
 
 ```bash
 cd rust
 cargo build --release -j 2                          # Linux: target/release/basalt-manager-panel
-cargo build --release -j 2 --target x86_64-pc-windows-gnu   # Windows (кросс, нужен mingw)
-cargo test --release -j 2                           # юнит-тесты
-bash tests/run_all.sh                               # батарея тестов
+cargo build --release -j 2 --target x86_64-pc-windows-gnu   # Windows (cross, mingw needed)
+cargo test --release -j 2                           # unit tests
+bash tests/run_all.sh                               # test battery
 ```
 
-Комплекты сборки: `tools/build-appimage-rust.sh` (AppImage),
-`tools/build-tarball-rust.sh` (tar.gz), `tools/build-installer-windows.sh`
-(Windows-установщик + portable + zip, кросс-сборка под Wine).
+Build kits: `tools/build-appimage-rust.sh` (AppImage), `tools/build-tarball-rust.sh` (tar.gz),
+`tools/build-installer-windows.sh` (Windows installer + portable + zip, cross-built under Wine).
 
-## Тесты
+## Tests
 
 ```bash
 bash tests/run_all.sh
 ```
 
-Батарея поднимает песочные каталоги и порты (8091+) и не трогает ни настройки
-живого менеджера, ни модели: HTTP-контракт панели и страницы на 7 языках
-(`rusttest`), жизненный цикл, загрузчик с докачкой, конфиги клиентов,
-установка/удаление, трей, обновления. Ручной тест окна — `tests/rustwindtest.py`
-(открывает реальное окно).
+The battery spins up sandbox directories and ports (8091+) and never touches the live manager's
+settings or models: the panel HTTP contract and pages in 7 languages (`rusttest`), lifecycle,
+downloader with resume, client configs, install/uninstall, tray, updates. Manual window test —
+`tests/rustwindtest.py` (opens a real window).
 
-## Лицензия
+## Credits
 
-Код менеджера — MIT (см. [LICENSE](LICENSE)). Движок Basalt и модели
-распространяются на условиях своих авторов и лицензий. Правовые примечания
-об авторских правах — в [NOTICES.md](NOTICES.md).
+The Basalt Manager interface and documentation structure are inspired by
+[Strata](https://github.com/Niko1221/Strata); some layout and interaction ideas follow Strata's
+patterns. The Basalt Manager code is an original Rust implementation. The Basalt inference engine and
+the models are separate projects by their authors — see [NOTICES.md](NOTICES.md).
 
-## Ссылки
+## License
 
-- Форки движка: [Basalt-Ampere](https://github.com/dunkman/Basalt-Ampere) ·
+The manager code is MIT (see [LICENSE](LICENSE)). The Basalt engine and models are distributed under
+their authors' terms and licenses. Copyright notices — see [NOTICES.md](NOTICES.md).
+
+## Links
+
+- Engine forks: [Basalt-Ampere](https://github.com/dunkman/Basalt-Ampere) ·
   [Basalt-Ada](https://github.com/KurrynDev13/Basalt-Ada) ·
   [basalt](https://github.com/jesdga95/basalt)
-- Upstream движка: [basaltllm.com](https://basaltllm.com)
-- Баги и предложения — в [issues](https://github.com/MoonHunterVIP/basalt-manager/issues)
-- Руководство пользователя: [docs/РУКОВОДСТВО-ПОЛЬЗОВАТЕЛЯ.md](docs/РУКОВОДСТВО-ПОЛЬЗОВАТЕЛЯ.md)
-- Руководство разработчика: [docs/РУКОВОДСТВО-РАЗРАБОТЧИКА.md](docs/РУКОВОДСТВО-РАЗРАБОТЧИКА.md)
+- Engine upstream: [basaltllm.com](https://basaltllm.com)
+- Bugs and suggestions — in [issues](https://github.com/MoonHunterVIP/basalt-manager/issues)
+- User guide: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)
+- Developer guide: [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)

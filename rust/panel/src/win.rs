@@ -155,6 +155,14 @@ unsafe extern "system" {
         data: *mut u8,
         data_size: *mut u32,
     ) -> u32;
+    fn RegSetValueExW(
+        h_key: HKEY,
+        value_name: *const u16,
+        reserved: u32,
+        data_type: u32,
+        data: *const u8,
+        data_size: u32,
+    ) -> u32;
     fn RegCloseKey(h_key: HKEY) -> u32;
     fn RegDeleteKeyExW(h_key: HKEY, sub_key: *const u16, options: u32, reserved: *mut c_void) -> u32;
     fn RegDeleteValueW(h_key: HKEY, value: *const u16) -> u32;
@@ -212,6 +220,15 @@ pub fn shell_execute_runas(exe: &str, params: &str) -> bool {
 #[link(name = "user32")]
 unsafe extern "system" {
     fn MessageBoxW(hwnd: isize, text: *const u16, caption: *const u16, flags: u32) -> i32;
+    fn SendMessageTimeoutW(
+        hwnd: isize,
+        msg: u32,
+        wparam: isize,
+        lparam: isize,
+        flags: u32,
+        timeout: u32,
+        result: *mut isize,
+    ) -> isize;
 }
 
 #[link(name = "shell32")]
@@ -439,4 +456,199 @@ unsafe extern "system" {
     ) -> *mut c_void;
     fn GetLastError() -> u32;
     fn AllowSetForegroundWindow(dw_process_id: u32) -> i32;
+}
+
+// --------------------------------------------------------- версия ОС (W11)
+
+/// OSVERSIONINFOW для RtlGetVersion: нужны только поля версии.
+#[repr(C)]
+struct OsVersionInfoW {
+    dw_os_version_info_size: u32,
+    dw_major_version: u32,
+    dw_minor_version: u32,
+    dw_build_number: u32,
+    dw_platform_id: u32,
+    sz_csd_version: [u16; 128],
+}
+
+/// Реальные (major, minor, build) системы через RtlGetVersion (ntdll).
+/// Реестру (ProductName/CurrentVersion) доверять нельзя: значения могут
+/// устареть или быть подделаны — на настоящей Windows 11 там может лежать
+/// «Windows 10 Pro» / «6.3». RtlGetVersion читает данные ядра, им не
+/// манипулируют. (0, 0, 0) — вызов не удался.
+pub fn rtl_version() -> (u32, u32, u32) {
+    let mut info = OsVersionInfoW {
+        dw_os_version_info_size: std::mem::size_of::<OsVersionInfoW>() as u32,
+        dw_major_version: 0,
+        dw_minor_version: 0,
+        dw_build_number: 0,
+        dw_platform_id: 0,
+        sz_csd_version: [0; 128],
+    };
+    let rc = unsafe { RtlGetVersion(&mut info) };
+    if rc != 0 {
+        return (0, 0, 0);
+    }
+    (
+        info.dw_major_version,
+        info.dw_minor_version,
+        info.dw_build_number,
+    )
+}
+
+unsafe extern "system" {
+    fn RtlGetVersion(info: *mut OsVersionInfoW) -> u32; // ntdll; 0 = STATUS_SUCCESS
+}
+
+// ------------------------------------------------------- кодировка консоли
+
+/// Перевести консоль на UTF-8 (65001): иначе русский текст отчётов (println!
+/// пишет UTF-8) в консоли с CP866/CP1251 показывается кракозябрами. Консоли
+/// нет (GUI-запуск) — вызовы просто завершаются ошибкой, игнорируем.
+pub fn set_console_utf8() {
+    unsafe {
+        SetConsoleOutputCP(65001);
+        SetConsoleCP(65001);
+    }
+}
+
+unsafe extern "system" {
+    fn SetConsoleOutputCP(code: u32) -> i32;
+    fn SetConsoleCP(code: u32) -> i32;
+}
+
+// ------------------------------------------------------- PATH пользователя
+
+/// HKCU\Environment\Path как есть (без раскрытия %VAR%) + тип значения.
+/// None — нет ключа или значения. Тип нужен для записи обратно: у значения
+/// REG_EXPAND_SZ записи с %USERPROFILE%… не должны сломаться.
+pub fn env_path() -> Option<(String, u32)> {
+    unsafe {
+        let mut key: HKEY = 0;
+        let sub = utf16("Environment");
+        if RegOpenKeyExW(HKEY_CURRENT_USER, sub.as_ptr(), 0, KEY_READ, &mut key) != ERROR_SUCCESS
+            || key == 0
+        {
+            return None;
+        }
+        let name = utf16("Path");
+        let mut vtype: u32 = 0;
+        let mut size: u32 = 0;
+        let rc = RegQueryValueExW(
+            key,
+            name.as_ptr(),
+            std::ptr::null_mut(),
+            &mut vtype,
+            std::ptr::null_mut(),
+            &mut size,
+        );
+        if rc != ERROR_SUCCESS {
+            RegCloseKey(key);
+            return None;
+        }
+        let mut buf = vec![0u16; (size / 2) as usize + 1];
+        let rc2 = RegQueryValueExW(
+            key,
+            name.as_ptr(),
+            std::ptr::null_mut(),
+            &mut vtype,
+            buf.as_mut_ptr() as *mut u8,
+            &mut size,
+        );
+        RegCloseKey(key);
+        if rc2 != ERROR_SUCCESS {
+            return None;
+        }
+        let units: Vec<u16> = buf.into_iter().take_while(|&u| u != 0).collect();
+        Some((String::from_utf16_lossy(&units), vtype))
+    }
+}
+
+/// Записать HKCU\Environment\Path обратно с тем же типом значения (kind).
+pub fn set_env_path(value: &str, kind: u32) -> bool {
+    unsafe {
+        let mut key: HKEY = 0;
+        let sub = utf16("Environment");
+        if RegOpenKeyExW(HKEY_CURRENT_USER, sub.as_ptr(), 0, KEY_READ | KEY_SET_VALUE, &mut key)
+            != ERROR_SUCCESS
+            || key == 0
+        {
+            return false;
+        }
+        let name = utf16("Path");
+        let w = utf16(value);
+        let rc = RegSetValueExW(
+            key,
+            name.as_ptr(),
+            0,
+            kind,
+            w.as_ptr() as *const u8,
+            (w.len() * 2) as u32,
+        );
+        RegCloseKey(key);
+        rc == ERROR_SUCCESS
+    }
+}
+
+/// Оповестить Explorer и запущенные программы об изменении окружения
+/// (WM_SETTINGCHANGE «Environment») — как [Environment]::SetEnvironmentVariable.
+pub fn broadcast_env_change() {
+    unsafe {
+        let w = utf16("Environment");
+        let mut result: isize = 0;
+        // HWND_BROADCAST = 0xFFFF; WM_SETTINGCHANGE = 0x1A; SMTO_ABORTIFHUNG = 0x2
+        SendMessageTimeoutW(0xFFFF, 0x1A, 0, w.as_ptr() as isize, 0x0002, 5000, &mut result);
+    }
+}
+
+/// Вырезать каталог из списка PATH (разделитель «;»), сохранив порядок.
+/// Сравнение без учёта регистра и хвостовых «\» — та же семантика, что у
+/// однострочника install.ps1/install.sh. Возвращает (новый список, что-то
+/// удалено). Пустые записи отбрасываются.
+pub fn remove_path_entry(current: &str, dir: &str) -> (String, bool) {
+    let norm = |s: &str| s.trim().trim_end_matches(|c: char| c == '\\').to_lowercase();
+    let target = norm(dir);
+    let mut removed = false;
+    let kept: Vec<&str> = current
+        .split(';')
+        .filter(|p| {
+            let t = p.trim();
+            if t.is_empty() {
+                return false;
+            }
+            if norm(p) == target {
+                removed = true;
+                false
+            } else {
+                true
+            }
+        })
+        .collect();
+    (kept.join(";"), removed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn path_entry_removed_case_insensitive() {
+        let (new, changed) = remove_path_entry(r"C:\a;C:\Basalt Manager\bin;C:\b", r"C:\basalt manager\BIN");
+        assert!(changed);
+        assert_eq!(new, r"C:\a;C:\b");
+    }
+
+    #[test]
+    fn path_entry_absent_unchanged() {
+        let (new, changed) = remove_path_entry(r"C:\a;C:\b", r"C:\x");
+        assert!(!changed);
+        assert_eq!(new, r"C:\a;C:\b");
+    }
+
+    #[test]
+    fn path_trailing_separator_and_backslash() {
+        let (new, changed) = remove_path_entry(r"C:\a\;C:\b;", r"C:\a");
+        assert!(changed);
+        assert_eq!(new, r"C:\b");
+    }
 }

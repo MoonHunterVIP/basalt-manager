@@ -323,39 +323,57 @@ fn main() {
         &render_icon(256),
     );
 
-    // 4. info.txt — страница «Что устанавливается» (RU + EN). UTF-8 текст:
-    // Inno Setup 6.3+ принимает UTF-8 .txt для InfoBeforeFile (ранее был RTF
-    // с \u-escape-кодами — Inno 6 рисовал их битой кириллицей).
+    // 4. info.txt — страница информации мастера (RU + EN). UTF-8 с BOM:
+    // Inno Setup 6 без BOM читает .txt как ANSI и кириллица превращается в
+    // кракозябры (та же причина, по которой BOM нужен .iss).
     //
-    // Читабельность: короткие пункты, воздух между блоками. Два языка подряд —
-    // потому что InfoBeforeFile в Inno один на все языки мастера; язык мастер
-    // спрашивает отдельно.
+    // Описание стандартное: что это за программа, что произойдёт во время
+    // установки и на что обратить внимание. Папку установки НЕ указываем —
+    // её спрашивает следующий шаг мастера (Выбор папки), и прежний текст с
+    // %LOCALAPPDATA%...\Basalt Manager противоречил этому шагу.
+    //
+    // Два языка подряд — потому что InfoBeforeFile в Inno один на все языки
+    // мастера; язык мастер спрашивает отдельно.
     let ru = [
-        "• Папка программы: %LOCALAPPDATA%\\Basalt Manager.\n",
-        "• Установка персональная — права администратора не нужны.\n",
-        "• Ярлык в меню «Пуск».\n",
-        "• Автозапуск при входе — по желанию (задача «Автозапуск»: значок в трее, без браузера).\n",
-        "• Движок и модели НЕ устанавливаются — панель предложит установить движок при первом запуске.\n",
-        "• Удаление спросит про настройки/логи и модели; движок сохраняется.\n",
+        "Basalt Manager — панель управления локальным LLM-сервером Basalt.\n",
+        "\n",
+        "Менеджер определяет вашу видеокарту, устанавливает подходящий движок, скачивает модели, запускает сервер и показывает мониторинг — всё в одном окне.\n",
+        "\n",
+        "Что произойдёт во время установки:\n",
+        "• Программа установится в папку, выбранную на следующем шаге мастера.\n",
+        "• Ярлык будет создан в меню «Пуск».\n",
+        "• Автозапуск при входе — по желанию: отметьте задачу «Автозапуск» на странице выбора задач.\n",
+        "\n",
+        "Обратите внимание:\n",
+        "• Движок и модели не входят в установщик: при первом запуске панель предложит скачать сборку движка под вашу видеокарту, модели скачиваются в разделе «Модели».\n",
+        "• При удалении панель спросит про настройки, логи и модели; движок сохраняется всегда.\n",
     ];
     let en = [
-        "• Program folder: %LOCALAPPDATA%\\Basalt Manager.\n",
-        "• Per-user install — no admin rights needed.\n",
-        "• Start menu shortcut.\n",
-        "• Autostart at login — optional (task \"Autostart\": tray icon, no browser).\n",
-        "• Engine and models are NOT installed — the panel offers to install the engine on first launch.\n",
-        "• Uninstall asks about settings/logs and models; the engine is kept.\n",
+        "Basalt Manager — a control panel for the local Basalt LLM server.\n",
+        "\n",
+        "The manager detects your graphics card, installs a matching engine, downloads models, starts the server and shows monitoring — all in one window.\n",
+        "\n",
+        "What happens during setup:\n",
+        "• The program is installed into the folder you choose on the next wizard step.\n",
+        "• A shortcut is created in the Start menu.\n",
+        "• Autostart at login is optional: tick the \"Autostart\" task on the task selection page.\n",
+        "\n",
+        "Please note:\n",
+        "• The engine and models are not part of the installer: on first launch the panel offers to download an engine build for your graphics card; models are downloaded in the \"Models\" section.\n",
+        "• When uninstalling, the panel asks about settings, logs and models; the engine is always kept.\n",
     ];
     let mut body = String::new();
-    body.push_str("Что устанавливается\n\n");
     for text in ru.iter() {
         body.push_str(text);
     }
-    body.push_str("\nWhat is installed\n\n");
+    body.push_str("\n----------------------------------------\n\n");
     for text in en.iter() {
         body.push_str(text);
     }
-    std::fs::write(std::path::Path::new(&dir).join("info.txt"), body).expect("info.txt");
+    let mut file: Vec<u8> = Vec::with_capacity(3 + body.len());
+    file.extend_from_slice(&[0xEF, 0xBB, 0xBF]); // UTF-8 BOM — см. комментарий выше
+    file.extend_from_slice(body.as_bytes());
+    std::fs::write(std::path::Path::new(&dir).join("info.txt"), file).expect("info.txt");
 
     for name in ["wizard.bmp", "wizard-small.bmp", "icon.ico", "info.txt"] {
         let p = std::path::Path::new(&dir).join(name);

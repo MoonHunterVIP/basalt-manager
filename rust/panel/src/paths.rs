@@ -413,7 +413,7 @@ pub fn start_move_models(app: &Arc<state::App>, new_dir: &str, remove_old: bool)
         }
         save_paths(&json!({"models_dir": dst_s.clone()}));
         let _ = config::sync_basalt_config(app, &p);
-        let _ = crate::clients::write(None, None, &p);
+        let _ = crate::clients::auto_refresh(&p);
         return (true, format!("Папка моделей изменена на {dst_s}"));
     }
     let mut total: i64 = 0;
@@ -497,7 +497,7 @@ fn move_worker(app: &Arc<state::App>, src: &[PathBuf], dst: &Path, remove_old: b
         save_paths(&json!({"models_dir": dst_s.clone()}));
         let p = current_paths();
         let _ = config::sync_basalt_config(app, &p);
-        let _ = crate::clients::write(None, None, &p);
+        let _ = crate::clients::auto_refresh(&p);
         Ok(())
     })();
     match res {

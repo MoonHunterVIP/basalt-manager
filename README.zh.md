@@ -8,14 +8,14 @@
 启动服务器并实时展示状态——在独立窗口或浏览器中运行。单个二进制文件，无系统
 依赖。**
 
-![Version](https://img.shields.io/badge/version-1.0-orange)
+![Version](https://img.shields.io/badge/version-1.1-orange)
 ![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20Windows-lightgrey)
 ![Rust](https://img.shields.io/badge/Rust-single%20binary-blue)
 ![GPU](https://img.shields.io/badge/GPU-RTX%203000%20%C2%B7%204000%20%C2%B7%205000-green)
 ![UI](https://img.shields.io/badge/UI-7%20%E8%AF%AD%E8%A8%80-green)
 ![License](https://img.shields.io/badge/license-MIT-yellow)
 
-[🇷🇺 Русский](README.md) | [🇬🇧 English](README.en.md) | 🇨🇳 简体中文
+[🇷🇺 Русский](README.ru.md) | [🇬🇧 English](README.md) | 🇨🇳 简体中文
 
 </div>
 
@@ -61,6 +61,8 @@
   `Range`）；下载可暂停和继续；模型队列、取消和暂停——从面板操作。
 - **监控。** Token 生成（tok/s）、提示词读取、VRAM 和 RAM 专家、GPU 负载、
   CPU、内存和磁盘；实时数值和图表。
+- **启动预留资源。** 两种资源模式——«最大性能»或«给其他程序留空间»：
+  预留显存/内存并分配 CPU 线程，保持系统流畅。
 - **七种界面语言。** 俄语、英语、西班牙语、意大利语、韩语、土耳其语、中文；
   深色和浅色主题。
 - **API 服务器。** OpenAI 兼容和 Anthropic 兼容模式、访问密钥、请求日志、
@@ -72,14 +74,14 @@
 
 深色主题——模型启动和硬件监控：
 
-![主面板，深色主题](docs/screenshots/ui-dark.jpeg)
+![主面板，深色主题](docs/screenshots/home-dark.png)
 
 浅色主题——同一屏幕：
 
-![主面板，浅色主题](docs/screenshots/ui-light.jpeg)
+![主面板，浅色主题](docs/screenshots/home-light.png)
 
-标签页：**主页**（模型启动和监控）、**模型**（目录和下载）、**API**（模式和
-密钥）、**日志**（服务器请求）、**设置**（文件夹、语言、主题、更新）。
+标签页：**主页**（模型启动与预留资源、监控）、**模型**（目录和下载）、**API**（访问、
+密钥、客户端配置）、**日志**（服务器请求）、**设置**（存储、引擎、语言、主题、更新）。
 
 ## 如何识别显卡
 
@@ -123,66 +125,39 @@
 
 ## 安装
 
-### Linux
+桌面面板和 `basalt` 终端是**分开安装**的——但它们共用相同的文件夹、设置和引擎
+构建，所以你可以只装一个、两个都装，或并排使用。
 
-**方式 1——AppImage（推荐）。** 单个文件，无需安装，无需系统 Python——在干净
-系统和 Bazzite 上均可用：
+### 桌面应用（面板）
 
-```bash
-chmod +x Basalt-Manager-1.0-Linux-x86_64.AppImage
-./Basalt-Manager-1.0-Linux-x86_64.AppImage
-```
+**[下载适用于 Windows 或 Linux 的 Basalt Manager →](https://github.com/MoonHunterVIP/basalt-manager/releases/latest)**
 
-AppImage 通过 FUSE 挂载内容。如果镜像中 FUSE 不可用（关于 `libfuse` /
-`failed to mount` 的消息），请以不挂载方式运行：
+运行适配你系统的安装程序。首次运行向导会检测你的 GPU、安装匹配的引擎构建并
+连接模型。面板是单个二进制文件——无需系统 Python。
 
-```bash
-APPIMAGE_EXTRACT_AND_RUN=1 ./Basalt-Manager-1.0-Linux-x86_64.AppImage
-```
+<sub>文件：`Basalt-Manager-1.1-Windows-Setup.exe` · `Basalt-Manager-1.1-Linux-x86_64.AppImage` · `Basalt-Manager-1.1-Linux-x86_64.tar.gz`</sub>
 
-**方式 2——便携 tar.gz。** 解压并运行二进制文件：
+[完整安装指南](docs/INSTALL.md)——AppImage、便携 tar.gz、系统副本、卸载。
 
-```bash
-tar xzf Basalt-Manager-1.0-Linux-x86_64.tar.gz
-cd Basalt-Manager-1.0-Linux-x86_64
-./basalt-manager-panel            # 面板位于 http://127.0.0.1:8090
-```
+### 终端应用（`basalt`）
 
-要在系统中安装副本（无需 root，全部在 home 中——快捷方式、启动器、可选的
-开机自启）：
+相同的服务器功能，无需窗口：启动、监控、模型和客户端连接——通过于面板相同的
+核心。一键脚本**只安装终端**（面板单独安装，如上）：
+
+**Linux (x86_64)**
 
 ```bash
-./basalt-manager-panel --install              # 安装 + 启动
-./basalt-manager-panel --install --autostart  # + 登录时启动（托盘）
+curl -fsSL --connect-timeout 15 --max-time 120 https://github.com/MoonHunterVIP/basalt-manager/releases/latest/download/install.sh -o install.sh && sh install.sh
 ```
 
-安装后，用 `basalt-manager` 启动器或从应用菜单启动。移除副本：
-`./basalt-manager-panel --uninstall`（引擎和模型保留；`--purge`——同时设置和
-日志，`--models`——模型文件夹）。
+**Windows (PowerShell)**
 
-### Windows
-
-**安装程序（推荐）：** `Basalt-Manager-1.0-Windows-Setup.exe`——将程序复制到系统，创建
-开始菜单快捷方式，提议开机自启。启动——从开始菜单运行 `BasaltManager.exe`。
-
-**便携版：** `Basalt-Manager-1.0-Windows-Portable.zip`——归档，内含便携文件与
-`WebView2Loader.dll`；无需安装，可从任何位置运行。
-
-状态（设置、日志）存储在 `%LOCALAPPDATA%\basalt-manager`；面板在首次运行时
-自行安装引擎和模型。
-
-### 从源码构建
-
-需要 Rust（1.77+）和 cargo：
-
-```bash
-cd rust
-cargo build --release -j 2
-./target/release/basalt-manager-panel
+```powershell
+irm -TimeoutSec 120 https://github.com/MoonHunterVIP/basalt-manager/releases/latest/download/install.ps1 | iex
 ```
 
-Windows 交叉构建和套件（AppImage、tar.gz、安装程序）——见
-[开发者指南](docs/РУКОВОДСТВО-РАЗРАБОТЧИКА.md)。
+在 Windows 上安装后，请打开新终端，然后运行 `basalt launch`。安装程序会询问
+是否将终端添加到 PATH。详细信息——见[安装指南](docs/INSTALL.md)。
 
 ## 快速开始
 
@@ -191,7 +166,8 @@ Windows 交叉构建和套件（AppImage、tar.gz、安装程序）——见
    （或保留默认值）。
 3. **下载模型**——«模型»标签页：含描述和内存占用的目录；«下载»按钮——带进度、
    暂停和续传的下载。
-4. **启动服务器**——«主页»标签页：选择模型并按«运行»；下方是实时监控。
+4. **启动服务器**——«主页»标签页：选择模型、上下文和资源（«最大性能»或
+   «给其他程序留空间»）并按«运行»；下方是实时监控。
 5. **连接客户端**——«设置»→ 10 个客户端应用的配置；API 密钥在«API»标签页。
 
 详情——见[用户指南](docs/РУКОВОДСТВО-ПОЛЬЗОВАТЕЛЯ.md)。
@@ -201,7 +177,7 @@ Windows 交叉构建和套件（AppImage、tar.gz、安装程序）——见
 ```
 basalt-manager-panel [--port PORT] [--lang LANG] [--no-browser] [--no-tray]
                      [--install] [--uninstall] [--launch] [--autostart]
-                     [--purge] [--models] [-h | --help]
+                     [--purge] [--models] [--engine] [--full] [-h | --help]
 ```
 
 | 标志 | 用途 |
@@ -216,9 +192,27 @@ basalt-manager-panel [--port PORT] [--lang LANG] [--no-browser] [--no-tray]
 | `--uninstall` | 移除已安装的副本（引擎和模型保留） |
 | `--uninstall --purge` | 同时设置和日志 |
 | `--uninstall --models` | 同时模型文件夹 |
+| `--uninstall --engine` | 同时引擎文件夹及其全部内容（+%TEMP% 中的 vision 缓存） |
+| `--uninstall --full` | 彻底清除（设置、日志、模型、引擎），无需确认 |
 
 如果端口被另一个管理器实例占用——打开运行中的面板；如果被其他程序占用——
 管理器报告并退出。
+
+## 终端 `basalt`
+
+无需窗口的相同服务器功能：启动、监控、模型和客户端连接——通过与管理面板相同
+的核心（相同的文件夹、设置、目录和引擎分支），因此面板和终端可以同时使用。
+它是单个无依赖的二进制文件。
+
+<p align="center">
+  <img src="docs/media/terminal-monitor.png" alt="basalt 监控器——带六个实时视图的 TUI" width="820">
+</p>
+
+*`basalt monitor`——六个实时视图：概览、服务、请求、硬件、日志和连接。*
+
+用[安装](#安装)部分的单行命令安装——它会询问是否将 `basalt` 添加到 PATH——
+或从源码构建。**如何使用**（所有命令、标志和示例）——见
+[终端指南](docs/TERMINAL_GUIDE.md)。
 
 ## 数据和路径
 

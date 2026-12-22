@@ -127,6 +127,28 @@ pub fn installed(app: &state::App, p: &paths::Paths, config_json: &Value, lang: 
             // Python: stat с пропуском файла при OSError
             let size = fs::metadata(path).ok()?.len();
             let entry = by_file.iter().find(|(n, _)| *n == name).map(|(_, e)| e);
+            // Alias из конфига: движок требует уникальный alias на каждую модель,
+            // а model_alias(name) возвращает имя семьи (для двух Qwen4 — одинаковое).
+            // UI передаёт этот alias обратно в /api/launch, поэтому отдавать нужно
+            // именно реальный (уже различающийся) alias из basalt_config.json.
+            let alias = entry
+                .and_then(|e| e.get("alias").and_then(|v| v.as_str()))
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| model_alias(&name));
+            // сохранённые параметры модели в конфиге (max-context/kv): карточка
+            // «Запуск» сверяется с ними, чтобы плашка «параметры не применены»
+            // не горела ложно, когда движок держит другую модель, чем первая
+            // запись конфига
+            let ctx = entry
+                .and_then(|e| e.get("max-context"))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let kv = entry
+                .and_then(|e| e.get("kv"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.to_string());
             let vision = entry.and_then(|e| e.get("vision").cloned()).unwrap_or(Value::Null);
             let vision_ok = match vision_file(path) {
                 Some(true) => serde_json::json!(true),
@@ -140,10 +162,12 @@ pub fn installed(app: &state::App, p: &paths::Paths, config_json: &Value, lang: 
             let broken = !integ.ok && !dl::live_for(app, &name);
             Some(serde_json::json!({
                 "name": name,
-                "alias": model_alias(&name),
+                "alias": alias,
                 "size": size,
                 "human": fmt::human(size as i64, lang),
                 "running": running.as_deref() == Some(name.as_str()),
+                "ctx": ctx,
+                "kv": kv,
                 "vision": vision,
                 "vision_ok": vision_ok,
                 // целостность: ok/reason/percent — для карточки «Установленные

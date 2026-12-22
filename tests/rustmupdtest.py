@@ -10,7 +10,7 @@
 Покрытие:
   * проверка: отбор релиза (черновик/пре-релиз мимо), отбор ассета по
     архитектуре, сообщение «Установлена версия …, последний релиз …»;
-  * кэш 6 часов: повтор без force не ходит в сеть;
+  * проверка без force тоже ходит в сеть (кэша нет);
   * закачка: .part → переименование, чистка старых файлов каталога, сообщение
     «… скачан (N КБ)»;
   * применение: режим «source» — отказ с подсказкой; режим «installed» —
@@ -335,11 +335,11 @@ def run_checks(panel, home, state, kit_body, kit_len):
           f"подсказка source: {m.get('note')!r}")
     check(m.get("error") is None, f"ошибки нет: {m.get('error')!r}")
 
-    print("\n--- кэш 6 часов: без force не ходим в сеть ---")
+    print("\n--- проверка без force тоже ходит в сеть (кэша нет) ---")
     STUB.reset_counts()
     r = panel.post("/api/manager-update-check", {})
-    check(r.get("ok") is True and STUB.counts_snapshot()["list"] == 0,
-          f"кэш использован, запросов: {STUB.counts_snapshot()['list']}")
+    check(r.get("ok") is True and STUB.counts_snapshot()["list"] == 1,
+          f"запрос к релизам: {STUB.counts_snapshot()['list']}")
 
     print("\n--- закачка комплекта ---")
     r = panel.post("/api/manager-update", {})

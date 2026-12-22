@@ -1,5 +1,5 @@
 ================================================================================
-Basalt Manager 1.0 — комплект для Linux
+Basalt Manager 1.1 — комплект для Linux
 ================================================================================
 
 ЧТО ЭТО
@@ -37,16 +37,16 @@ Python не нужен, все страницы и каталоги встрое
 УСТАНОВКА И ЗАПУСК
 ------------------
 Способ 1 — AppImage (рекомендуется, переносимый, ничего не устанавливается):
-    chmod +x Basalt-Manager-1.0-Linux-x86_64.AppImage
-    ./Basalt-Manager-1.0-Linux-x86_64.AppImage
+    chmod +x Basalt-Manager-1.1-Linux-x86_64.AppImage
+    ./Basalt-Manager-1.1-Linux-x86_64.AppImage
 Системный Python не нужен — AppImage самостоятелен. Если в образе FUSE
 недоступен (сообщение про libfuse / failed to mount), запускайте без
 монтирования:
-    APPIMAGE_EXTRACT_AND_RUN=1 ./Basalt-Manager-1.0-Linux-x86_64.AppImage
+    APPIMAGE_EXTRACT_AND_RUN=1 ./Basalt-Manager-1.1-Linux-x86_64.AppImage
 
 Способ 2 — переносимый tar.gz (распаковать и запустить):
-    tar xzf Basalt-Manager-1.0-Linux-x86_64.tar.gz
-    cd Basalt-Manager-1.0-Linux-x86_64
+    tar xzf Basalt-Manager-1.1-Linux-x86_64.tar.gz
+    cd Basalt-Manager-1.1-Linux-x86_64
     ./basalt-manager-panel
 Панель откроется в браузере: http://127.0.0.1:8090 (или в собственном
 окне, если есть GTK/WebKit).

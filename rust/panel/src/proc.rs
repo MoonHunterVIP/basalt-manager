@@ -344,6 +344,17 @@ pub fn http_post_json(url: &str, body: &str, timeout: Duration) -> Option<String
     )
 }
 
+/// POST JSON с Authorization: Bearer (терминал `basalt connect --check`:
+/// сервер может работать с ключом). Только http — как и остальной request().
+pub fn http_post_json_auth(
+    url: &str,
+    body: &str,
+    bearer: Option<&str>,
+    timeout: Duration,
+) -> Option<String> {
+    request("POST", url, Some(body), Some("application/json"), bearer, timeout)
+}
+
 fn dechunk(mut body: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     loop {

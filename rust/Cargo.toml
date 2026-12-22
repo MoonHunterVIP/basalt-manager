@@ -1,9 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["spike", "panel"]
-# spike — исследовательский прототип партии 0; его ассеты (spike/assets/)
-# генерируются и в git не входят, поэтому обычная сборка/тест из свежего
-# клона не должны задевать spike: cargo build/test работает только с panel.
+members = ["panel", "basalt-cli"]
 default-members = ["panel"]
 
 # Религиозно следим за размером: панель — фоновая утилита, а не приложение.

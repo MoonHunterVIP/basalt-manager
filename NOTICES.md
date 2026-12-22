@@ -22,5 +22,15 @@ releases of the appropriate fork at runtime and does not redistribute them.
 Models are downloaded from Hugging Face and belong to their authors. Rights to
 the engine and the models belong to their authors.
 
+## Interface inspiration / Вдохновение интерфейсом
+
+The Basalt Manager interface (layout and visual design) and the documentation structure are inspired
+by [Strata](https://github.com/Niko1221/Strata); some UI and documentation ideas follow Strata's
+patterns. The Basalt Manager source code is an original Rust implementation.
+
+Интерфейс Basalt Manager (компоновка и визуальный дизайн) и структура документации вдохновлены
+[Strata](https://github.com/Niko1221/Strata); некоторые идеи интерфейса и документации следуют
+образцу Strata. Исходный код Basalt Manager — оригинальная реализация на Rust.
+
 Код этого репозитория распространяется на условиях MIT — см. [LICENSE](LICENSE).
 The code of this repository is distributed under the MIT license — see [LICENSE](LICENSE).

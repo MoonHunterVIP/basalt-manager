@@ -1,12 +1,11 @@
 //! Конфиги клиентских приложений: 10 приложений (Python: раздел 10 —
 //! `write_client_configs` и удаление/состояние карточки «Приложения»).
 //!
-//! `app=None` — перегенерировать провайдера basalt в ГЛОБАЛЬном конфиге
-//! OpenCode (~/.config/opencode/opencode.json): так делают закачка модели,
-//! сохранение параметров запуска, смена сети и перенос моделей. `app=<имя>` —
-//! конфиг конкретного приложения; куда писать выбирает target: «local» — в
-//! настройки приложения на этом ПК, «remote» — файл в «Загрузки/basalt-clients»
-//! для другого ПК (нужен режим «Домашняя сеть»).
+//! `write` генерирует конфиг конкретного приложения (`app=<имя>`); куда
+//! писать выбирает target: «local» — в настройки приложения на этом ПК,
+//! «remote» — файл в «Загрузки/basalt-clients» для другого ПК (нужен режим
+//! «Домашняя сеть»). `auto_refresh` — автоперегенерация уже записанных
+//! конфигов на события, меняющие состояние сервера (настройка «client_auto»).
 //!
 //! Удаление разбирается аккуратно: файлы, которые менеджер пишет целиком
 //! (Goose, Continue, Aider, dsh), стираются только по его отметке в тексте;
@@ -95,6 +94,19 @@ pub fn clients_dir() -> PathBuf {
     let d = downloads_dir().join("basalt-clients");
     let _ = fs::create_dir_all(&d);
     d
+}
+
+/// Существующая папка basalt-clients (Downloads/Загрузки) — `None`, если её
+/// нет. В отличие от `clients_dir` папку не создаёт: автоперегенерация и
+/// карточка работают только с тем, что уже есть.
+fn find_clients_dir() -> Option<PathBuf> {
+    for name in ["Downloads", "Загрузки"] {
+        let cand = paths::home().join(name).join("basalt-clients");
+        if cand.is_dir() {
+            return Some(cand);
+        }
+    }
+    None
 }
 
 /// Python: `_clients_readme` — пишет README.txt (текст байт в байт из Python).
@@ -340,12 +352,10 @@ fn write_opencode_local(base: &str, mes: &[(String, i64)], key: &str, label: &st
 
 /// Python: `write_client_configs` — генерация конфигов клиентов.
 ///
-/// `app=None` — перегенерировать провайдера basalt в глобальном конфиге
-/// OpenCode (вызывается после скачивания/удаления модели, сохранения
-/// параметров запуска и смены сети). `app=<имя>` — конфиг конкретного
-/// приложения; без target берётся значение из settings.json
-/// («client-target»).
-pub fn write(app: Option<&str>, target: Option<&str>, p: &paths::Paths) -> (bool, String) {
+/// Конфиг приложения `app`; без target берётся значение из settings.json
+/// («client-target»). Автоперегенерация на события, меняющие состояние
+/// сервера, — `auto_refresh` ниже.
+pub fn write(app: &str, target: Option<&str>, p: &paths::Paths) -> (bool, String) {
     let st = settings::load(&p.settings);
     let mes = client_models(p);
     if mes.is_empty() {
@@ -355,13 +365,7 @@ pub fn write(app: Option<&str>, target: Option<&str>, p: &paths::Paths) -> (bool
                 .to_string(),
         );
     }
-    if app.is_none() {
-        let ns = settings::net_settings(&st, &p.key);
-        let key = if ns.key.is_empty() { "local-no-key" } else { &ns.key };
-        let base = format!("http://{}:{}", state::NET_HOST_LOCAL, ns.port);
-        return write_opencode_local(&base, &mes, key, "Basalt, local");
-    }
-    let app = app.unwrap().trim().to_lowercase();
+    let app = app.trim().to_lowercase();
     if !CLIENTS.iter().any(|(k, _)| *k == app) {
         return (false, "Неизвестное приложение".to_string());
     }
@@ -421,6 +425,48 @@ pub fn write(app: Option<&str>, target: Option<&str>, p: &paths::Paths) -> (bool
         "openclaude" => openclaude_branch(&base, &mes, &key, &alias, &target, ns.key.is_empty()),
         _ => aider_branch(&base, &mes, &key, &alias, &target),
     }
+}
+
+/// Автоперегенерация конфигов клиентов — настройка «client_auto» (ПК, где
+/// запущен сервер). Вызывается на события, меняющие состояние сервера:
+/// закачка модели, сохранение параметров запуска, смена сети, перенос
+/// моделей.
+///
+/// Обновляются только конфиги, которые менеджер уже записал (признак
+/// «записан» в карточке «Конфиги клиентов»): target «local» — файл конфига
+/// приложения с нашим блоком, target «remote» — файл в basalt-clients.
+/// Для неподключённых приложений ничего не создаётся: ни новых файлов, ни
+/// новых папок. Возвращает число обновлённых конфигов.
+pub fn auto_refresh(p: &paths::Paths) -> usize {
+    let st = settings::load(&p.settings);
+    if !st.get("client_auto").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return 0;
+    }
+    let target = read_settings_target(&st);
+    let mut n = 0;
+    if target == "remote" {
+        // папки basalt-clients нет — нечего обновлять (и создавать не будем)
+        let Some(cd) = find_clients_dir() else { return 0 };
+        for (app, _) in CLIENTS {
+            if !cd.join(remote_name(app)).exists() {
+                continue;
+            }
+            if write(app, Some("remote"), p).0 {
+                n += 1;
+            }
+        }
+    } else {
+        for (app, _) in CLIENTS {
+            let pth = client_local_path(app);
+            if !(pth.exists() && has_basalt_block(app, &pth)) {
+                continue;
+            }
+            if write(app, Some("local"), p).0 {
+                n += 1;
+            }
+        }
+    }
+    n
 }
 
 /// Python: ветка opencode (4582–4594).
@@ -1174,15 +1220,8 @@ pub fn forget_client(p: &Path) {
 /// (local/remote), путь конфига, записан ли он уже.
 pub fn state(st: &Value) -> Vec<Value> {
     let target = read_settings_target(st);
-    // существующая папка basalt-clients (создавать не обязательно)
-    let mut cdir: Option<PathBuf> = None;
-    for name in ["Downloads", "Загрузки"] {
-        let cand = paths::home().join(name).join("basalt-clients");
-        if cand.is_dir() {
-            cdir = Some(cand);
-            break;
-        }
-    }
+    // существующая папка basalt-clients (не создаём)
+    let cdir = find_clients_dir();
     let mut out = Vec::new();
     for (app, name) in CLIENTS {
         let (where_, written) = if target == "remote" {
@@ -1393,5 +1432,65 @@ mod tests {
         assert_eq!(models_note(&one), "модель qwen4");
         let two = vec![("qwen4".to_string(), 32768), ("gemma4".to_string(), 8192)];
         assert_eq!(models_note(&two), "модели: qwen4, gemma4");
+    }
+
+    #[test]
+    fn авто_перегенерация_только_записанных() {
+        // Песочница HOME (тесты идут на Linux): настоящие конфиги ПК не трогаем.
+        let tmp = std::env::temp_dir().join(format!("basalt-auto-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::env::set_var("HOME", &tmp);
+        std::env::set_var("DSH_HOME", ""); // dsh_home(): пусто → ~/.dsh в песочнице
+        // state_dir(): явный каталог состояния — детерминизм независимо от
+        // XDG_DATA_HOME окружения CI
+        std::env::set_var("BASALT_MANAGER_STATE_DIR", tmp.join(".state"));
+        let p = paths::Paths::new(&serde_json::json!({
+            "engine_dir": tmp.join("engine").display().to_string(),
+            "models_dir": tmp.join("models").display().to_string(),
+        }));
+        p.ensure();
+        // конфиг сервера с моделью — без моделей write откажет
+        paths::write_json(&p.config, &serde_json::json!({
+            "models": [{"model": "test.basalt", "alias": "tmodel", "max-context": 8192}]
+        })).unwrap();
+        let oc = tmp.join(".config").join("opencode").join("opencode.json");
+        std::fs::create_dir_all(oc.parent().unwrap()).unwrap();
+
+        // 1. настройка выключена (ключа в настройках нет) — ноль, чужой
+        //    конфиг не тронут
+        std::fs::write(&oc, r#"{"providers":{}}"#).unwrap();
+        assert_eq!(auto_refresh(&p), 0);
+        assert_eq!(std::fs::read_to_string(&oc).unwrap(), r#"{"providers":{}}"#);
+
+        // 2. включено, но нашего блока нет — конфиг не тронут, файлы не созданы
+        paths::write_json(&p.settings, &serde_json::json!({"client_auto": true}));
+        assert_eq!(auto_refresh(&p), 0);
+        assert_eq!(std::fs::read_to_string(&oc).unwrap(), r#"{"providers":{}}"#);
+        assert!(!tmp.join(".aider.conf.yml").exists(), "aider не создан");
+        assert!(!tmp.join("Downloads").join("basalt-clients").exists());
+
+        // 3. включено и блок есть — конфиг обновлён (ключ из файла ключа)
+        std::fs::write(&p.key, "basalt-testkey0000").unwrap();
+        std::fs::write(&oc, serde_json::to_string(&serde_json::json!({
+            "providers": {"basalt": {"apiKey": "basalt-oldkey0000"}}
+        })).unwrap()).unwrap();
+        forget_client(&oc); // кэш has_basalt_block сброшен
+        assert_eq!(auto_refresh(&p), 1);
+        let after = std::fs::read_to_string(&oc).unwrap();
+        assert!(after.contains("basalt-testkey0000"), "ключ обновлён: {after}");
+        assert!(!after.contains("basalt-oldkey0000"), "старый ключ вытеснен");
+
+        // 4. remote без папки basalt-clients — ноль, папка не создаётся
+        paths::write_json(&p.settings, &serde_json::json!({"client_auto": true, "client-target": "remote"}));
+        assert_eq!(auto_refresh(&p), 0);
+        for name in ["Downloads", "Загрузки"] {
+            assert!(!tmp.join(name).join("basalt-clients").exists(), "{name}/basalt-clients не создан");
+        }
+
+        std::env::remove_var("HOME");
+        std::env::remove_var("DSH_HOME");
+        std::env::remove_var("BASALT_MANAGER_STATE_DIR");
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

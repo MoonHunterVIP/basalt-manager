@@ -363,7 +363,7 @@ mod win_tray {
                     if crate::window::native() {
                         crate::window::force_quit();
                     } else {
-                        crate::tray_quit();
+                        crate::signals::tray_quit();
                     }
                     PostQuitMessage(0);
                 }
@@ -662,7 +662,7 @@ fn open_panel() {
         return;
     }
     if let Some(url) = TRAY_URL.get() {
-        crate::open_browser(url);
+        crate::window::open_browser(url);
     }
 }
 
@@ -872,7 +872,7 @@ impl MenuState {
                     // выходим по уже отлаженному пути: SIGTERM себе →
                     // обработчик сигнала → штатная уборка (Python:
                     // os.kill(os.getpid(), signal.SIGTERM))
-                    crate::tray_quit();
+                    crate::signals::tray_quit();
                 }
             }
         }
@@ -1233,12 +1233,14 @@ mod tests {
         assert_eq!(lerp3((1, 2, 3), (2, 4, 6), 0.25), (1, 2, 4));
     }
 
+    #[cfg(unix)]
     #[test]
     fn argb_перестановка() {
         // RGBA → A,R,G,B по пикселю
         assert_eq!(to_argb(&[1, 2, 3, 4, 5, 6, 7, 8]), &[4, 1, 2, 3, 8, 5, 6, 7]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn меню_семь_пунктов() {
         let (menu, inner) = MenuState::new("Сервер Basalt: не запущен");

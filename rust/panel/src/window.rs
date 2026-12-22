@@ -679,6 +679,44 @@ pub fn force_quit() {
     gtk::force_quit();
 }
 
+// ------------------------------------------------------- открытие браузера
+
+/// Аналог `webbrowser.open`: отказ не считается ошибкой запуска. Возвращает,
+/// удалось ли найти инструмент (для ответа `/api/open-interface`). Живёт здесь,
+/// а не в main.rs, потому что tray.rs и http.rs (библиотечные модули) тоже им
+/// пользуются.
+#[cfg(unix)]
+pub fn open_browser(url: &str) -> bool {
+    for tool in ["xdg-open", "gio"] {
+        let args: &[&str] = if tool == "gio" { &["open", url] } else { &[url] };
+        if std::process::Command::new(tool)
+            .args(args)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .is_ok()
+        {
+            return true;
+        }
+    }
+    eprintln!("Не удалось открыть браузер автоматически — откройте {url} вручную");
+    false
+}
+
+/// Windows: `webbrowser.open` — системный запуск URL (браузер по умолчанию),
+/// это ShellExecuteW с действием «open» (FFI — в win::shell_execute).
+#[cfg(windows)]
+pub fn open_browser(url: &str) -> bool {
+    // SW_SHOWNORMAL = 1; код возврата > 32 — успех (как у Python: результат
+    // ShellExecute игнорируется, но отказ браузера здесь не ошибка запуска)
+    if crate::win::shell_execute("open", url, "", None, 1) > 32 {
+        true
+    } else {
+        eprintln!("Не удалось открыть браузер автоматически — откройте {url} вручную");
+        false
+    }
+}
+
 // ----------------------------------------------------------------- Windows
 
 #[cfg(windows)]
@@ -887,11 +925,19 @@ mod win_window {
         }
     }
 
-    /// Тёмная полоса заголовка (DWM): при системной тёмной теме белая рамка
-    /// окна бросается в глаза. DWMWA_USE_IMMERSIVE_DARK_MODE — id 20
-    /// (Win10 2004+/Win11), 19 (Win10 1809–1903); пробуем 20, при неудаче 19.
-    unsafe fn set_dark_titlebar(hwnd: HWND) {
-        let use_dark: i32 = 1; // TRUE
+    /// Цвет рамки заголовка окна следует системной теме Windows: светлая тема
+    /// — светлая рамка, тёмная — тёмная. Режим читаем из AppsUseLightTheme
+    /// (1 = светлая, 0 = тёмная); если ключ не читается (старая Windows) —
+    /// тёмная рамка, как раньше.
+    /// DWMWA_USE_IMMERSIVE_DARK_MODE — id 20 (Win10 2004+/Win11), 19
+    /// (Win10 1809–1903); пробуем 20, при неудаче 19.
+    unsafe fn set_titlebar_theme(hwnd: HWND) {
+        let light = crate::win::reg_dword(
+            crate::win::HKEY_CURRENT_USER,
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "AppsUseLightTheme",
+        );
+        let use_dark: i32 = if light == Some(1) { 0 } else { 1 };
         let pv = &use_dark as *const i32 as *const c_void;
         if DwmSetWindowAttribute(hwnd.0 as isize, 20, pv, 4) != 0 {
             let _ = DwmSetWindowAttribute(hwnd.0 as isize, 19, pv, 4);
@@ -973,7 +1019,7 @@ mod win_window {
             Err(_) => return false,
         };
         set_window_icon(hwnd);
-        set_dark_titlebar(hwnd);
+        set_titlebar_theme(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOW);
         HWND_MAIN.store(hwnd.0 as isize, Ordering::SeqCst);
         super::NATIVE.store(true, Ordering::SeqCst);

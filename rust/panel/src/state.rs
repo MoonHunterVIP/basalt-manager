@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
-pub const MANAGER_VERSION: &str = "1.0";
+pub const MANAGER_VERSION: &str = "1.1";
 pub const MANAGER_REPO: &str = "MoonHunterVIP/basalt-manager";
 pub const NET_HOST_LOCAL: &str = "127.0.0.1";
 /// Байт в MiB — делить удобнее одной константой, чем сдвигом float.
@@ -179,8 +179,9 @@ pub fn launcher_desc(p: &paths::Paths) -> String {
 }
 
 /// Лог-хвост: читаем только последние `limit` байт (лог может быть мегабайтным).
+/// Если хвост отрезан от середины — первая (неполная) строка отбрасывается.
 pub fn log_tail(log: &Path, limit: usize) -> String {
-    let data = match fs::File::open(log) {
+    let (buf, truncated) = match fs::File::open(log) {
         Ok(mut f) => {
             use std::io::{Read, Seek, SeekFrom};
             let size = f.seek(SeekFrom::End(0)).unwrap_or(0);
@@ -188,11 +189,49 @@ pub fn log_tail(log: &Path, limit: usize) -> String {
             let _ = f.seek(SeekFrom::Start(start));
             let mut buf = Vec::new();
             let _ = f.read_to_end(&mut buf);
-            buf
+            (buf, start > 0)
         }
         Err(_) => return String::new(),
     };
-    String::from_utf8_lossy(&data).to_string()
+    let mut text = String::from_utf8_lossy(&buf).to_string();
+    if truncated {
+        match text.find('\n') {
+            Some(pos) => text = text[pos + 1..].to_string(),
+            None => text.clear(),
+        }
+    }
+    text
+}
+
+/// Хвост журнала: последние `limit` строк. В отличие от [`log_tail`] (который
+/// режет по БАЙТАМ и годится для панельного `/state` с большим запасом), эта
+/// функция читает с конца файла последние `CHUNK` байт, отбрасывает первую
+/// (возможно, обрезанную) строку и отдаёт последние `limit` целых строк.
+/// Нужна терминалу: `basalt logs` и вид «журнал» монитора показывают строки.
+pub fn log_tail_lines(log: &Path, limit: usize) -> String {
+    const CHUNK: u64 = 128 * 1024;
+    let Ok(mut f) = fs::File::open(log) else {
+        return String::new();
+    };
+    use std::io::{Read, Seek, SeekFrom};
+    let size = f.seek(SeekFrom::End(0)).unwrap_or(0);
+    let start = size.saturating_sub(CHUNK);
+    let _ = f.seek(SeekFrom::Start(start));
+    let mut buf = Vec::new();
+    let _ = f.read_to_end(&mut buf);
+    let mut text = String::from_utf8_lossy(&buf).into_owned();
+    // Читали не с начала файла — первая строка может быть обрывком длинной
+    // строки: отбрасываем её до первого перевода строки
+    if start > 0 {
+        match text.find('\n') {
+            Some(pos) => text = text[pos + 1..].to_string(),
+            None => return String::new(),
+        }
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let from = lines.len().saturating_sub(limit);
+    let out = lines[from..].join("\n");
+    if out.is_empty() { out } else { format!("{out}\n") }
 }
 
 /// Что делать при закрытии нативного окна: «tray» (по умолчанию) или «quit».
@@ -261,6 +300,25 @@ pub fn snapshot(app: &App, lang: Option<&str>) -> Value {
 
     let models_list = config.get("models").and_then(|v| v.as_array()).cloned().unwrap_or_default();
     let m0 = models_list.first().cloned().unwrap_or(Value::Null);
+    // Последняя запущенная модель: launch_config пишет её имя в settings.json
+    // при запуске, и вкладка «Главная» подставляет её по умолчанию. Если она
+    // не задана или удалена из конфига — фолбэк на первую запись (m0).
+    let last_model = st.get("last_model").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let m_launch = if last_model.is_empty() {
+        m0.clone()
+    } else {
+        models_list
+            .iter()
+            .find(|e| {
+                Path::new(e.get("model").and_then(|v| v.as_str()).unwrap_or(""))
+                    .file_name()
+                    .map(|f| f.to_string_lossy().to_string())
+                    .as_deref()
+                    == Some(last_model)
+            })
+            .cloned()
+            .unwrap_or_else(|| m0.clone())
+    };
     let get_str = |v: &Value, key: &str| -> String {
         v.get(key)
             .map(|x| match x {
@@ -279,9 +337,12 @@ pub fn snapshot(app: &App, lang: Option<&str>) -> Value {
             })
             .unwrap_or(0)
     };
-    let reserve = as_i64(&config.get("engine").cloned().unwrap_or(Value::Null), "vram-reserve-mib");
-    let cur_ctx = as_i64(&m0, "max-context");
-    let kv_raw = get_str(&m0, "kv");
+    let engine_sec = config.get("engine").cloned().unwrap_or(Value::Null);
+    let reserve = as_i64(&engine_sec, "vram-reserve-mib");
+    let ram_reserve = as_i64(&engine_sec, "ram-reserve-mib");
+    let pool_workers = as_i64(&engine_sec, "pool-workers");
+    let cur_ctx = as_i64(&m_launch, "max-context");
+    let kv_raw = get_str(&m_launch, "kv");
     let kv = if kv_raw.is_empty() { "nvfp4".to_string() } else { kv_raw };
 
     let gt = gpu.mem_total;
@@ -335,9 +396,9 @@ pub fn snapshot(app: &App, lang: Option<&str>) -> Value {
                "error": m.error, "message": m.message})
     };
 
-    let file_name = get_str(&m0, "model");
+    let file_name = get_str(&m_launch, "model");
     let launch_file = Path::new(&file_name).file_name().map(|s| s.to_string_lossy().to_string());
-    let alias = m0.get("alias").cloned().unwrap_or(Value::Null);
+    let alias = m_launch.get("alias").cloned().unwrap_or(Value::Null);
 
     json!({
         "manager_version": MANAGER_VERSION,
@@ -363,7 +424,8 @@ pub fn snapshot(app: &App, lang: Option<&str>) -> Value {
         "fork": fork_view(&gf, &st),
         "launch": {"file": launch_file, "alias": alias,
                    "ctx": if cur_ctx != 0 { json!(cur_ctx) } else { Value::Null },
-                   "kv": kv, "reserve_mib": reserve, "advice": advice},
+                   "kv": kv, "reserve_mib": reserve, "ram_reserve_mib": ram_reserve,
+                   "pool_workers": pool_workers, "advice": advice},
         "models": {"installed": models::installed(app, &p, &config, &lang),
                    "catalog": catalog(&lang),
                    "dl": dl::dl_rows(app), "updates": models_updates},
@@ -373,6 +435,7 @@ pub fn snapshot(app: &App, lang: Option<&str>) -> Value {
         "manager_update": manager_update,
         "versions": versions,
         "clients": crate::clients::state(&st),
+        "client_auto": st.get("client_auto").and_then(|v| v.as_bool()).unwrap_or(false),
         "shortcut": desktop_installed(),
         // Python: "is_windows": IS_WIN — UI показывает строку ярлыка своей ОС
         "is_windows": cfg!(windows),
@@ -524,7 +587,8 @@ fn catalog(lang: &str) -> Value {
 /// форком установленного дерева.)
 
 /// Срез метрик движка: если движок недоступен — `{"ok": false}`.
-fn engine_stats(p: &paths::Paths, st: &Value) -> Value {
+/// Публично: терминал `basalt status`/`basalt monitor` показывает те же поля.
+pub fn engine_stats(p: &paths::Paths, st: &Value) -> Value {
     let Some(m) = proc::engine_metrics(p, st) else { return json!({"ok": false}) };
     let g = |a: &str, b: &str| -> Value {
         m.get(a)

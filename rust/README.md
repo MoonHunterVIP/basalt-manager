@@ -104,8 +104,6 @@ distrobox-контейнере `winebox`; smoke под Wine — префиксы
 ## Файлы
 
     Cargo.toml        профиль release: opt-level="s", lto="fat", strip, panic="unwind"
-    spike/            партия 0: замеры пола по ОЗУ и запуску (std-only)
-    spike/assets/     генерируется tools/spike-pages.py, в git не входит
     panel/            само ядро панели
     panel/assets/     страницы, каталоги, логотипы — выгружает tools/extract-pages.py
     panel/build.rs    подстановка логотипов и gzip страниц на этапе сборки

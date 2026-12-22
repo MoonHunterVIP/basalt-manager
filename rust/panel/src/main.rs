@@ -19,37 +19,13 @@
 // окне — см. `proc::cmd` (Python: `_no_console`).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-mod assets;
-mod clients;
-mod community;
-mod config;
-mod dl;
-mod fmt;
-mod fork;
-mod http;
-mod hw;
-mod install;
-mod manager;
-mod models;
-mod paths;
-mod payload;
-mod proc;
-mod server;
-mod settings;
-mod sha;
-mod shortcut;
-mod state;
-mod tray;
-mod update;
-mod versions;
-mod window;
-// Win32 FFI (реестр/память/процессы/диск) — только Windows-цель (партия W2)
-#[cfg(windows)]
-mod win;
+// Все подсистемы живут в библиотеке (lib.rs): bin панели и терминал `basalt`
+// (rust/basalt-cli) используют один и тот же код — поведение одинаковое.
+use basalt_manager_panel::*;
 
 use serde_json::json;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -70,16 +46,19 @@ struct Args {
     uninstall_mode: bool,
     launch: bool,
     autostart: bool,
-    /// --purge / --models: None — флага нет (Python: default=None у store_true)
+    /// --purge / --models / --engine: None — флага нет (Python: default=None у store_true)
     purge: Option<bool>,
     models: Option<bool>,
+    engine: Option<bool>,
+    /// --full — полное удаление: purge + models + engine без вопросов
+    full: bool,
     bad: Option<String>,
 }
 
 fn usage() -> String {
     "\
 usage: basalt-manager [-h] [--port PORT] [--no-browser] [--no-tray] [--install]
-                 [--uninstall] [--launch] [--purge] [--models] [--autostart]
+                 [--uninstall] [--launch] [--purge] [--models] [--engine] [--full] [--autostart]
                  [--lang {ru,en,es,it,ko,tr,zh}]
 
 Basalt Manager — локальная панель сервера Basalt (Linux и Windows,
@@ -93,11 +72,16 @@ Basalt Manager — локальная панель сервера Basalt (Linux 
   --lang {ru,en,es,it,ko,tr,zh}
                         язык интерфейса панели
   --install             установить user-локальную копию менеджера в ~/.local (без root)
-  --uninstall           удалить установленную копию (движок и модели сохраняются)
+  --uninstall           удалить установленную копию (движок и модели сохраняются,
+                        если не заданы --models/--engine/--full)
   --launch              с --install: сразу запустить панель после установки
   --purge               с --uninstall: удалить также настройки и логи
                         (без флага Windows спросит диалогом)
   --models              с --uninstall: удалить папку с моделями
+  --engine              с --uninstall: удалить папку движка со всем содержимым
+                        (+ кэш vision в %TEMP%)
+  --full                с --uninstall: удалить всё начисто (настройки, логи,
+                        модели, движок) без вопросов
   --autostart           с --install: добавить запуск при входе (трей, без браузера)"
         .to_string()
 }
@@ -122,6 +106,8 @@ fn parse_args() -> Args {
         autostart: false,
         purge: None,
         models: None,
+        engine: None,
+        full: false,
         bad: None,
     };
     let mut it = std::env::args().skip(1);
@@ -168,6 +154,8 @@ fn parse_args() -> Args {
             "--autostart" => a.autostart = true,
             "--purge" => a.purge = Some(true),
             "--models" => a.models = Some(true),
+            "--engine" => a.engine = Some(true),
+            "--full" => a.full = true,
             other => {
                 a.bad = a.bad.take().or(Some(format!("неизвестный аргумент: {other}")));
             }
@@ -177,6 +165,11 @@ fn parse_args() -> Args {
 }
 
 fn run() -> i32 {
+    // Консоль — на UTF-8: иначе русский текст отчётов (--uninstall/--install,
+    // справка) в консоли с CP866/CP1251 превращается в кракозябры. GUI-запуск
+    // без консоли — вызовы безвредны.
+    #[cfg(windows)]
+    win::set_console_utf8();
     // DPI-aware до создания любых окон (трей/окно): иначе Windows растягивает
     // bitmap на масштабируемых экранах — интерфейс мыльный
     #[cfg(windows)]
@@ -209,6 +202,12 @@ fn run() -> i32 {
     if args.models.is_some() && !args.uninstall_mode {
         return arg_error("--models работает только с --uninstall");
     }
+    if args.engine.is_some() && !args.uninstall_mode {
+        return arg_error("--engine работает только с --uninstall");
+    }
+    if args.full && !args.uninstall_mode {
+        return arg_error("--full работает только с --uninstall");
+    }
     if args.install_mode || args.uninstall_mode {
         if args.install_mode && args.uninstall_mode {
             return arg_error("--install и --uninstall вместе несовместимы");
@@ -231,8 +230,14 @@ fn run() -> i32 {
                 Ok((rc, _report)) => rc,
             };
         }
+        // --full — полное удаление без вопросов: настройки, логи, модели, движок
+        let (purge, models, engine) = if args.full {
+            (Some(true), Some(true), Some(true))
+        } else {
+            (args.purge, args.models, args.engine)
+        };
         let (rc, report) =
-            install::uninstall_manager(args.purge, args.models, args.lang.as_deref());
+            install::uninstall_manager(purge, models, engine, args.lang.as_deref());
         print!("{report}");
         return rc;
     }
@@ -245,7 +250,7 @@ fn run() -> i32 {
     // без ping), а не по pid: маркер может устареть, а порт — всё ещё слушать
     // живой экземпляр.
     #[cfg(windows)]
-    if !crate::win::acquire_single_instance(&root) {
+    if !win::acquire_single_instance(&root) {
         return activate_existing(&args, 0, None);
     }
     let marker = paths::read_json(&root.join("manager.json"));
@@ -260,6 +265,8 @@ fn run() -> i32 {
     // пути движка и моделей по settings.json + каталог состояния
     let p = paths::Paths::new(&settings::load(&settings_file));
     p.ensure();
+    // старый конфиг с одинаковыми алиасами не даёт движку стартовать
+    config::ensure_unique_aliases(&p);
 
     let addr = SocketAddr::new(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), args.port);
     let listener = match http::bind(addr) {
@@ -300,16 +307,16 @@ fn run() -> i32 {
     );
 
     // Автопроверка обновления движка при запуске — только если галочка
-    // включена (settings.json, ключ auto_update_check); идёт в фоне и панель
-    // не блокирует (кэш 6 часов: свежий кэш без сети).
+    // включена (settings.json, ключ auto_update_check; по умолчанию выключена);
+    // идёт в фоне и панель не блокирует (кэш 6 часов: свежий кэш без сети).
     {
         let st = settings::load(&settings_file);
         let on = st
             .get("auto_update_check")
             .cloned()
-            .unwrap_or(json!(true))
+            .unwrap_or(json!(false))
             .as_bool()
-            .unwrap_or(true);
+            .unwrap_or(false);
         if on {
             let app2 = Arc::clone(&app);
             let _ = thread::Builder::new()
@@ -324,9 +331,9 @@ fn run() -> i32 {
         let on = st
             .get("manager_update_check")
             .cloned()
-            .unwrap_or(json!(true))
+            .unwrap_or(json!(false))
             .as_bool()
-            .unwrap_or(true);
+            .unwrap_or(false);
         if on {
             let app2 = Arc::clone(&app);
             let _ = thread::Builder::new()
@@ -362,14 +369,14 @@ fn run() -> i32 {
         tray::start(url.clone(), p.clone());
     }
 
-    let stop = &STOP;
+    let stop = &signals::STOP;
     #[cfg(windows)]
     {
         // console-обработчику (уборка синхронная) нужны приложение и маркер
-        let _ = CTRL_APP.set(Arc::clone(&app));
-        let _ = CTRL_MARKER.set(p.manager_state.clone());
+        let _ = signals::CTRL_APP.set(Arc::clone(&app));
+        let _ = signals::CTRL_MARKER.set(p.manager_state.clone());
     }
-    install_signals();
+    signals::install_signals();
 
     // Нативное окно отработало свой цикл — выход штатный (код 0), даже если
     // сигнал пришёлся именно в окно (Python: обработчик лишь пишет «q» в
@@ -391,7 +398,7 @@ fn run() -> i32 {
                 // окна нет (дисплей пропал, старт упал) — браузер и как раньше
                 window::mark_ready(); // окна не будет — трю можно сразу
                 println!("Не удалось открыть нативное окно — панель в браузере");
-                open_browser(&url);
+                window::open_browser(&url);
                 wait_native_fallback();
             }
         }
@@ -400,7 +407,7 @@ fn run() -> i32 {
             let url = url.clone();
             let _ = thread::Builder::new().name("browser".into()).spawn(move || {
                 thread::sleep(Duration::from_millis(600));
-                open_browser(&url);
+                window::open_browser(&url);
             });
         }
         http::serve(&listener, Arc::clone(&app), stop);
@@ -411,7 +418,7 @@ fn run() -> i32 {
     // останавливается ТОЛЬКО сервер, запущенный этим экземпляром, маркер
     // снимается, только если он всё ещё наш. По сигналу выходим по соглашению
     // 128+номер сигнала (как Python: os._exit(128 + signum)).
-    let sig = STOP_SIG.load(Ordering::Relaxed);
+    let sig = signals::STOP_SIG.load(Ordering::Relaxed);
     if native_window {
         server::exit_stop_server(&app);
         cleanup_marker(&p);
@@ -433,7 +440,7 @@ fn run() -> i32 {
 /// (Ctrl+C/kill — путь выхода как в браузерном режиме).
 fn wait_native_fallback() {
     loop {
-        if STOP.load(Ordering::Relaxed) {
+        if signals::STOP.load(Ordering::Relaxed) {
             return;
         }
         #[cfg(windows)]
@@ -554,12 +561,12 @@ fn activate_existing(args: &Args, port: u16, data: Option<&serde_json::Value>) -
                 .and_then(|d| d.get("pid"))
                 .and_then(|v| v.as_i64())
                 .unwrap_or(0);
-            crate::win::allow_set_foreground(pid);
+            win::allow_set_foreground(pid);
         }
         #[cfg(unix)]
         let _ = data;
         if !show_running_window(port) {
-            open_browser(&url);
+            window::open_browser(&url);
         }
     }
     0
@@ -577,146 +584,13 @@ fn show_running_window(port: u16) -> bool {
     .unwrap_or(false)
 }
 
-/// Аналог `webbrowser.open`: отказ не считается ошибкой запуска. Возвращает,
-/// удалось ли найти инструмент (для ответа `/api/open-interface`).
-#[cfg(unix)]
-pub fn open_browser(url: &str) -> bool {
-    for tool in ["xdg-open", "gio"] {
-        let args: &[&str] = if tool == "gio" { &["open", url] } else { &[url] };
-        if std::process::Command::new(tool)
-            .args(args)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .is_ok()
-        {
-            return true;
-        }
-    }
-    eprintln!("Не удалось открыть браузер автоматически — откройте {url} вручную");
-    false
-}
-
-/// Windows: `webbrowser.open` — системный запуск URL (браузер по умолчанию),
-/// это ShellExecuteW с действием «open» (FFI — в win::shell_execute).
-#[cfg(windows)]
-pub fn open_browser(url: &str) -> bool {
-    // SW_SHOWNORMAL = 1; код возврата > 32 — успех (как у Python: результат
-    // ShellExecute игнорируется, но отказ браузера здесь не ошибка запуска)
-    if crate::win::shell_execute("open", url, "", None, 1) > 32 {
-        true
-    } else {
-        eprintln!("Не удалось открыть браузер автоматически — откройте {url} вручную");
-        false
-    }
-}
-
-static STOP: AtomicBool = AtomicBool::new(false);
-/// Номер сигнала, которым остановили панель (0 — штатный путь): код выхода
-/// 128+номер, как у Python.
-static STOP_SIG: AtomicI32 = AtomicI32::new(0);
-
-#[cfg(unix)]
-extern "C" fn on_signal(sig: i32) {
-    STOP_SIG.store(sig, Ordering::Relaxed);
-    STOP.store(true, Ordering::Relaxed);
-}
-
-/// Ctrl+C, `kill` и закрытие терминала (SIGHUP) должны приводить к той же
-/// уборке, что и в Python (`_install_exit_hooks`): обработчик только выставляет
-/// флаги (в обработчике сигнала можно делать только атомарные операции), его
-/// видит цикл приём соединений, а главный поток доделывает выход.
-#[cfg(unix)]
-fn install_signals() {
-    unsafe {
-        signal(SIGNAL_INT, Some(on_signal));
-        signal(SIGNAL_TERM, Some(on_signal));
-        signal(SIGNAL_HUP, Some(on_signal));
-    }
-}
-
-#[cfg(unix)]
-const SIGNAL_INT: i32 = 2;
-#[cfg(unix)]
-const SIGNAL_TERM: i32 = 15;
-#[cfg(unix)]
-const SIGNAL_HUP: i32 = 1;
-
-#[cfg(unix)]
-extern "C" {
-    fn signal(sig: i32, handler: Option<extern "C" fn(i32)>) -> usize;
-    fn raise(sig: i32) -> i32;
-}
-
 // ------------------------------------------------------------------  Windows
-
-/// Консольные события: Python вешает SetConsoleCtrlHandler (`_win_console_handler`)
-/// и обработчики сигналов SIGINT/SIGBREAK; уборка в обоих случаях одна —
-/// `_exit_stop_server` + `_cleanup_marker`.
-#[cfg(windows)]
-static CTRL_APP: std::sync::OnceLock<Arc<state::App>> = std::sync::OnceLock::new();
-#[cfg(windows)]
-static CTRL_MARKER: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-
-/// Коды выхода как у Python: Ctrl+C (SIGINT=2) → 130, Ctrl+Break (SIGBREAK=21)
-/// → 149, закрытие окна/выход из системы/выключение ПК → 0 (`os._exit(0)`).
-/// Уборка синхронная: CTRL_CLOSE даёт процессу около пяти секунд, доживать
-/// потом не дадут.
-#[cfg(windows)]
-extern "system" fn on_console_ctrl(ctrl_type: u32) -> i32 {
-    let code: i32 = match ctrl_type {
-        0 => 130, // CTRL_C_EVENT
-        1 => 149, // CTRL_BREAK_EVENT
-        _ => 0,   // 2 — закрытие окна, 5 — выход из системы, 6 — выключение
-    };
-    if let Some(app) = CTRL_APP.get() {
-        server::exit_stop_server(app);
-        // маркер снимаем, только если он всё ещё наш (Python: _cleanup_marker)
-        if let Some(marker) = CTRL_MARKER.get() {
-            let data = paths::read_json(marker);
-            let ours = data.get("app").and_then(|v| v.as_str()) == Some("basalt-manager2")
-                && data.get("pid").and_then(|v| v.as_i64()).unwrap_or(0)
-                    == std::process::id() as i64;
-            if ours {
-                let _ = std::fs::remove_file(marker);
-            }
-        }
-    }
-    std::process::exit(code);
-}
-
-#[cfg(windows)]
-fn install_signals() {
-    // TRUE — обрабатываем сами (цепочка обработчиков не передаётся дальше)
-    unsafe {
-        SetConsoleCtrlHandler(Some(on_console_ctrl), 1);
-    }
-}
 
 #[cfg(windows)]
 unsafe extern "system" {
-    // SetConsoleCtrlHandler — kernel32 (линкуется std); ShellExecuteW
-    // переехал в win.rs (единое место Win32 FFI)
-    fn SetConsoleCtrlHandler(handler: Option<extern "system" fn(u32) -> i32>, add: i32) -> i32;
-    // user32 (Vista+): DPI-aware процесса. Без него на масштабируемых
-    // экранах Windows растягивает bitmap окна — интерфейс «мыльный».
+    // ShellExecuteW и SetConsoleCtrlHandler переехали в win.rs / signals.rs
+    // (единое место Win32 FFI). Здесь остаётся только DPI-aware процесса.
+    // user32 (Vista+): без него на масштабируемых экранах Windows растягивает
+    // bitmap окна — интерфейс «мыльный».
     fn SetProcessDPIAware() -> i32;
-}
-
-/// «Выход» из трея.
-///
-/// Linux: тот же путь выхода, что и SIGTERM (Python: `os.kill(os.getpid(),
-/// signal.SIGTERM)` → обработчик сигнала → штатная уборка, код 128+15).
-/// Windows (браузерный режим): Python — PostQuitMessage → shutdown HTTP →
-/// штатный finally с кодом 0 (не 143!): гасим цикл приёмов флагом.
-#[cfg(unix)]
-pub fn tray_quit() {
-    unsafe {
-        raise(SIGNAL_TERM);
-    }
-}
-
-#[cfg(windows)]
-pub fn tray_quit() {
-    STOP.store(true, Ordering::Relaxed);
 }

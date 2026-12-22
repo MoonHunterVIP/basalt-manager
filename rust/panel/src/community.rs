@@ -408,8 +408,10 @@ fn pick<'a>(table: &'a [(&'a str, &'a str)], lang: &'a str) -> &'a str {
         .unwrap_or_else(|| table[0].1)
 }
 
-/// {"total": …, "note": …} — строка каталога о памяти пака.
-pub fn pack_memory(entry: &Value, lang: &str) -> Value {
+/// Составляющие памяти пака: байты KV-кэша, вес файла, итог (байты).
+/// Публично: терминал `basalt models list` считает память пака, когда в
+/// записи каталога нет готового mem_bytes.
+pub fn pack_memory_parts(entry: &Value) -> (i64, i64, i64) {
     let base = entry.get("base").and_then(|v| v.as_str()).unwrap_or("");
     let bpt = KV_BPT_REF
         .iter()
@@ -418,7 +420,12 @@ pub fn pack_memory(entry: &Value, lang: &str) -> Value {
         .unwrap_or(0.0);
     let kv_b = (bpt * REF_CTX) as i64;
     let bytes = entry.get("bytes").and_then(|v| v.as_i64()).unwrap_or(0);
-    let total_b = bytes + kv_b + SERVICE_BYTES;
+    (kv_b, bytes, bytes + kv_b + SERVICE_BYTES)
+}
+
+/// {"total": …, "note": …} — строка каталога о памяти пака.
+pub fn pack_memory(entry: &Value, lang: &str) -> Value {
+    let (kv_b, bytes, total_b) = pack_memory_parts(entry);
     let kvpart = if kv_b != 0 {
         pick(&KV_CLAUSE, lang).replace("{kv}", &fmt::human(kv_b, lang))
     } else {
@@ -487,6 +494,10 @@ pub fn catalog_row(entry: &Value, lang: &str) -> Value {
     m.insert("family_ru".into(), json!(family_ru(base)));
     m.insert("human".into(), json!(fmt::human(bytes, lang)));
     m.insert("mem".into(), pack_memory(entry, lang));
+    // число байт памяти пака — UI по нему рисует плашку «рекомендуется»:
+    // самый мощный пак семейства, помещающийся в VRAM+RAM с запасом
+    // (паритет mem_bytes в catalog-*.json)
+    m.insert("mem_bytes".into(), json!(pack_memory_parts(entry).2));
     Value::Object(m)
 }
 

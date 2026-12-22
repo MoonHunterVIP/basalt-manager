@@ -1,0 +1,154 @@
+name: Release build
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: Windows (установщик + portable)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: GNU target
+        shell: pwsh
+        run: rustup target add x86_64-pc-windows-gnu
+      - name: windres (иконка + версия файла в exe)
+        shell: pwsh
+        run: |
+          # windres: сначала ищем в образов runner-а, иначе ставим mingw через chocolatey
+          $cands = @(
+            'C:\msys64\mingw64\bin',
+            'C:\ProgramData\chocolatey\lib\mingw\tools\install\mingw64\bin'
+          )
+          $windres = $cands | Where-Object { Test-Path "$_\windres.exe" } | Select-Object -First 1
+          if (-not $windres) {
+            choco install mingw -y --no-progress
+            $windres = 'C:\ProgramData\chocolatey\lib\mingw\tools\install\mingw64\bin'
+          }
+          Add-Content $env:GITHUB_PATH $windres
+          # .rc и иконка — во временный ASCII-каталог (cpp-препроцессор windres
+          # не любит не-ASCII пути)
+          Copy-Item installer\icon.rc $env:TEMP\icon.rc -Force
+          New-Item -ItemType Directory -Force -Path "$env:TEMP\art" | Out-Null
+          Copy-Item installer\art\icon.ico "$env:TEMP\art\icon.ico" -Force
+          windres "-I$env:TEMP" "-i$env:TEMP\icon.rc" -O coff -o "$env:TEMP\basalt-icon.o"
+      - name: Сборка панели с иконкой (link-arg, как tools/build-installer-windows.sh)
+        shell: pwsh
+        run: |
+          $env:RUSTFLAGS = "-C link-arg=$env:TEMP\basalt-icon.o"
+          cd rust
+          cargo build --release -p basalt-manager-panel --target x86_64-pc-windows-gnu
+      - name: Сборка терминала basalt
+        shell: pwsh
+        run: |
+          cd rust
+          cargo build --release -p basalt-cli --target x86_64-pc-windows-gnu
+      - name: Staging для iscc и portable
+        shell: pwsh
+        run: |
+          $rel = 'rust\target\x86_64-pc-windows-gnu\release'
+          New-Item -ItemType Directory -Force -Path dist, installer\dist | Out-Null
+          Copy-Item "$rel\basalt-manager-panel.exe" dist\BasaltManager-Portable.exe
+          Copy-Item "$rel\basalt-manager-panel.exe" installer\dist\BasaltManager.exe
+          Copy-Item "$rel\basalt.exe" dist\basalt-terminal-tmp.exe
+          # WebView2Loader.dll рядом с exe: на gnu-цели ссылка динамическая
+          $dll = Get-ChildItem "$env:USERPROFILE\.cargo\registry\src\*\webview2-com-sys-*\x64\WebView2Loader.dll" |
+            Select-Object -First 1
+          if (-not $dll) { throw 'WebView2Loader.dll не найден в каталоге cargo registry' }
+          Copy-Item $dll.FullName dist\WebView2Loader.dll
+          Copy-Item $dll.FullName installer\dist\WebView2Loader.dll
+      - name: Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+      - name: Компиляция установщика
+        shell: pwsh
+        run: |
+          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' installer\BasaltManager-Setup.iss
+      - name: Portable-zip и имена релизных ассетов
+        shell: pwsh
+        run: |
+          $VERSION = (Select-String -Path rust\panel\src\state.rs -Pattern 'pub const MANAGER_VERSION: &str = "(.*)";').Matches[0].Groups[1].Value
+          if (-not $VERSION) { throw 'MANAGER_VERSION не найден в state.rs' }
+          Compress-Archive -Path dist\BasaltManager-Portable.exe, dist\WebView2Loader.dll -DestinationPath "dist\Basalt-Manager-$VERSION-Windows-Portable.zip"
+          Copy-Item dist\BasaltManager-Setup.exe "dist\Basalt-Manager-$VERSION-Windows-Setup.exe"
+          # терминал: exe самодостаточен (mingw-DLL не нужны — только системные)
+          Move-Item dist\basalt-terminal-tmp.exe "dist\Basalt-Manager-$VERSION-Terminal-windows-x86_64.exe"
+          Get-ChildItem dist | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Basalt-Manager-Windows
+          path: dist/Basalt-Manager-*
+
+  linux:
+    name: Linux (AppImage + tar.gz)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Зависимости
+        run: sudo apt-get update && sudo apt-get install -y squashfs-tools
+      - name: Сборка панели (дефолтный target — rust/target/release, как ждут tools/*.sh)
+        run: cd rust && cargo build --release -p basalt-manager-panel && cargo build --release -p basalt-cli
+      - name: AppImage
+        run: mkdir -p dist && sh tools/build-appimage-rust.sh --out dist
+      - name: tar.gz
+        run: sh tools/build-tarball-rust.sh --out dist
+      - name: Терминал в релизные имена
+        run: |
+          VERSION=$(sed -n 's/pub const MANAGER_VERSION: &str = "\([^"]*\)";/\1/p' rust/panel/src/state.rs | head -1)
+          [ -n "$VERSION" ] || { echo 'MANAGER_VERSION не найден в state.rs'; exit 1; }
+          mkdir -p dist
+          cp rust/target/release/basalt "dist/Basalt-Manager-$VERSION-Terminal-linux-x86_64"
+          chmod +x "dist/Basalt-Manager-$VERSION-Terminal-linux-x86_64"
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Basalt-Manager-Linux
+          path: dist/Basalt-Manager-*
+
+  release:
+    name: GitHub Release
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Манифест установки и скрипты однострочника
+        run: |
+          VERSION=$(sed -n 's/pub const MANAGER_VERSION: &str = "\([^"]*\)";/\1/p' rust/panel/src/state.rs | head -1)
+          [ -n "$VERSION" ] || { echo 'MANAGER_VERSION не найден в state.rs'; exit 1; }
+          cd artifacts
+          wzip=$(find Basalt-Manager-Windows -name "*-Windows-Portable.zip" | head -1)
+          wterm=$(find Basalt-Manager-Windows -name "*-Terminal-windows-x86_64.exe" | head -1)
+          ltar=$(find Basalt-Manager-Linux -name "*-Linux-x86_64.tar.gz" | head -1)
+          lterm=$(find Basalt-Manager-Linux -name "*-Terminal-linux-x86_64" | head -1)
+          for f in "$wzip" "$wterm" "$ltar" "$lterm"; do
+            [ -f "$f" ] || { echo "нет артефакта: $f"; exit 1; }
+          done
+          sha() { sha256sum "$1" | cut -d' ' -f1; }
+          sz() { stat -c %s "$1"; }
+          {
+            echo "# Basalt Manager — манифест папки релиза для install.sh / install.ps1."
+            echo "# Формат строки: платформа версия архив-панели sha256-панели размер-панели бинарь-терминала sha256-терминала размер-терминала"
+            echo "windows-x86_64 $VERSION $(basename "$wzip") $(sha "$wzip") $(sz "$wzip") $(basename "$wterm") $(sha "$wterm") $(sz "$wterm")"
+            echo "linux-x86_64 $VERSION $(basename "$ltar") $(sha "$ltar") $(sz "$ltar") $(basename "$lterm") $(sha "$lterm") $(sz "$lterm")"
+          } > install-manifest.txt
+          cp "$GITHUB_WORKSPACE/install.sh" "$GITHUB_WORKSPACE/install.ps1" .
+          cat install-manifest.txt
+      - name: Публикация релиза
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*
+          body_path: CHANGELOG.md
+          name: Basalt Manager 1.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

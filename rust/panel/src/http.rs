@@ -393,7 +393,7 @@ fn api(app: &Arc<state::App>, path: &str, body: &Value) -> Resp {
                     &json!({"ok": false, "message": "Сервер не запущен — интерфейс Basalt недоступен"}),
                     200,
                 )
-            } else if crate::open_browser(&url) {
+            } else if crate::window::open_browser(&url) {
                 ok_msg("Открываю интерфейс Basalt в браузере")
             } else {
                 Resp::json(&json!({"ok": false, "message": "Не удалось открыть браузер"}), 200)
@@ -507,11 +507,24 @@ fn api(app: &Arc<state::App>, path: &str, body: &Value) -> Resp {
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.is_empty())
                 .map(|s| s.to_string());
-            lifecycle(clients::write(Some(&app), target.as_deref(), &p))
+            lifecycle(clients::write(&app, target.as_deref(), &p))
         }
         "/api/client-delete" => {
             let app = body.get("app").map(paths::body_str).unwrap_or_default();
             lifecycle(clients::delete(&app))
+        }
+        "/api/client-auto" => {
+            // автоперегенерация конфигов клиентов (настройка «client_auto»):
+            // обновляет уже записанные конфиги на события, меняющие состояние
+            // сервера; для неподключённых приложений ничего не создаётся
+            let on = body.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
+            settings::save(&p.settings, &[("client_auto", json!(on))]);
+            let msg = if on {
+                "Автоперегенерация конфигов клиентов включена"
+            } else {
+                "Автоперегенерация конфигов клиентов выключена"
+            };
+            Resp::json(&json!({"ok": true, "message": msg}), 200)
         }
         // ------------------------------- ярлык в меню приложений (партия 6b)
         "/api/shortcut" => {

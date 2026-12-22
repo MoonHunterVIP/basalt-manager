@@ -565,15 +565,19 @@ FAMILY_RU = {
 
 
 def mem_for(entry: dict, lang: str) -> dict:
-    """Новая колонка VRAM+RAM: размер экспертов (или полная память у плотных)."""
+    """Новая колонка VRAM+RAM: размер экспертов (или полная память у плотных).
+
+    mem_bytes — то же значение числом (байты): по нему UI решает, помещается
+    ли пак в память этого ПК (VRAM+RAM железа), и рисует плашку «рекомендуется».
+    """
     disk = entry.get("save_as") or entry["file"]
     if disk in DENSE_FILES:
         total = entry["bytes"] + SERVICE_BYTES
-        return {"total": human(total, lang), "note": MEM_NOTE_DENSE[lang]}
+        return {"total": human(total, lang), "note": MEM_NOTE_DENSE[lang], "mem_bytes": total}
     eb = EXPERT_BYTES.get(entry["file"])
     if eb is None:
         raise SystemExit(f"нет размера экспертов для {entry['file']}")
-    return {"total": human(eb, lang), "note": MEM_NOTE_EXPERT[lang].replace("{e}", human(eb, lang))}
+    return {"total": human(eb, lang), "note": MEM_NOTE_EXPERT[lang].replace("{e}", human(eb, lang)), "mem_bytes": eb}
 
 
 def build_catalog(lang: str, base_entries: list) -> list:
@@ -587,11 +591,16 @@ def build_catalog(lang: str, base_entries: list) -> list:
             ne["req"] = ov["req"][lang]
         if "warn" in ov:
             ne["warn"] = ov["warn"][lang]
-        ne["mem"] = mem_for(e, lang)
+        m = mem_for(e, lang)
+        ne["mem"] = {"total": m["total"], "note": m["note"]}
+        ne["mem_bytes"] = m["mem_bytes"]
+        # статическая рекомендация убрана: плашку в UI рисует железо
+        # (mem_bytes против VRAM+RAM этого ПК), не флаг из каталога
+        ne["rec"] = False
         # ключевый порядок как в существующих записях
         ordered = {k: ne[k] for k in ["repo", "file", "src", "bytes", "family", "base",
                                      "kind", "desc", "req", "warn", "rec", "family_ru",
-                                     "human", "mem"]}
+                                     "human", "mem", "mem_bytes"]}
         out.append(ordered)
     # новые паки: с привязкой после указанной записи либо в конец
     pending = [n for n in NEW_ENTRIES if "after" not in n]
@@ -609,6 +618,7 @@ def build_catalog(lang: str, base_entries: list) -> list:
 
 def make_row(n: dict, lang: str) -> dict:
     disk = n.get("save_as") or n["file"]
+    m = mem_for(n, lang)
     row = {
         "repo": n["repo"],
         "file": disk,                      # имя на диске = ключ закачки
@@ -623,7 +633,8 @@ def make_row(n: dict, lang: str) -> dict:
         "rec": False,
         "family_ru": FAMILY_RU[n["base"]],
         "human": human(n["bytes"], lang),
-        "mem": mem_for(n, lang),
+        "mem": {"total": m["total"], "note": m["note"]},
+        "mem_bytes": m["mem_bytes"],
     }
     return row
 
@@ -665,6 +676,9 @@ def main():
                 "kind": row["kind"],
                 "rec": row["rec"],
                 "desc": row["desc"],
+                # mem_bytes — как в catalog-*.json: терминал и проверка
+                # «помещается ли» берут память пака из этой записи
+                "mem_bytes": row["mem_bytes"],
             }
             if row.get("src") != key:
                 alias[key]["save_as"] = key

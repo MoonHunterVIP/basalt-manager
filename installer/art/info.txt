@@ -1,17 +1,27 @@
-Что устанавливается
+﻿Basalt Manager — панель управления локальным LLM-сервером Basalt.
 
-• Папка программы: %LOCALAPPDATA%\Basalt Manager.
-• Установка персональная — права администратора не нужны.
-• Ярлык в меню «Пуск».
-• Автозапуск при входе — по желанию (задача «Автозапуск»: значок в трее, без браузера).
-• Движок и модели НЕ устанавливаются — панель предложит установить движок при первом запуске.
-• Удаление спросит про настройки/логи и модели; движок сохраняется.
+Менеджер определяет вашу видеокарту, устанавливает подходящий движок, скачивает модели, запускает сервер и показывает мониторинг — всё в одном окне.
 
-What is installed
+Что произойдёт во время установки:
+• Программа установится в папку, выбранную на следующем шаге мастера.
+• Ярлык будет создан в меню «Пуск».
+• Автозапуск при входе — по желанию: отметьте задачу «Автозапуск» на странице выбора задач.
 
-• Program folder: %LOCALAPPDATA%\Basalt Manager.
-• Per-user install — no admin rights needed.
-• Start menu shortcut.
-• Autostart at login — optional (task "Autostart": tray icon, no browser).
-• Engine and models are NOT installed — the panel offers to install the engine on first launch.
-• Uninstall asks about settings/logs and models; the engine is kept.
+Обратите внимание:
+• Движок и модели не входят в установщик: при первом запуске панель предложит скачать сборку движка под вашу видеокарту, модели скачиваются в разделе «Модели».
+• При удалении панель спросит про настройки, логи и модели; движок сохраняется всегда.
+
+----------------------------------------
+
+Basalt Manager — a control panel for the local Basalt LLM server.
+
+The manager detects your graphics card, installs a matching engine, downloads models, starts the server and shows monitoring — all in one window.
+
+What happens during setup:
+• The program is installed into the folder you choose on the next wizard step.
+• A shortcut is created in the Start menu.
+• Autostart at login is optional: tick the "Autostart" task on the task selection page.
+
+Please note:
+• The engine and models are not part of the installer: on first launch the panel offers to download an engine build for your graphics card; models are downloaded in the "Models" section.
+• When uninstalling, the panel asks about settings, logs and models; the engine is always kept.

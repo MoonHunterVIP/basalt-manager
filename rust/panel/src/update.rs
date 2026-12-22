@@ -652,12 +652,13 @@ pub fn update_state(app: &state::App, gf: &Value, st: &Value) -> Value {
         })
     };
     v["available"] = json!(update_available(app, &p));
+    // авто-проверка обновлений движка: по умолчанию выключена (включают явно)
     v["auto_check"] = json!(
         st.get("auto_update_check")
             .cloned()
-            .unwrap_or(json!(true))
+            .unwrap_or(json!(false))
             .as_bool()
-            .unwrap_or(true)
+            .unwrap_or(false)
     );
     // сверка видеокарты с форком: карточка подставляет текущий репозиторий,
     // если сам UPD ещё ничего не проверял (Python: upd["repo"] = upd["repo"] or gf["repo"])

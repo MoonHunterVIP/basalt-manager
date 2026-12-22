@@ -20,7 +20,7 @@ try {
   --tx:#e9eef5;--mut:#94a5ba;--dim:#5e738c;
   --e1:#ffc566;--e2:#f2662b;--e2h:#ff8347;
   --ok:#41d787;--warn:#ffb454;--bad:#ff6060;
-  --r:10px;--rs:7px;
+  --r:14px;--rs:8px;--sh-card:0 1px 2px rgba(0,0,0,.35),0 8px 24px rgba(0,0,0,.22);--sh-pop:0 16px 48px rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.4);
   --mono:ui-monospace,"JetBrains Mono","Cascadia Mono",Consolas,monospace;
   --hex:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17.32' height='30'%3E%3Cpath d='M8.66 -10L17.32 -5L17.32 5L8.66 10L0 5L0 -5Z M0 5L8.66 10L8.66 20L0 25L-8.66 20L-8.66 10Z M17.32 5L25.98 10L25.98 20L17.32 25L8.66 20L8.66 10Z M8.66 20L17.32 25L17.32 35L8.66 40L0 35L0 25Z' fill='none' stroke='%23ffc566' stroke-opacity='.09' stroke-width='1'/%3E%3C/svg%3E");
 }
@@ -33,7 +33,7 @@ try {
   --line:#d4dbe4;--line2:#bfc9d6;
   --tx:#20293a;--mut:#51617a;--dim:#7d8ea3;
   --e1:#c07a10;--e2:#e05a1f;--e2h:#ff8347;
-  --ok:#178a50;--warn:#9a6700;--bad:#cf3b3b;
+  --ok:#178a50;--warn:#9a6700;--bad:#cf3b3b;--sh-card:0 18px 7px rgba(15,23,42,.02),0 10px 6px rgba(15,23,42,.03),0 4px 4px rgba(15,23,42,.04),0 1px 2px rgba(15,23,42,.05);--sh-pop:0 10px 40px rgba(15,23,42,.10),0 1px 3px rgba(15,23,42,.07);
 }
 :root[data-theme="light"] ::-webkit-scrollbar-thumb{background:#c3ccd8}
 :root[data-theme="light"] .top{background:rgba(242,244,248,.88)}
@@ -67,7 +67,7 @@ body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.55 Inter,"Segoe U
 
 /* ===== каркас ===== */
 .app{display:grid;grid-template-columns:236px 1fr;min-height:100vh}
-aside{border-right:1px solid var(--line);background:var(--bg2);position:sticky;top:0;height:100vh;display:flex;flex-direction:column}
+aside{border-right:1px solid var(--line);background:var(--panel);position:sticky;top:0;height:100vh;display:flex;flex-direction:column;overflow-y:auto}
 .logo{display:flex;gap:11px;align-items:center;padding:18px 18px 14px}
 .logo svg{flex:none}
 .logo .n{font-weight:700;font-size:15px;letter-spacing:.2px}
@@ -76,16 +76,16 @@ nav{padding:6px 10px;display:flex;flex-direction:column;gap:2px}
 .nv{display:flex;align-items:center;gap:10px;padding:9px 12px;border:0;background:none;color:var(--mut);font:inherit;font-size:13.5px;border-radius:var(--rs);cursor:pointer;text-align:left}
 .nv svg{flex:none;opacity:.7}
 .nv:hover{background:#141b26;color:var(--tx)}
-.nv.on{background:linear-gradient(90deg,rgba(242,102,43,.16),rgba(242,102,43,.04));color:var(--tx);box-shadow:inset 0 0 0 1px rgba(242,102,43,.25)}
+.nv.on{background:rgba(242,102,43,.14);color:var(--tx);box-shadow:inset 0 0 0 1px rgba(242,102,43,.3)}
 .nv.on svg{opacity:1;color:var(--e2)}
-.side-status{padding:13px 16px 10px;border-top:1px solid var(--line)}
-.side-theme{margin-top:auto;padding:10px 16px;border-top:1px solid var(--line)}
+.side-status{margin:12px 12px 0;padding:12px 13px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel2)}
+.side-theme{margin:auto 12px 0;padding:0}
 .theme-btn{display:flex;align-items:center;gap:9px;width:100%;padding:8px 11px;border:1px solid var(--line2);border-radius:var(--rs);background:var(--panel2);color:var(--tx);font:inherit;font-size:12.5px;cursor:pointer;transition:.15s}
 .theme-btn:hover{border-color:var(--e2);background:var(--panel)}
 .theme-ico{display:flex;flex:none;color:var(--e1)}
 .theme-ico svg{flex:none}
 .theme-label{font-weight:600;letter-spacing:.2px}
-.side-specs{padding:12px 16px 15px}
+.side-specs{margin:10px 12px 14px;padding:12px 13px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel2)}
 .side-status .sh,.side-specs .sh{display:flex;align-items:center;gap:7px;color:var(--mut);font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;margin-bottom:8px}
 .side-status .sh svg,.side-specs .sh svg{color:var(--e1);opacity:.75;flex:none}
 .side-status .sp-row .v{display:flex;align-items:center;justify-content:flex-end;gap:7px}
@@ -114,7 +114,7 @@ section[data-page]{display:none}
 section.on{display:block}
 
 /* ===== элементы ===== */
-.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px;margin-bottom:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px;margin-bottom:16px;box-shadow:var(--sh-card)}
 .card-h{display:flex;align-items:flex-start;gap:14px;margin-bottom:14px}
 .card-h .t{font-size:15px;font-weight:700;letter-spacing:.2px;display:flex;align-items:center;gap:9px}
 .card-h .t svg{flex:none;color:var(--e2);opacity:.9}
@@ -122,13 +122,13 @@ section.on{display:block}
 .card-h .act{margin-left:auto;display:flex;gap:8px;align-items:center;flex:none}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 14px;border:1px solid var(--line2);border-radius:var(--rs);background:var(--panel2);color:var(--tx);font:inherit;font-size:13px;cursor:pointer;transition:.15s}
 .btn:hover{border-color:#33415a;background:#18202c}
-.btn.primary{background:linear-gradient(180deg,var(--e2h),var(--e2));border-color:var(--e2);color:#1a0b04;font-weight:600}
+.btn.primary{background:var(--e2);border-color:var(--e2);color:#1a0b04;font-weight:600}
 .btn.primary:hover{filter:brightness(1.08)}
 .btn.danger{border-color:rgba(255,96,96,.4);color:#ff8f8f}
 .btn.danger:hover{background:rgba(255,96,96,.1)}
 .btn.tiny{padding:5px 10px;font-size:12px}
 .btn:disabled{opacity:.45;cursor:default}
-.pill{display:inline-flex;align-items:center;gap:7px;padding:4px 11px;border-radius:6px;font-size:11.5px;font-weight:600;letter-spacing:.3px;border:1px solid transparent}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:4px 11px;border-radius:999px;font-size:11.5px;font-weight:600;letter-spacing:.3px;border:1px solid transparent}
 .pill.ok{background:rgba(65,215,135,.1);color:var(--ok);border-color:rgba(65,215,135,.25)}
 .pill.warn{background:rgba(255,180,84,.1);color:var(--warn);border-color:rgba(255,180,84,.25)}
 .pill.bad{background:rgba(255,96,96,.1);color:var(--bad);border-color:rgba(255,96,96,.25)}
@@ -199,7 +199,12 @@ select option{background:var(--panel);color:var(--tx)}
 @media (prefers-reduced-motion:reduce){
   .mon-card .mv.n-shim{animation:none!important;background-position:100% 0}
 }
-.mon-card svg.spark{width:100%;height:112px;display:block;position:relative}
+.mon-card svg.spark{width:100%;height:112px;display:block;position:relative;cursor:crosshair}
+/* всплывающая подсказка графика: значение в точке наведения + «N с назад» */
+#spark-tip{position:fixed;z-index:95;pointer-events:none;background:var(--panel);border:1px solid var(--line2);border-radius:7px;box-shadow:var(--sh-pop);padding:5px 10px;font:12px/1.4 var(--mono);color:var(--tx);white-space:nowrap;opacity:0;transform:translateY(4px);transition:opacity .12s,transform .12s}
+#spark-tip.on{opacity:1;transform:none}
+#spark-tip b{font-weight:700}
+#spark-tip .st-age{color:var(--mut)}
 .mon-card .ebar{height:7px;border-radius:4px;background:var(--panel);overflow:hidden;margin:14px 0 10px;position:relative}
 .mon-card .ebar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--e1),var(--e2));transition:width .4s}
 .mon-card .mc{font-size:11.5px;color:var(--dim);margin-top:6px;position:relative;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -218,8 +223,10 @@ select option{background:var(--panel);color:var(--tx)}
 .dlbox .dl{display:flex;align-items:center;gap:10px;margin-bottom:9px}
 .dlbox .dl:last-child{margin-bottom:0}
 .dlbox .bar{flex:1;min-width:60px}
-.cat-row{display:grid;grid-template-columns:1.2fr 90px 110px 1fr auto;gap:12px;align-items:center;padding:9px 12px;border-radius:var(--rs);border:1px solid transparent}
+.cat-row{display:grid;grid-template-columns:20px minmax(0,1.2fr) 90px 110px minmax(0,1fr) auto;gap:12px;align-items:center;padding:9px 12px;border-radius:var(--rs);border:1px solid transparent}
 .cat-row:hover{background:#141b26;border-color:var(--line)}
+.cat-row .chk{display:flex;align-items:center;justify-content:center;color:var(--dim)}
+.cat-row.having .chk{color:var(--e2)}
 .cat-row .name{font-size:13px;font-weight:600}
 .cat-row .size{font-family:var(--mono);font-size:12px;color:var(--mut);text-align:right}
 .cat-row .size-l{font-size:9px;color:var(--dim);margin-top:1px;letter-spacing:.02em}
@@ -227,7 +234,6 @@ select option{background:var(--panel);color:var(--tx)}
 .cat-row .mem-l{font-size:9px;color:var(--dim);margin-top:1px;letter-spacing:.02em}
 .cat-row .desc{font-size:12px;color:var(--mut)}
 .cat-row .ops{text-align:right}
-.cat-row.having{opacity:.72}
 .cat-row .repo{color:var(--dim);font-size:11px;margin-top:2px}
 .cat-row .desc .creq{margin-top:3px;color:var(--mut)}
 .cat-row .desc .cwarn{margin-top:3px;color:var(--warn)}
@@ -243,6 +249,25 @@ select option{background:var(--panel);color:var(--tx)}
 .cat-family.open .cf-body{display:block}
 .cf-sub{font-size:10.5px;letter-spacing:.9px;text-transform:uppercase;color:var(--dim);font-weight:700;padding:10px 12px 4px}
 .cf-sub.unc{border-top:1px dashed var(--line);margin-top:8px}
+/* каталог: выбор семьи — выпадающий список в стиле Strata (иконка + галочка) */
+.cpick{display:flex;align-items:center;gap:12px;padding:2px 0 10px}
+.cpick-l{font-size:12px;color:var(--mut);flex:none}
+.cfam{position:relative;flex:none}
+.cfam-trigger{display:flex;align-items:center;gap:9px;width:100%;min-width:280px;max-width:460px;padding:8px 11px;background:var(--panel2);border:1px solid var(--line2);border-radius:var(--rs);color:var(--tx);font:inherit;font-size:13px;cursor:pointer;text-align:left}
+.cfam-trigger:hover{border-color:var(--e2)}
+.cfam-trigger:focus{outline:none;border-color:var(--e2);box-shadow:0 0 0 3px rgba(242,102,43,.15)}
+.cfam-ic{flex:none;color:var(--e2);display:flex}
+.cfam-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cfam-n{flex:none;font-family:var(--mono);font-size:11px;color:var(--mut)}
+.cfam-chev{flex:none;color:var(--dim);transition:transform .15s}
+.cfam-trigger[aria-expanded="true"] .cfam-chev{transform:rotate(180deg)}
+.cfam-menu{position:absolute;top:calc(100% + 6px);left:0;z-index:70;min-width:100%;background:var(--panel);border:1px solid var(--line2);border-radius:var(--rs);box-shadow:var(--sh-pop);padding:5px;display:flex;flex-direction:column;gap:1px;max-height:340px;overflow-y:auto}
+.cfam-menu[hidden]{display:none}
+.cfam-opt{display:flex;align-items:center;gap:9px;width:100%;padding:8px 10px;border:0;border-radius:6px;background:transparent;color:var(--tx);font:inherit;font-size:13px;cursor:pointer;text-align:left}
+.cfam-opt:hover{background:var(--panel2)}
+.cfam-opt.on{background:rgba(242,102,43,.10)}
+.cfam-opt .cfam-tick{flex:none;color:var(--e2);display:flex;opacity:0}
+.cfam-opt.on .cfam-tick{opacity:1}
 /* ===== api / клиенты ===== */
 .key-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:11px 14px;border:1px solid var(--line2);border-radius:var(--rs);background:var(--panel2)}
 .key-row b{font-size:13px}
@@ -255,6 +280,31 @@ select option{background:var(--panel);color:var(--tx)}
 .cc-logo{width:26px;height:26px;border-radius:7px;flex:none;object-fit:cover}
 .cc-row .path{font-size:12px;color:var(--mut);overflow:hidden;text-overflow:ellipsis}
 .cc-row .ops{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.cc-row:last-child{border-bottom:0}
+.cc-row:hover{background:var(--panel2)}
+/* раздел API: строки в духе Strata (подпись + контрол), как в карточках настроек */
+.api-rows .frow{padding:12px 0}
+.api-rows .frow .lb .hnt{max-width:62ch}
+.api-inp{background:var(--panel2);border:1px solid var(--line2);border-radius:var(--rs);color:var(--tx);
+  padding:7px 10px;font-family:var(--mono);font-size:12.5px;outline:none;width:120px;text-align:right}
+.api-inp:focus{border-color:var(--e2);box-shadow:0 0 0 3px rgba(242,102,43,.15)}
+.key-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0 10px}
+.key-tools input{background:var(--panel2);border:1px solid var(--line2);border-radius:var(--rs);color:var(--tx);
+  padding:7px 11px;font-family:var(--mono);font-size:12.5px;width:230px;outline:none}
+.key-tools input:focus{border-color:var(--e2)}
+.url-val{font-family:var(--mono);font-size:12.5px;color:var(--tx);background:var(--panel2);
+  border:1px solid var(--line2);border-radius:var(--rs);padding:7px 11px;max-width:360px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* диалог подтверждения публичного доступа (паттерн мастера, карточка уже́) */
+.dlg-mask{position:fixed;inset:0;z-index:70;background:rgba(6,9,13,.74);backdrop-filter:blur(6px) saturate(1.1);display:none;align-items:center;justify-content:center;padding:24px}
+.dlg-mask.on{display:flex}
+.dlg-card{width:min(480px,100%);background:linear-gradient(180deg,#141b25,#10161f);border:1px solid var(--line2);border-radius:var(--r);padding:22px 24px;box-shadow:var(--sh-pop);animation:tin .25s;max-height:90vh;overflow-y:auto}
+:root[data-theme="light"] .dlg-mask{background:rgba(30,41,59,.45)}
+:root[data-theme="light"] .dlg-card{background:linear-gradient(180deg,#ffffff,#eef1f6);box-shadow:0 24px 64px rgba(15,23,42,.22)}
+.dlg-ico{color:var(--e2);flex:none;display:flex}
+.dlg-keybox{margin-top:12px}
+.dlg-keyrow{display:flex;gap:8px;align-items:center;margin-top:8px}
+.dlg-keyrow input{flex:1;min-width:0;background:var(--panel2);border:1px solid var(--line2);border-radius:var(--rs);color:var(--tx);padding:7px 11px;font-family:var(--mono);font-size:12.5px;outline:none}
 /* ===== журнал / настройки ===== */
 .term{background:#0a0e14;border:1px solid var(--line);border-radius:var(--rs);padding:13px 15px;font-family:var(--mono);font-size:12px;line-height:1.75;color:#c6d2e0;overflow-x:auto;white-space:pre-wrap;max-height:420px;overflow-y:auto}
 .term .t-dim{color:#5e738c}.term .t-ok{color:#41d787}.term .t-warn{color:#ffb454}
@@ -265,15 +315,15 @@ select option{background:var(--panel);color:var(--tx)}
 /* ===== прочее ===== */
 .foot{color:var(--dim);font-size:11.5px;text-align:center;padding:8px 0 0}
 .toasts{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:50}
-.toast{background:#18202c;border:1px solid var(--line2);border-left:3px solid var(--e2);border-radius:var(--rs);padding:10px 14px;font-size:12.5px;max-width:380px;box-shadow:0 8px 24px rgba(0,0,0,.45);animation:tin .22s}
+.toast{background:#18202c;border:1px solid var(--line2);border-left:3px solid var(--e2);border-radius:var(--rs);padding:10px 14px;font-size:12.5px;max-width:380px;box-shadow:var(--sh-pop);animation:tin .22s}
 .toast.ok{border-left-color:var(--ok)} .toast.err{border-left-color:var(--bad)}
 .toast.warn{border-left-color:var(--warn)}
 @keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media (max-width:1150px){.mon-grid{grid-template-columns:repeat(3,1fr)}.mon-grid.eng{grid-template-columns:repeat(2,1fr)}.launch{grid-template-columns:1fr 1fr}.c3{grid-template-columns:1fr 1fr}}
-@media (max-width:840px){.app{grid-template-columns:1fr}aside{position:static;height:auto}.mon-grid{grid-template-columns:1fr 1fr}.mon-grid.eng{grid-template-columns:1fr 1fr}.launch{grid-template-columns:1fr}.cc-row{grid-template-columns:1fr}.info-grid{grid-template-columns:1fr}.cat-row{grid-template-columns:1.2fr 90px 1fr auto}.cat-row .mem{display:none}}
+@media (max-width:840px){.app{grid-template-columns:1fr}aside{position:static;height:auto}.mon-grid{grid-template-columns:1fr 1fr}.mon-grid.eng{grid-template-columns:1fr 1fr}.launch{grid-template-columns:1fr}.cc-row{grid-template-columns:1fr}.info-grid{grid-template-columns:1fr}.cat-row{grid-template-columns:20px minmax(0,1.2fr) 90px minmax(0,1fr) auto}.cat-row .mem{display:none}}
 /* ===== мастер первого запуска (чистая система) ===== */
 .wz-mask{position:fixed;inset:0;z-index:60;background:rgba(6,9,13,.74);backdrop-filter:blur(6px) saturate(1.1);display:flex;align-items:center;justify-content:center;padding:24px}
-.wz-card{width:min(680px,100%);background:linear-gradient(180deg,#141b25,#10161f);border:1px solid var(--line2);border-radius:16px;padding:24px 26px;box-shadow:0 24px 64px rgba(0,0,0,.55);animation:tin .25s;max-height:90vh;overflow-y:auto}
+.wz-card{width:min(680px,100%);background:linear-gradient(180deg,#141b25,#10161f);border:1px solid var(--line2);border-radius:var(--r);padding:24px 26px;box-shadow:var(--sh-pop);animation:tin .25s;max-height:90vh;overflow-y:auto}
 .wz-head{display:flex;align-items:center;gap:13px;margin-bottom:14px}
 .wz-head .n{font-size:16px;font-weight:700}
 .wz-head .d{color:var(--mut);font-size:12.5px;margin-top:2px}
@@ -305,7 +355,7 @@ select option{background:var(--panel);color:var(--tx)}
 .set-search input::placeholder{color:var(--dim)}
 .set-section{margin-bottom:24px}
 .set-section>.h3{font-size:15px;font-weight:700;margin:0 0 12px;letter-spacing:.2px}
-.set-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.set-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:var(--sh-card)}
 .frow{display:flex;align-items:center;gap:18px;padding:14px 18px;border-bottom:1px solid var(--line)}
 .frow:last-child{border-bottom:0}
 .frow .lb{flex:1;min-width:0}
@@ -434,10 +484,10 @@ select option{background:var(--panel);color:var(--tx)}
               <select id="q-ctx"></select>
               <span class="hint" id="ctx-hint"></span>
             </label>
-            <div class="field">VRAM
-              <div class="seg2" id="vram-seg">
-                <button class="on" data-v="full"><b>Toda la memoria</b>rendimiento completo</button>
-                <button data-v="res"><b>Reserva del 20 %</b>queda al sistema</button>
+            <div class="field">Uso del equipo
+              <div class="seg" id="vram-seg" style="align-self:flex-start">
+                <button data-v="res">Dejar margen para mi trabajo</button>
+                <button class="on" data-v="full">Rendimiento completo</button>
               </div>
               <span class="hint" id="vram-hint"></span>
             </div>
@@ -489,9 +539,10 @@ select option{background:var(--panel);color:var(--tx)}
               <svg class="hx" width="72" height="80" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="1" opacity=".18"/></svg>
               <div class="mt">Generación de tokens</div>
               <div class="mv" id="mv-engen">—</div>
-              <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
+              <svg class="spark" data-spark="engen" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
                 <path id="spa-engen" fill="url(#sparkgrad)" opacity=".3"></path>
                 <polyline id="spl-engen" fill="none" stroke="var(--e2)" stroke-width="1.4" stroke-linejoin="round"></polyline>
+                <line class="scx" x1="0" y1="0" x2="0" y2="30" stroke="var(--mut)" stroke-width="1" vector-effect="non-scaling-stroke" opacity="0"></line>
               </svg>
               <div class="mc" id="mc-engen">—</div>
             </div>
@@ -499,9 +550,10 @@ select option{background:var(--panel);color:var(--tx)}
               <svg class="hx" width="72" height="80" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="1" opacity=".18"/></svg>
               <div class="mt">Procesamiento del prompt</div>
               <div class="mv" id="mv-engread">—</div>
-              <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
+              <svg class="spark" data-spark="engread" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
                 <path id="spa-engread" fill="url(#sparkgrad)" opacity=".3"></path>
                 <polyline id="spl-engread" fill="none" stroke="var(--e2)" stroke-width="1.4" stroke-linejoin="round"></polyline>
+                <line class="scx" x1="0" y1="0" x2="0" y2="30" stroke="var(--mut)" stroke-width="1" vector-effect="non-scaling-stroke" opacity="0"></line>
               </svg>
               <div class="mc" id="mc-engread">—</div>
             </div>
@@ -530,23 +582,9 @@ select option{background:var(--panel);color:var(--tx)}
             <div>
               <div class="t">
                 <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
-                Modelos instalados
-              </div>
-              <div class="s">Archivos .basalt en la carpeta del motor. Inicio y parada — en la página principal; desde aquí el modelo solo se puede eliminar.</div>
-            </div>
-            <div class="act"><span class="pill gray mono" id="inst-count"></span></div>
-          </div>
-          <div id="inst-list"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-h">
-            <div>
-              <div class="t">
-                <svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>
                 Catálogo
               </div>
-              <div class="s">Paquetes .basalt de Hugging Face. Agrupados por modelos base: pulse en el nombre de la familia para expandir, — dentro están los paquetes originales y los paquetes sin censura. Todo se descarga en la carpeta del motor, el sistema no se sobrecarga.</div>
+              <div class="s">Paquetes .basalt de Hugging Face. Primero elige el modelo y luego su versión de cuantización. Todo se descarga en la carpeta del motor, el sistema no se sobrecarga.</div>
             </div>
             <div class="act"><button class="btn tiny" id="mu-btn" title="Comparar los paquetes del catálogo con Hugging Face">Actualizar modelos</button>
               <span class="pill gray mono" id="cat-count"></span></div>
@@ -574,6 +612,7 @@ select option{background:var(--panel);color:var(--tx)}
           <div class="mut small" id="mu-bar" style="margin:-2px 0 12px"></div>
           <div id="mu-discover" style="display:none;margin:-2px 0 12px"
                data-head="Paquetes nuevos de repositorios — aún no en el catálogo:" data-add="Añadir"></div>
+          <div id="cat-hero"></div>
           <div id="cat-list"></div>
         </div>
       </section>
@@ -591,40 +630,52 @@ select option{background:var(--panel);color:var(--tx)}
             </div>
           </div>
 
-          <div class="seg" id="net-seg">
-            <button class="on" data-mode="local">Solo en este PC</button>
-            <button data-mode="lan">Red doméstica</button>
-          </div>
-
-          <div class="grid c3" style="margin-top:14px">
-            <label class="field">Puerto del servidor
-              <input type="number" id="net-port" value="8080" min="1024" max="65535">
-            </label>
-          </div>
-
-          <div id="lan-block" style="display:none;margin-top:14px">
-            <div class="key-row">
-              <span class="sw" id="key-sw" title="Activar / desactivar la clave API"></span>
-              <b>Clave API</b>
-              <span class="mut small" id="key-state">desactivado</span>
-              <span style="flex:1"></span>
-              <span id="key-tools" style="display:none;gap:8px;align-items:center">
-                <input type="password" id="net-key" autocomplete="off"
-                       style="background:var(--panel2);border:1px solid var(--line2);border-radius:var(--rs);color:var(--tx);padding:7px 11px;font-family:var(--mono);font-size:12.5px;width:210px;outline:none">
-                <button class="btn tiny" id="key-gen">Generar</button>
-                <button class="btn tiny" id="key-show">Mostrar</button>
-                <button class="btn tiny" id="key-copy">Copiar</button>
-              </span>
+          <div class="api-rows">
+            <div class="frow">
+              <div class="lb"><b>Acceso público</b>
+                <span class="hnt" id="pub-hint">El servidor solo está disponible desde este equipo.</span></div>
+              <div class="ctl">
+                <span class="sw" id="pub-sw" title="Abrir el servidor a otros dispositivos de la red"></span>
+              </div>
             </div>
-            <span class="hint" style="display:block;margin-top:7px">formato: basalt- + 12 caracteres · la clave se pasa al motor mediante un archivo, y no aparece en los argumentos del proceso.</span>
+            <div class="frow">
+              <div class="lb"><b>Puerto del servidor</b>
+                <span class="hnt">Este puerto escucha el motor Basalt.</span></div>
+              <div class="ctl">
+                <input type="number" id="net-port" class="api-inp" value="8080" min="1024" max="65535" aria-label="Puerto del servidor">
+              </div>
+            </div>
+            <div class="frow">
+              <div class="lb"><b>Dirección del servidor</b>
+                <span class="hnt" id="net-url-note">dirección para este PC</span></div>
+              <div class="ctl">
+                <span class="url-val" id="net-url-val">—</span>
+              </div>
+            </div>
+            <div class="frow">
+              <div class="lb"><b>Clave API</b>
+                <span class="hnt">formato: basalt- + 12 caracteres · la clave se pasa al motor mediante un archivo, y no aparece en los argumentos del proceso · necesaria para el acceso público</span></div>
+              <div class="ctl">
+                <span class="pill gray" id="key-state">desactivado</span>
+                <span class="sw" id="key-sw" title="Activar / desactivar la clave API"></span>
+              </div>
+            </div>
+            <div class="key-tools" id="key-tools" style="display:none">
+              <input type="password" id="net-key" autocomplete="off" aria-label="Clave API">
+              <button class="btn tiny" id="key-gen">Generar</button>
+              <button class="btn tiny" id="key-show">Mostrar</button>
+              <button class="btn tiny" id="key-copy">Copiar</button>
+            </div>
+            <div class="frow">
+              <div class="lb"><b>Regeneración automática de configs</b>
+                <span class="hnt">Tras descargar un modelo, guardar los parámetros de inicio y cambiar la red, el manager actualiza los configs de clientes ya escritos.</span></div>
+              <div class="ctl">
+                <span class="sw" id="cc-auto-sw" title="Actualizar automáticamente los configs de clientes ya escritos"></span>
+              </div>
+            </div>
           </div>
 
-          <div class="url-line" id="net-url">
-            <span class="mono" id="net-url-val">—</span>
-            <span class="mut small" id="net-url-note"></span>
-          </div>
-
-          <div class="alert info" id="net-alert">ℹ️ El servidor solo está disponible desde este equipo — no se puede conectar desde fuera.</div>
+          <div class="alert info" id="net-alert" style="display:none"></div>
           <div class="alert warn" id="net-restart" style="display:none">⚠ Los ajustes de red han cambiado — reinicie el servidor para que se apliquen.</div>
 
           <div style="margin-top:13px"><button class="btn primary" id="net-save">Guardar</button></div>
@@ -659,7 +710,6 @@ select option{background:var(--panel);color:var(--tx)}
             <div class="act"><button class="btn tiny" id="log-clear">Limpiar registro</button></div>
           </div>
           <div class="term" id="log-term"></div>
-          <div class="alert warn" style="margin-top:13px">Si el servidor se ejecuta externamente (terminal o la interfaz de Basalt), su salida no entra en este registro — reinicie el modelo bajo el control del gestor.</div>
         </div>
       </section>
 
@@ -678,7 +728,7 @@ select option{background:var(--panel);color:var(--tx)}
       <button class="set-index__item" role="tab" aria-selected="false" tabindex="-1" data-panel="p-models"
         data-q="modelos carpeta disco copiado traslado almacén">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4.5v9L12 20l-8-4.5v-9L12 2z"/><path d="M12 11L4 6.5M12 11l8-4.5M12 11v9"/></svg>
-        Modelos</button>
+        Almacenamiento</button>
       <button class="set-index__item" role="tab" aria-selected="false" tabindex="-1" data-panel="p-updates"
         data-q="actualizaciones gestor github lanzamiento versión autocomprobación">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><path d="M21 3v6h-6"/></svg>
@@ -739,19 +789,13 @@ select option{background:var(--panel);color:var(--tx)}
               </div>
               <div class="frow" data-q="acceso directo menú inicio aplicaciones inicio rápido">
                 <div class="lb"><b>Acceso directo del sistema</b>
-                  <span class="hnt">Inicio rápido del gestor desde el menú del sistema.</span></div>
+                  <span class="hnt">Inicio rápido del gestor desde el menú del sistema.</span>
+                  <span class="hnt mono" id="lnk-path-lnx" style="font-size:11.5px;margin-top:6px">Linux: ~/.local/share/applications/basalt-manager.desktop — aparecerá en el menú «Aplicaciones»</span>
+                  <span class="hnt mono" id="lnk-path-win" style="font-size:11.5px;margin-top:6px;display:none">Windows: acceso directo en el menú «Inicio» — «Basalt Manager»</span></div>
                 <div class="ctl">
                   <span class="pill gray" id="lnk-status"><i class="dot"></i>—</span>
                   <button class="btn" id="lnk-btn">Crear acceso directo</button>
                 </div>
-              </div>
-              <div class="info-cell" id="lnk-cell-lnx" style="margin:0 18px 14px">
-                <div class="k">Linux</div>
-                <div class="v mono" style="font-size:12.5px;font-weight:400">~/.local/share/applications/basalt-manager.desktop — aparecerá en el menú «Aplicaciones»</div>
-              </div>
-              <div class="info-cell" id="lnk-cell-win" style="margin:0 18px 14px;display:none">
-                <div class="k">Windows</div>
-                <div class="v mono" style="font-size:12.5px;font-weight:400">acceso directo en el menú «Inicio» — «Basalt Manager»</div>
               </div>
             </div>
           </div>
@@ -799,7 +843,7 @@ select option{background:var(--panel);color:var(--tx)}
             <div class="set-card">
               <div class="frow" data-q="archivos versiones en disco reversión versión anterior">
                 <div class="lb"><b>Archivos en disco</b>
-                  <span class="hnt">Guardamos las tres últimas versiones (archivo de ~84 MB cada una). Revertir solo sustituye los archivos del motor.</span></div>
+                  <span class="hnt">Guardamos las tres últimas versiones. Revertir solo sustituye los archivos del motor.</span></div>
                 <div class="ctl">
                   <select id="ver-store-sel" class="vsel"></select>
                   <button class="btn tiny" id="ver-store-sw" disabled>Revertir</button>
@@ -838,7 +882,7 @@ select option{background:var(--panel);color:var(--tx)}
         </div>
 
         <!-- ================= Modelos ================= -->
-        <div class="set-panel" id="p-models" role="tabpanel" aria-label="Modelos" hidden>
+        <div class="set-panel" id="p-models" role="tabpanel" aria-label="Almacenamiento" hidden>
           <div class="set-section">
             <h3 class="h3">Carpeta de modelos</h3>
             <div class="set-card">
@@ -866,6 +910,12 @@ select option{background:var(--panel);color:var(--tx)}
               </div>
             </div>
           </div>
+          <div class="set-section">
+            <h3 class="h3">Modelos instalados <span class="pill gray mono" id="inst-count"></span></h3>
+            <div class="set-card">
+              <div id="inst-list"></div>
+            </div>
+          </div>
         </div>
 
         <!-- ================= Actualizaciones ================= -->
@@ -875,7 +925,7 @@ select option{background:var(--panel);color:var(--tx)}
             <div class="set-card">
               <div class="frow" data-q="actualización gestor versión github lanzamiento comprobar descargar instalar">
                 <div class="lb"><b>Actualización del gestor</b>
-                  <span class="hnt">Lanzamientos del gestor en GitHub. Comprobación como máximo cada 6 horas.</span></div>
+                  <span class="hnt">Lanzamientos del gestor en GitHub.</span></div>
                 <div class="ctl">
                   <span class="pill gray" id="mup-pill"><i class="dot"></i>—</span>
                   <button class="btn" id="mup-check">Comprobar</button>
@@ -987,6 +1037,23 @@ select option{background:var(--panel);color:var(--tx)}
   </div>
 </div>
 
+<!-- ============ диалог: публичный доступ (как в Strata) ============ -->
+<div class="dlg-mask" id="pub-dlg">
+  <div class="dlg-card" role="dialog" aria-modal="true" aria-labelledby="pub-dlg-title">
+    <div class="wz-head">
+      <span class="dlg-ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 4 5.6 4 9s-1.5 6.4-4 9c-2.5-2.6-4-5.6-4-9s1.5-6.4 4-9z"/></svg></span>
+      <div class="n" id="pub-dlg-title">¿Abrir el acceso de red?</div>
+    </div>
+    <div class="wz-text" id="pub-dlg-text">Todos los dispositivos de tu red podrán conectarse al servidor Basalt y usar el modelo cargado.</div>
+    <div class="mut small" id="pub-dlg-note">Solo se comparten las solicitudes al modelo (interfaz compatible con API). Usa una red local de confianza — la conexión es por HTTP, sin cifrado.</div>
+    <div id="pub-dlg-key"></div>
+    <div class="wz-row" style="justify-content:flex-end;margin-top:16px">
+      <button class="btn" id="pub-dlg-cancel">Cancelar</button>
+      <button class="btn primary" id="pub-dlg-ok">Abrir acceso</button>
+    </div>
+  </div>
+</div>
+
 <div class="toasts" id="toasts"></div>
 
 <script>
@@ -1058,7 +1125,7 @@ let vramFull = true;        // true = «Вся память», false = «Зап�
 let visionOn = false;       // видение во форме запуска (включено = "dynamic")
 let visionModel = null;     // для какой модели сохранено состояние visionOn
 let catQ = "";              // фильтр каталога
-const catOpen = new Set();  // раскрытые семьи (аккордеон каталога)
+let catFamSel = null;      // выбранная семья каталога (сначала модель, потом версия)
 let netMode = "local", netPort = 8080, keyOn = false, netDirty = false;
 let keyVal = "";            // значение ключа в поле ввода
 let logCache = null;        // журнал — перерисовываем только при изменении
@@ -1130,15 +1197,70 @@ function monBuild() {
       <svg class="hx" width="72" height="80" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="1" opacity=".18"/></svg>
       <div class="mt">${m.title}</div>
       <div class="mv" id="mv-${m.id}">—</div>
-      <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
+      <svg class="spark" data-spark="${m.id}" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
         <path id="spa-${m.id}" fill="url(#sparkgrad)" opacity=".3"></path>
         <polyline id="spl-${m.id}" fill="none" stroke="var(--e2)" stroke-width="1.4" stroke-linejoin="round"></polyline>
+        <line class="scx" x1="0" y1="0" x2="0" y2="30" stroke="var(--mut)" stroke-width="1" vector-effect="non-scaling-stroke" opacity="0"></line>
       </svg>
       <div class="mc" id="mc-${m.id}">—</div>
     </div>`).join("");
 }
+/* ===== всплывающая подсказка графиков: значение и «N с назад» в любой точке =====
+   Все спарклайны делят одну подсказку (#spark-tip) и линию-курсор (класс .scx
+   внутри каждого svg.spark). Данные собирает sparkSet; единицы измерения совпадают
+   с главными цифрами карточек. Наведение — через делегирование на document. */
+const SPARK_DATA = {};
+const SPARK_FMT = {
+  cpu:  v => Math.round(v) + " %",
+  gpu:  v => Math.round(v) + " %",
+  ram:  v => v.toFixed(1) + " GB",
+  vram: v => v.toFixed(1) + " GB",
+  disk: v => Math.round(v) + " MB/s",
+  engen:   v => Math.round(v) + " tok/s",
+  engread: v => Math.round(v) + " tok/s",
+};
+const SPARK_AGE = {unit: "s", word: "atrás"};   // «16s atrás»
+let sparkTipEl = null;
+function sparkTipShow(x, y, html) {
+  if (!sparkTipEl) {
+    sparkTipEl = document.createElement("div");
+    sparkTipEl.id = "spark-tip";
+    document.body.appendChild(sparkTipEl);
+  }
+  sparkTipEl.innerHTML = html;
+  sparkTipEl.classList.add("on");
+  const w = sparkTipEl.offsetWidth, h = sparkTipEl.offsetHeight;
+  let px = x + 14, py = y - h - 10;
+  if (px + w > innerWidth - 8) px = x - w - 14;
+  if (px < 8) px = 8;
+  if (py < 8) py = y + 18;
+  sparkTipEl.style.left = px + "px";
+  sparkTipEl.style.top = py + "px";
+}
+function sparkTipHide() {
+  document.querySelectorAll("svg.spark .scx").forEach(l => l.setAttribute("opacity", "0"));
+  if (sparkTipEl) sparkTipEl.classList.remove("on");
+}
+document.addEventListener("mousemove", e => {
+  const svg = e.target && e.target.closest ? e.target.closest("svg.spark") : null;
+  if (!svg) { if (sparkTipEl && sparkTipEl.classList.contains("on")) sparkTipHide(); return; }
+  const id = svg.getAttribute("data-spark");
+  const d = SPARK_DATA[id], fmt = SPARK_FMT[id];
+  if (!d || !d.hist || d.hist.length < 2 || !fmt) { if (sparkTipEl && sparkTipEl.classList.contains("on")) sparkTipHide(); return; }
+  const r = svg.getBoundingClientRect();
+  const fx = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  const idx = Math.round(fx * (d.hist.length - 1));
+  const x = idx / (d.hist.length - 1) * 100;
+  const line = svg.querySelector(".scx");
+  if (line) { line.setAttribute("x1", x); line.setAttribute("x2", x); line.setAttribute("opacity", "1"); }
+  const age = (d.hist.length - 1 - idx) * 2;   // опрос состояние раз в 2 секунды
+  sparkTipShow(e.clientX, e.clientY,
+    "<b>" + esc(fmt(d.hist[idx])) + "</b> <span class=\"st-age\">· " + age + SPARK_AGE.unit + " " + SPARK_AGE.word + "</span>");
+});
+document.addEventListener("mouseleave", sparkTipHide);
 function sparkSet(id, hist, max) {
   /* спарклайна из готового массива значений (история движка приходит с сервера) */
+  SPARK_DATA[id] = {hist: hist || [], max: max};
   const poly = document.getElementById("spl-" + id);
   const area = document.getElementById("spa-" + id);
   if (!poly || !area) return;
@@ -1304,7 +1426,7 @@ function renderEng(s) {
     set("mv-engen", Math.round(gen) + " tok/s");
     monPlain("engen", "n-on");
   } else {
-    set("mv-engen", ENG_LAST.gen != null ? Math.round(ENG_LAST.gen) + " tok/s" : "inactivo");
+    set("mv-engen", ENG_LAST.gen != null ? Math.round(ENG_LAST.gen) + " tok/s" : "—");
     monPlain("engen", "n-idle");
   }
   set("mc-engen", "mejor: " + (e.best_decode != null ? Math.round(e.best_decode) + " tok/s" : "—")
@@ -1369,10 +1491,29 @@ function vramTotalGib(s) {
   const t = s.hw.gpu.mem_total;      // байты (gpu_info переводит MiB в байты)
   return t ? t / GIB : null;
 }
+/* headroom в стиле Strata: резерв VRAM/ОЗУ и число потоков по режиму.
+   vramFull = true — «максимальная производительность» (full), false — «оставить
+   место другим» (shared). Формулы Strata: VRAM full max(0.5 ГБ, 5%) / shared
+   max(1 ГБ, 10%); ОЗУ full max(2 ГБ, 12.5%) / shared max(4 ГБ, 25%); потоки
+   full — все ядра, shared — ядра минус max(2, 20%). */
 function reserveMib() {
-  if (vramFull) return 0;
   const t = S ? vramTotalGib(S) : null;
-  return t ? Math.round(t * 1024 * 0.2) : 0;
+  if (!t) return 0;
+  const mib = t * 1024;
+  return vramFull ? Math.max(512, Math.round(mib * 0.05))
+                  : Math.max(1024, Math.round(mib * 0.10));
+}
+function ramReserveMib() {
+  const gb = S ? ((S.hw.ram || {}).total || 0) / GIB : 0;
+  if (!gb) return 0;
+  const mib = gb * 1024;
+  return vramFull ? Math.max(2048, Math.round(mib * 0.125))
+                  : Math.max(4096, Math.round(mib * 0.25));
+}
+function poolWorkers() {
+  const cores = S ? ((S.hw.cpu || {}).cores || 0) : 0;
+  if (!cores) return 0;
+  return vramFull ? cores : Math.max(1, cores - Math.max(2, Math.ceil(cores * 0.2)));
 }
 function selInstalled() {
   return S.models.installed.find(m => m.name === modelSel) || {};
@@ -1388,15 +1529,28 @@ function launchParams() {
     max_context: ctxSel,
     kv: kvSel,
     vram_reserve_mib: reserveMib(),
+    ram_reserve_mib: ramReserveMib(),
+    pool_workers: poolWorkers(),
     vision: visionOn,
   };
 }
 function paramsDirty() {
   const l = S.launch;
   const sel = selInstalled();
-  return modelSel !== l.file || ctxSel !== l.ctx || kvSel !== l.kv
+  /* Эталон — модель, которую движок реально держит (пока сервер работает),
+     иначе выбранная. Старое сверение с первой записью конфига (l.file/l.ctx/
+     l.kv) давало ложную плашку: движок переключает модель по запросу, а
+     l.file — это всегда первая запись, не та, что на карточке. */
+  const run = S.models.installed.find(m => m.running);
+  const base = run || sel;
+  const bmodel = run ? run.name : l.file;
+  const bctx = base && base.ctx ? base.ctx : l.ctx;
+  const bkv = (base && base.kv) || l.kv;
+  return modelSel !== bmodel || ctxSel !== bctx || kvSel !== bkv
     || reserveMib() !== (l.reserve_mib || 0)
-    || (sel.name && visionOn !== visionSavedOn(sel));
+    || ramReserveMib() !== (l.ram_reserve_mib || 0)
+    || poolWorkers() !== (l.pool_workers || 0)
+    || (base && base.name && visionOn !== visionSavedOn(base));
 }
 function renderLaunch(s) {
   const inst = s.models.installed;
@@ -1431,15 +1585,18 @@ function renderLaunch(s) {
   $("#ctx-hint").textContent = hints.join(" · ");
 
   /* видеопамять: два положения + подсказка резерва */
-  if (!booted) vramFull = !(s.launch.reserve_mib > 0);
+  if (!booted) {
+    const pw = s.launch.pool_workers || 0;
+    const cores0 = (s.hw.cpu || {}).cores || 0;
+    vramFull = (pw > 0 && cores0 > 0) ? pw >= cores0 : !(s.launch.reserve_mib > 0);
+  }
   document.querySelectorAll("#vram-seg button").forEach(b =>
     b.classList.toggle("on", (b.dataset.v === "full") === vramFull));
-  const vt = vramTotalGib(s);
-  $("#vram-hint").textContent = !vt
-    ? "GPU no encontrada — la reserva no se aplica"
-    : vramFull
-      ? "reserva 0 — el modelo usa toda la VRAM (" + vt.toFixed(0) + " GB)"
-      : "reserva ≈" + (vt * 0.2).toFixed(1) + " GB — 20% de " + vt.toFixed(0) + " GB de VRAM";
+  const threads = poolWorkers();
+  const ramR = ramReserveMib();
+  $("#vram-hint").textContent = threads
+    ? threads + " hilos de CPU · reserva de RAM ≈" + (ramR / 1024).toFixed(1) + " GB"
+    : "CPU y RAM no detectados — la reserva no se aplica";
 
   /* KV-кэш */
   if (!booted) kvSel = s.launch.kv || "nvfp4";
@@ -1513,15 +1670,15 @@ function renderInst(s) {
       </div>
       <div class="mrow-r">${m.ok === false && m.can_dl ? `<button class="btn tiny primary" data-dl="${esc(m.name)}" title="${esc(m.reason || "")}">Reanudar</button>` : ""}<button class="btn tiny danger" data-del="${esc(m.name)}" ${m.running ? "disabled title=\"la modelo en ejecución no se puede eliminar — detenga primero el servidor\"" : ""}>Eliminar</button></div>
     </div>`).join("")
-    : '<div class="mut small" style="padding:14px">Aún no hay modelos — descarga un paquete del catálogo de abajo.</div>';
+    : '<div class="mut small" style="padding:14px">Aún no hay modelos — descarga un paquete del catálogo.</div>';
   const n = list.length;
   const vt = vramTotalGib(s);
   $("#inst-count").textContent = n + " " + plural(n, "modelo", "modelos", "modelos")
     + (vt ? " · " + vt.toFixed(0) + " GB de VRAM" : "");
 }
-/* Каталог: аккордеон по базовым моделям. Каждая семья — карточка .cat-family;
-   внутри две подсекции: «Оригинальные паки» и «Без цензуры» (kind === "unc").
-   Раскрытые семьи хранятся в catOpen; при поиске раскрываются все подходящие. */
+/* Каталог: выбор семьи (селект .cpick), затем версии квантования выбранной
+   семьи — две подсекции: «Оригинальные паки» и «Без цензуры» (kind === "unc").
+   Выбранная семья хранится в catFamSel; при поиске остаются подходящие семьи. */
 /* «Обновить модели»: подписи кнопки, строки состояния и пометок
    (тексты печатает JS — сообщения сервера приходят по-русски) */
 const MU_BTN = 'Actualizar modelos', MU_RUN = 'Comprobando…', MU_HINT = 'Este botón compara los paquetes del catálogo con Hugging Face: muestra si el autor volvió a subir un archivo o lo eliminó del repositorio',
@@ -1576,12 +1733,19 @@ function muDiscover(s) {
 /* Страж пересборки DOM каталога: опрос вызывает renderCatalog каждые 2 с,
    пересборка 53 строк недешёвая, а клик, совпавший с пересборкой, может
    «потеряться» (mousedown на старом узле, mouseup на новом). Если данные не
-   менялись — DOM уже верный. catOpen в подпись намеренно не входит: аккордеон
-   правит DOM сам, без renderCatalog. */
+   менялись — DOM уже верный. catFamSel входит в подпись: смена семьи — это
+   смена DOM. */
 let catSig = null;
+/* иконки каталога в стиле Strata: шестиугольник — семья, галочка — выбрано/скачано */
+const HEX_IC = '<svg width="15" height="17" viewBox="0 0 34 38"><path d="M17 2 L32 10.5 L32 27.5 L17 36 L2 27.5 L2 10.5 Z" fill="none" stroke="currentColor" stroke-width="3"/></svg>';
+const TICK_IC = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const CHEV_IC = '<svg class="cfam-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+const CHK_HAVE_IC = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.5-5.5"/></svg>';
+const CHK_RING_IC = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/></svg>';
+let catFamOpen = false;     // выпадающий список семьи открыт
 function renderCatalog(s) {
   const sig = JSON.stringify([s.models.catalog, s.models.installed,
-    (s.models || {}).updates || {}, catQ]);
+    (s.models || {}).updates || {}, catQ, catFamSel]);
   if (sig === catSig) return;
   catSig = sig;
   const q = catQ.toLowerCase();
@@ -1593,22 +1757,67 @@ function renderCatalog(s) {
   const have = new Set(s.models.installed.filter(m => m.ok !== false).map(m => m.name));
   /* итоги проверки «Обновить модели» по имени файла на диске */
   const upd = ((s.models || {}).updates || {}).files || {};
+  /* Единый стиль карточек: один шаблон для всех паков — квант и место в
+     линейке по памяти, контекст/видение, вердикт железа по сухим цифрам этого
+     ПК (VRAM+RAM). Маркетинговые тексты авторов и ручные предупреждения не
+     используются: вердикт считается одинаково для всех паков. */
+  const gib = x => Math.round(x / 2 ** 30) + " GB";
+  const FACTS = {
+    qwen4: ["1M", true], qwen36: ["262K", true], "qwen38-27b": ["262K", true],
+    "qwen38-fn": ["262K", true], deepseek41: ["1M", false], hy4: ["1M", true],
+    inkling2: ["1M", true], ernie55: ["1M", false], gemma4: ["262K", true],
+  };
+  const NO_VISION = new Set(["Gemma-4-12B-it-F8.basalt"]);
+  function quantOf(file) {
+    const f = file.toLowerCase();
+    const pats = [
+      [/stq-([0-9.]+)bpw/, m => "STQ " + m[1] + " bpw"],
+      [/iq[0-9](?:_[a-z0-9]+)?/, m => m[0].toUpperCase()],
+      [/nvfp4/, () => "NVFP4"],
+      [/mxfp8/, () => "MXFP8"],
+      [/q[0-9]_k_[a-z0-9_]+/, m => m[0].toUpperCase()],
+      [/dq[0-9](?:_k)?/, m => m[0].toUpperCase()],
+      [/(?:^|[^a-z0-9])f8/, () => "F8"],
+    ];
+    let best = null;
+    for (const [re, fmt] of pats) {
+      const m = re.exec(f);
+      if (m && (!best || m.index < best.i)) best = { i: m.index, s: fmt(m) };
+    }
+    return best ? best.s : file;
+  }
   const fams = [];
   for (const it of all) {
-    if (q && !(it.file.toLowerCase().includes(q) || it.desc.toLowerCase().includes(q)
-        || (it.req || "").toLowerCase().includes(q))) continue;
+    if (q && !(it.file.toLowerCase().includes(q) || quantOf(it.file).toLowerCase().includes(q)
+        || (it.family_ru || "").toLowerCase().includes(q))) continue;
     let f = fams.find(x => x.key === it.base);
     if (!f) { f = {key: it.base, name: it.family_ru, orig: [], unc: []}; fams.push(f); }
     (it.kind === "unc" ? f.unc : f.orig).push(it);
   }
+  /* Вердикт железа по сухим цифрам этого ПК: бюджет — VRAM+RAM, порог
+     запаса — 85% бюджета (под систему и контекст). */
+  const hw = s.hw || {};
+  const budget = ((hw.ram || {}).total || 0) + ((hw.gpu || {}).mem_total || 0);
+  const cap = budget * 0.85;
   const row = it => {
-    const rec = it.rec ? ' <span class="pill acc" style="padding:1px 9px;font-size:10.5px">recomendado</span>' : "";
+    const mem = it.mem ? it.mem.total : "—";
+    const facts = FACTS[it.base] || [null, null];
+    const vis = facts[1] && !NO_VISION.has(it.file);
+    const line1 = quantOf(it.file);
+    const line2 = facts[0] ? "Contexto " + facts[0] + (vis ? " · vision" : "") : "";
+    let fit = "";
+    if (budget > 0 && it.mem_bytes != null) {
+      if (it.mem_bytes <= cap) fit = '<span class="pill ok" title="El paquete necesita ' + esc(mem) + ', este PC tiene ' + gib(budget) + ' (VRAM+RAM), umbral de margen ' + gib(cap) + '">cabe en este PC</span>';
+      else if (it.mem_bytes <= budget) fit = '<span class="pill warn" title="El paquete necesita ' + esc(mem) + ', este PC tiene ' + gib(budget) + ' — parte de los expertos se leerá del SSD">parte de expertos desde SSD — más lento</span>';
+      else fit = '<span class="pill bad" title="El paquete necesita ' + esc(mem) + ', este PC tiene ' + gib(budget) + ' — hace falta hardware de servidor">hardware de servidor</span>';
+    }
     return `<div class="cat-row ${have.has(it.file) ? "having" : ""}">
-      <div><div class="name">${esc(it.file)}${rec}</div>
+      <span class="chk">${have.has(it.file) ? CHK_HAVE_IC : CHK_RING_IC}</span>
+      <div><div class="name">${esc(it.file)}</div>
         <div class="repo mono">${esc(it.repo)}</div></div>
       <div class="size">${it.human}<div class="size-l">en disco</div></div>
       <div class="mem" title="${esc(it.mem.note)}"><div>${esc(it.mem.total)}</div><div class="mem-l">VRAM+RAM</div></div>
-      <div class="desc">${esc(it.desc)}${it.req ? `<div class="creq">${esc(it.req)}</div>` : ""}${it.warn ? `<div class="cwarn">⚠ ${esc(it.warn)}</div>` : ""}${muNote(upd[it.file] || {})}</div>
+      <div class="desc"><div>${esc(line1)}</div>${line2 ? `<div class="creq">${esc(line2)}</div>` : ""}${fit ? `<div style="margin-top:4px">${fit}</div>` : ""}${muNote(upd[it.file] || {})}</div>
       <div class="ops">${inst[it.file] && inst[it.file].ok === false && inst[it.file].can_dl
         ? `<button class="btn tiny primary" data-dl="${esc(it.file)}" title="${esc(inst[it.file].reason || "")}">Reanudar${inst[it.file].percent != null ? " · " + inst[it.file].percent + " %" : ""}</button>`
         : have.has(it.file)
@@ -1616,21 +1825,37 @@ function renderCatalog(s) {
         : `<button class="btn tiny" data-dl="${esc(it.file)}">Descargar</button>`}</div>
     </div>`;
   };
-  $("#cat-list").innerHTML = fams.length ? fams.map(f => {
-    const open = q ? true : catOpen.has(f.key);
-    const total = f.orig.length + f.unc.length;
-    return `<div class="cat-family ${open ? "open" : ""}" data-fam="${esc(f.key)}">
-      <div class="cf-h">
-        <svg class="chev" width="9" height="14" viewBox="0 0 9 14"><path d="M1.5 1.5 L7 7 L1.5 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-        <b>${esc(f.name)}</b>
-        <span class="pill gray count">${total} ${plural(total, "paquete", "paquetes", "paquetes")}</span>
-      </div>
-      <div class="cf-body">
-        ${f.orig.length ? '<div class="cf-sub">Paquetes originales</div>' + f.orig.map(row).join("") : ""}
-        ${f.unc.length ? '<div class="cf-sub unc">Sin censura · archivos base del modelo</div>' + f.unc.map(row).join("") : ""}
-      </div>
-    </div>`;
-  }).join("")
+  /* Каталог в стиле Strata: сначала выбор модели (селект семейств), затем
+     версии квантования выбранной семьи, отсортированные по памяти
+     (VRAM+RAM). Ничего не раскрывается автоматически: выбор версии — за
+     пользователем. */
+  const fam = fams.find(f => f.key === catFamSel) || fams[0] || null;
+  catFamSel = fam ? fam.key : null;
+  $("#cat-hero").innerHTML = fams.length
+    ? '<div class="cpick"><span class="cpick-l">Modelo</span>'
+      + '<div class="cfam" id="cat-fam">'
+      + '<button type="button" class="cfam-trigger" id="cat-fam-btn" aria-haspopup="menu" aria-expanded="' + (catFamOpen ? "true" : "false") + '">'
+      + '<span class="cfam-ic">' + HEX_IC + '</span>'
+      + '<span class="cfam-name">' + esc(fam.name) + '</span>'
+      + '<span class="cfam-n">' + (fam.orig.length + fam.unc.length) + ' ' + plural(fam.orig.length + fam.unc.length, "paquete", "paquetes", "paquetes") + '</span>'
+      + CHEV_IC
+      + '</button>'
+      + '<div class="cfam-menu" id="cat-fam-menu"' + (catFamOpen ? "" : " hidden") + '>'
+      + fams.map(f => {
+          const n = f.orig.length + f.unc.length;
+          return '<button type="button" class="cfam-opt' + (f.key === catFamSel ? " on" : "") + '" data-fam="' + esc(f.key) + '" role="menuitemradio" aria-checked="' + (f.key === catFamSel ? "true" : "false") + '">'
+            + '<span class="cfam-ic">' + HEX_IC + '</span>'
+            + '<span class="cfam-name">' + esc(f.name) + '</span>'
+            + '<span class="cfam-n">' + n + ' ' + plural(n, "paquete", "paquetes", "paquetes") + '</span>'
+            + '<span class="cfam-tick">' + TICK_IC + '</span>'
+            + '</button>';
+        }).join("")
+      + '</div></div></div>'
+      + '<div class="cf-sub" style="padding:2px 2px 8px">Versiones de cuantización</div>'
+    : "";
+  $("#cat-list").innerHTML = fam
+    ? (fam.orig.length ? '<div class="cf-sub">Paquetes originales</div>' + [...fam.orig].sort((a, b) => (a.mem_bytes ?? a.bytes ?? 0) - (b.mem_bytes ?? b.bytes ?? 0)).map(row).join("") : "")
+      + (fam.unc.length ? '<div class="cf-sub unc">Sin censura · archivos base del modelo</div>' + [...fam.unc].sort((a, b) => (a.mem_bytes ?? a.bytes ?? 0) - (b.mem_bytes ?? b.bytes ?? 0)).map(row).join("") : "")
     : '<div class="mut small" style="padding:14px">Nada encontrado</div>';
   const nf = new Set(all.map(i => i.base)).size;
   $("#cat-count").textContent = all.length + " " + plural(all.length, "paquete", "paquetes", "paquetes")
@@ -1731,27 +1956,28 @@ async function fetchKey() {
 function renderNet(s) {
   if (!s) return;
   if (!netDirty) { netMode = s.net.mode; netPort = s.net.port; keyOn = s.net.key_on; }
-  document.querySelectorAll("#net-seg button").forEach(b =>
-    b.classList.toggle("on", b.dataset.mode === netMode));
+  $("#pub-sw").classList.toggle("on", netMode === "lan");
+  $("#pub-hint").textContent = netMode === "lan" ? PUB_HINT_ON : PUB_HINT_OFF;
   const portInp = $("#net-port");
   if (document.activeElement !== portInp) portInp.value = netPort;
-  $("#lan-block").style.display = netMode === "lan" ? "" : "none";
   const url = netMode === "local" ? s.net.url_local : s.net.url_lan;
   $("#net-url-val").textContent = url ? url + "/v1" : "la dirección IP de la red doméstica no definida";
   $("#net-url-note").textContent = netMode === "local"
     ? "dirección para este PC" : "dirección para otros PC en la red";
   const a = $("#net-alert");
   if (netMode === "local") {
-    a.className = "alert info";
-    a.innerHTML = "ℹ️ El servidor solo está disponible desde este equipo — no se puede conectar desde fuera.";
+    a.style.display = "none";
   } else if (keyOn) {
+    a.style.display = "";
     a.className = "alert warn";
     a.innerHTML = "⚠ En la red doméstica, solo podrán conectarse los dispositivos con una clave API.";
   } else {
+    a.style.display = "";
     a.className = "alert bad";
     a.innerHTML = "⛔ Advertencia: sin clave, conectar <b>cualquier</b> dispositivo en la red doméstica. Active este modo solo en una red de confianza.";
   }
   $("#key-sw").classList.toggle("on", keyOn);
+  $("#cc-auto-sw").classList.toggle("on", !!s.client_auto);
   $("#key-state").textContent = keyOn ? "activado" : "desactivado";
   $("#key-tools").style.display = keyOn ? "flex" : "none";
   const inp = $("#net-key");
@@ -1878,8 +2104,8 @@ function renderSettings(s) {
   }
 
   /* ярлык: строка пути — только для текущей ОС (Linux или Windows) */
-  $("#lnk-cell-lnx").style.display = s.is_windows ? "none" : "";
-  $("#lnk-cell-win").style.display = s.is_windows ? "" : "none";
+  $("#lnk-path-lnx").style.display = s.is_windows ? "none" : "";
+  $("#lnk-path-win").style.display = s.is_windows ? "" : "none";
   const lnk = $("#lnk-status");
   lnk.className = "pill " + (s.shortcut ? "ok" : "gray");
   lnk.innerHTML = '<i class="dot"></i>' + (s.shortcut ? "ya está creado" : "aún no está creado");
@@ -1983,11 +2209,6 @@ let verAvailSel = null;         // выбранный релиз в селект
 let verStoreSig = null;         // сигнатура списка на диске — пересобираем <select> только при изменении
 let verAvailSig = null;         // сигнатура списка релизов GitHub
 
-function verSize(bytes) {
-  return bytes >= 1024 * 1024 * 1024 ? gib(bytes)
-       : Math.round(bytes / (1024 * 1024)) + " MB";
-}
-
 async function verLoad(force) {
   if (verLoading) return;
   verLoading = true;
@@ -2065,7 +2286,7 @@ function renderVersions(s) {
   } else {
     swBtn.disabled = op.active || rel.tag === installedTag;
     swBtn.textContent = onDisk.has(rel.tag) ? "Cambiar" : "Instalar";
-    hint.textContent = "archivo " + verSize(rel.size);
+    hint.textContent = "";
   }
 
   /* ход текущей операции + тосты о завершении */
@@ -2235,14 +2456,32 @@ document.addEventListener("click", async e => {
   }
 });
 $("#cat-search").addEventListener("input", e => { catQ = e.target.value; if (S) renderCatalog(S); });
-/* аккордеон каталога: клик по заголовку семьи раскрывает/сворачивает её */
+/* выбор семьи (сначала модель — как в Strata): выпадающий список с иконкой и галочкой */
+$("#cat-hero").addEventListener("click", e => {
+  const trig = e.target.closest("#cat-fam-btn");
+  if (trig) {
+    catFamOpen = !catFamOpen;
+    const menu = $("#cat-fam-menu");
+    if (menu) menu.hidden = !catFamOpen;
+    trig.setAttribute("aria-expanded", String(catFamOpen));
+    return;
+  }
+  const opt = e.target.closest(".cfam-opt");
+  if (opt) {
+    catFamSel = opt.dataset.fam;
+    catFamOpen = false;
+    if (S) renderCatalog(S);
+  }
+});
+/* закрыть выпадающий список при клике вне его */
 document.addEventListener("click", e => {
-  const h = e.target.closest(".cf-h");
-  if (!h) return;
-  const fam = h.closest(".cat-family");
-  if (!fam) return;
-  const open = fam.classList.toggle("open");
-  open ? catOpen.add(fam.dataset.fam) : catOpen.delete(fam.dataset.fam);
+  if (catFamOpen && !e.target.closest("#cat-fam")) {
+    catFamOpen = false;
+    const menu = $("#cat-fam-menu");
+    if (menu) menu.hidden = true;
+    const trig = $("#cat-fam-btn");
+    if (trig) trig.setAttribute("aria-expanded", "false");
+  }
 });
 /* одна закачка — кнопка в её строке; все сразу — внизу блока */
 $("#dl-list").addEventListener("click", async e => {
@@ -2282,12 +2521,61 @@ $("#mu-discover").addEventListener("click", async e => {
 });
 
 /* ================= обработчики: API ================= */
-$("#net-seg").addEventListener("click", e => {
-  const b = e.target.closest("[data-mode]");
-  if (!b) return;
-  netMode = b.dataset.mode; netDirty = true;
-  if (S) renderNet(S);
+/* публичный доступ: как в Strata — по умолчанию только этот ПК; включение
+   через переключатель открывает диалог подтверждения с предупреждением и
+   предложением создать API-ключ; выключение — сразу */
+const PUB_HINT_OFF = "El servidor solo está disponible desde este equipo.";
+const PUB_HINT_ON = "Los dispositivos de la red pueden conectarse al servidor.";
+function pubDlgRender() {
+  const box = $("#pub-dlg-key");
+  if (!keyOn) {
+    box.innerHTML = '<div class="alert warn" style="margin-top:12px">⚠ Sin una clave API, cualquier dispositivo de la red podrá usar el modelo.</div>'
+      + '<div class="wz-row" style="margin-top:10px"><button class="btn tiny" id="pub-key-gen">Crear clave API (recomendado)</button></div>';
+    $("#pub-key-gen").addEventListener("click", pubKeyGen);
+  } else {
+    box.innerHTML = '<div class="mut small" style="margin-top:12px;display:flex;gap:8px;align-items:center">'
+      + '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6z"/></svg>'
+      + 'Hay una clave API — solo podrán conectarse los dispositivos con la clave.</div>';
+  }
+}
+function pubKeyGen() {
+  const hex = [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, "0")).join("");
+  keyVal = "basalt-" + hex;
+  keyOn = true; netDirty = true;
+  $("#pub-dlg-key").innerHTML = '<div class="dlg-keybox"><div class="mut small">La clave se guardará junto con los ajustes de red:</div>'
+    + '<div class="dlg-keyrow"><input id="pub-key-val" readonly value="' + keyVal + '">'
+    + '<button class="btn tiny" id="pub-key-copy">Copiar</button></div></div>';
+  $("#pub-key-copy").addEventListener("click", () => {
+    if (navigator.clipboard) navigator.clipboard.writeText(keyVal).catch(() => {});
+    toast("ok", "Clave copiada al portapapeles");
+  });
+}
+function pubDlgOpen() { pubDlgRender(); $("#pub-dlg").classList.add("on"); }
+function pubDlgClose() { $("#pub-dlg").classList.remove("on"); }
+async function pubApply(mode) {
+  if (busyAct) return;
+  busyAct = true;
+  const ok = $("#pub-dlg-ok");
+  ok.disabled = true;
+  try {
+    const body = {mode: mode, port: netPort};
+    if (keyOn) { body.key = keyVal ? "set" : "on"; if (keyVal) body.key_value = keyVal; }
+    else body.key = "off";
+    const r = await api("/api/net", body);
+    toast(r.ok ? "ok" : "err", r.message);
+    if (r.ok) { netMode = mode; netDirty = false; if (r.key) keyVal = r.key; }
+    pubDlgClose();
+  } finally {
+    busyAct = false; ok.disabled = false;
+    setTimeout(poll, 300);
+  }
+}
+$("#pub-sw").addEventListener("click", () => {
+  if ($("#pub-sw").classList.contains("on")) { void pubApply("local"); return; }
+  pubDlgOpen();
 });
+$("#pub-dlg-cancel").addEventListener("click", pubDlgClose);
+$("#pub-dlg-ok").addEventListener("click", () => void pubApply("lan"));
 $("#net-port").addEventListener("input", e => {
   netPort = parseInt(e.target.value, 10) || 0; netDirty = true;
 });
@@ -2419,6 +2707,12 @@ $("#mup-apply").addEventListener("click", async () => {
 $("#mup-auto-sw").addEventListener("click", async () => {
   const on = !$("#mup-auto-sw").classList.contains("on");
   const r = await api("/api/manager-auto-update-check", {enabled: on});
+  toast(r.ok ? "ok" : "err", r.message);
+  setTimeout(poll, 300);
+});
+$("#cc-auto-sw").addEventListener("click", async () => {
+  const on = !$("#cc-auto-sw").classList.contains("on");
+  const r = await api("/api/client-auto", {enabled: on});
   toast(r.ok ? "ok" : "err", r.message);
   setTimeout(poll, 300);
 });
@@ -3182,23 +3476,6 @@ monBuild();
 initTheme();
 poll();
 setInterval(poll, 2000);
-/* ================= переключатель языка ================= */
-const LANGS = {ru:"Russo", en:"Inglés", es:"Español", it:"Italiano", ko:"Coreano", tr:"Turco", zh:"Chino"};
-(function(){
-  const SEL = document.createElement('select');
-  SEL.id = 'ui-lang';
-  SEL.title = 'Idioma de la interfaz';
-  SEL.style.cssText = 'position:fixed;top:8px;right:8px;z-index:70;background:var(--panel2);color:var(--tx);border:1px solid var(--line2);border-radius:6px;padding:4px 6px;font:inherit;font-size:12px';
-  for (const k in LANGS) {
-    const o = document.createElement('option');
-    o.value = k;
-    o.textContent = LANGS[k];
-    if ((document.documentElement.lang || 'ru') === k) o.selected = true;
-    SEL.appendChild(o);
-  }
-  SEL.onchange = function(){ location.href = location.pathname + '?lang=' + SEL.value; };
-  document.body.appendChild(SEL);
-})();
 </script>
 </body>
 </html>

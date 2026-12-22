@@ -44,8 +44,9 @@ extern "C" {
 /// Команда запуска сервера под текущую платформу (Python: `launcher`).
 /// Ключ передаётся файлом (`--api-key-file`), а не значением в аргументах;
 /// run.sh/run.bat форвардят "$@"/%*.
+/// Публично: `basalt serve` запускает ту же команду в foreground.
 #[cfg(unix)]
-fn launcher(p: &paths::Paths, net: &settings::Net) -> Option<Vec<String>> {
+pub fn launcher(p: &paths::Paths, net: &settings::Net) -> Option<Vec<String>> {
     let key_args: Vec<String> = if !net.key.is_empty() && p.key.exists() {
         vec!["--api-key-file".to_string(), p.key.to_string_lossy().into_owned()]
     } else {
@@ -71,7 +72,7 @@ fn launcher(p: &paths::Paths, net: &settings::Net) -> Option<Vec<String>> {
 }
 
 #[cfg(windows)]
-fn launcher(p: &paths::Paths, net: &settings::Net) -> Option<Vec<String>> {
+pub fn launcher(p: &paths::Paths, net: &settings::Net) -> Option<Vec<String>> {
     let key_args: Vec<String> = if !net.key.is_empty() && p.key.exists() {
         vec!["--api-key-file".to_string(), p.key.to_string_lossy().into_owned()]
     } else {
@@ -205,8 +206,9 @@ fn now_secs() -> i64 {
 /// (Python: `_cublas_ld_path`). Обход ограничен сверху: .venv мал, но
 /// патологическое дерево не должно останавливать запуск.
 /// Только Unix: на Windows каталог cuBLAS DLL добавляет run.bat.
+/// Публично: `basalt serve` строит то же окружение для прямого запуска.
 #[cfg(unix)]
-fn cublas_ld_path(engine: &Path) -> Option<PathBuf> {
+pub fn cublas_ld_path(engine: &Path) -> Option<PathBuf> {
     let venv = engine.join(".venv");
     if !venv.exists() {
         return None;
@@ -243,6 +245,9 @@ pub fn start_server(app: &state::App, p: &paths::Paths) -> (bool, String) {
         return (false, "Сервер уже запущен".into());
     }
     let _ = fs::remove_file(&p.pidfile);
+    // конфиг мог остаться с дублем алиасов от старой версии менеджера —
+    // движок откажется стартовать; чиним до чтения конфига
+    crate::config::ensure_unique_aliases(p);
     if !proc::adopted_server_pids(p).is_empty() || proc::health_ok(&basalt_url(p), Duration::from_secs(1), "") {
         return (
             false,
@@ -393,7 +398,7 @@ pub fn start_server(app: &state::App, p: &paths::Paths) -> (bool, String) {
         }
     }
     // отдельная сессия: закрытие терминала панели не трогает сервер.
-    // Unix: process_group(0); Windows: DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    // Unix: process_group(0); Windows: CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
     // (Python: kwargs["creationflags"]) — процесс живёт до закрытия панели,
     // но консоли не наследует и группу процессов не делит.
     #[cfg(unix)]
@@ -402,9 +407,15 @@ pub fn start_server(app: &state::App, p: &paths::Paths) -> (bool, String) {
     {
         // кэш движка (~/.cache) на Windows держим в USERPROFILE той же папки
         use std::os::windows::process::CommandExt;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        // CREATE_NO_WINDOW, а не DETACHED_PROCESS: лончер — «cmd /c run.bat»,
+        // консольный процесс. DETACHED_PROCESS лишь запрещает НАСЛЕДОВАНИЕ
+        // консоли родителя, а cmd.exe при этом заводит свою собственную —
+        // видимое окно консоли висело всё время работы сервера. CREATE_NO_WINDOW
+        // даёт cmd консоль без окна; потомок (basalt.exe) наследует скрытую
+        // консоль и своего окна не рисует. Группа — отдельная, как раньше.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        command.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
     }
 
     let child = match command.spawn() {
@@ -699,6 +710,7 @@ pub fn exit_stop_server(app: &state::App) {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn безопасный_pid() {
         // guard'ы _safe_kill: pid < 1, себя и init не трогаем
@@ -721,6 +733,7 @@ mod tests {
             || parts[0].starts_with("1970-01-02"), "зона не смещена на год: {s}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn дерево_пустого_процесса() {
         // для заведомо мёртвого pid дерево — только он сам

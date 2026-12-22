@@ -8,7 +8,12 @@
 ;     установщик (задача «Автозапуск»), приложение его только снимает;
 ;   * запись Uninstall — штатная ветка Inno {AppId}_is1; BasaltManager.exe
 ;     --uninstall снимает и её (install.rs, WIN_INNO_UNINSTALL_KEY) — оба
-;     пути удаления оставляют систему чистой.
+;     пути удаления оставляют систему чистой;
+;   * полное удаление: оба пути спрашивают про движок (--engine / вопрос
+;     «Удалить движок Basalt?») и чистят его папку + кэш vision в %TEMP%;
+;     актуальные пути движка/моделей берутся из settings.json (engine_dir /
+;     models_dir), дефолт — {localappdata}\Basalt и его models; BasaltManager.exe
+;     --full удаляет всё начисто (настройки, логи, модели, движок) без вопросов.
 ;
 ; Арт: art/wizard.bmp (картинка мастера), art/icon.ico (иконка установщика
 ; и ресурс exe), art/info.txt (страница «Что устанавливается») — генератор
@@ -18,7 +23,7 @@
 ; префикс /tmp/opencode/wine-smoke, Inno Setup 6.7.4).
 
 #define MyAppName "Basalt Manager"
-#define MyAppVersion "1.0"
+#define MyAppVersion "1.1"
 #define MyAppExeName "BasaltManager.exe"
 ; Фиксированный GUID: --uninstall приложения снимает и эту запись Uninstall.
 ; Менять только вместе с install.rs (WIN_INNO_UNINSTALL_KEY). Формат: «{{» —
@@ -68,10 +73,12 @@ Name: "autostart"; Description: "{cm:AutostartTask}"
 [CustomMessages]
 en.AutostartTask=Autostart
 ru.AutostartTask=Автозапуск
-en.UninstallStateQ=Also delete the program's settings and logs?#13#10#13#10Yes — delete everything (clean slate).#13#10No — keep settings and logs (reinstalling will restore them).
-ru.UninstallStateQ=Удалить также настройки и логи программы?#13#10#13#10Да — удалить всё (чистый след).#13#10Нет — сохранить настройки и логи (переустановка их вернёт).
-en.UninstallModelsQ=Delete the models folder (installed .basalt files)?#13#10#13#10Yes — delete the models along with the rest of the traces.#13#10No — keep the models.
-ru.UninstallModelsQ=Удалить папку с моделями (установленные .basalt)?#13#10#13#10Да — удалить модели вместе с остальными следами.#13#10Нет — сохранить модели.
+en.UninstallStateQ=Also delete the program's settings and logs?#13#10#13#10Yes — delete everything cleanly.#13#10No — keep settings and logs (they will be restored on reinstall).
+ru.UninstallStateQ=Удалить также настройки и логи программы?#13#10#13#10Да — удалить всё начисто.#13#10Нет — сохранить настройки и логи (при переустановке они будут восстановлены).
+en.UninstallModelsQ=Delete the models folder (installed .basalt files)?#13#10#13#10Yes — delete the models.#13#10No — keep the models.
+ru.UninstallModelsQ=Удалить папку с моделями (установленные .basalt)?#13#10#13#10Да — удалить модели.#13#10Нет — сохранить модели.
+en.UninstallEngineQ=Delete the Basalt engine (its folder)?#13#10#13#10Yes — delete the engine with all its contents (models inside its folder will be deleted with it).#13#10No — keep the engine.
+ru.UninstallEngineQ=Удалить движок Basalt (папку с движком)?#13#10#13#10Да — удалить движок со всем содержимым (модели внутри его папки удалятся вместе с ней).#13#10Нет — сохранить движок.
 
 [Files]
 Source: "dist\{#MyAppExeName}"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion
@@ -121,28 +128,108 @@ begin
     SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
-// Удаление: как у Python/BasaltManager.exe --uninstall — спросить про следы
-// (настройки/логи) и модели; движок не трогаем никогда. Штатный uninstall
-// Inno эти каталоги не удаляет (это не его файлы), поэтому уборка здесь.
+// Достаёт строковое значение ключа из JSON-текста (минимально: пути не содержат
+// экранированных кавычек). Пустая строка — ключа нет. Экранированные \\ и \"
+// раскрываются в \ и ". Строки в Inno Pascal Script — индексация с 1.
+function JsonStr(const S, Key: string): string;
+var
+  i: Integer;
+  c: string;
+  R: string;
+begin
+  Result := '';
+  i := Pos('"' + Key + '"', S);
+  if i = 0 then Exit;
+  i := i + Length(Key) + 2;
+  while (i <= Length(S)) and (Copy(S, i, 1) <> ':') do Inc(i);
+  if i > Length(S) then Exit;
+  Inc(i);
+  while (i <= Length(S)) and ((Copy(S, i, 1) = ' ') or (Copy(S, i, 1) = #9) or
+    (Copy(S, i, 1) = #10) or (Copy(S, i, 1) = #13)) do Inc(i);
+  if (i > Length(S)) or (Copy(S, i, 1) <> '"') then Exit;
+  Inc(i);
+  R := '';
+  while i <= Length(S) do begin
+    c := Copy(S, i, 1);
+    if c = '\' then begin
+      Inc(i);
+      if i <= Length(S) then begin
+        c := Copy(S, i, 1);
+        if (c = '\') or (c = '"') or (c = '/') then
+          R := R + c
+        else if c = 't' then
+          R := R + #9
+        else if c = 'n' then
+          R := R + #13#10
+        else begin
+          R := R + '\';
+          R := R + c;
+        end;
+        Inc(i);
+      end;
+    end else if c = '"' then
+      Break
+    else begin
+      R := R + c;
+      Inc(i);
+    end;
+  end;
+  Result := R;
+end;
+
+// Удаление: как у BasaltManager.exe --uninstall — спросить про следы
+// (настройки/логи), модели и движок; конфиги клиентов не трогаем никогда.
+// Штатный uninstall Inno эти каталоги не удаляет (это не его файлы), поэтому
+// уборка здесь. Актуальные папки движка/моделей берём из settings.json
+// (engine_dir / models_dir); без ключей — дефолты {localappdata}\Basalt и
+// его models. вместе с движком чистим кэш vision в %TEMP% (basalt-vision-*).
 // Синтаксис проверен iscc 6.7: MB_YESNO/IDYES (Windows-стиль), DelTree,
 // DirExists, CurUninstallStepChanged/usPostUninstall. В тихом режиме
 // (/<silent>) MsgBox не показывается — уборка пропускается (безопасно).
 // Тексты вопросов — через {cm:...} ([CustomMessages]): en и ru.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  StateDir, ModelsDir: string;
+  StateDir, ModelsDir, EngineDir, SettingsFile, TmpDir, TmpStr: string;
+  Json: AnsiString; // LoadStringFromFile в Unicode Inno Setup 6 требует AnsiString
+  ExecCode: Integer;
 begin
-  if CurUninstallStep = usUninstall then
+  if CurUninstallStep = usUninstall then begin
     KillBasaltProcesses;
+  end;
   if CurUninstallStep <> usPostUninstall then
     Exit;
   StateDir := ExpandConstant('{localappdata}\basalt-manager');
+
+  // Актуальные папки движка и моделей — из settings.json; дефолты, если ключей нет
+  EngineDir := ExpandConstant('{localappdata}\Basalt');
+  ModelsDir := EngineDir + '\models';
+  SettingsFile := StateDir + '\settings.json';
+  if LoadStringFromFile(SettingsFile, Json) then begin
+    TmpStr := JsonStr(String(Json), 'engine_dir');
+    if TmpStr <> '' then
+      EngineDir := TmpStr;
+    TmpStr := JsonStr(String(Json), 'models_dir');
+    if TmpStr <> '' then
+      ModelsDir := TmpStr;
+  end;
+
+  // Состояние + логи
   if MsgBox(ExpandConstant('{cm:UninstallStateQ}'),
     mbConfirmation, MB_YESNO) = IDYES then
     DelTree(StateDir, True, True, True);
-  ModelsDir := ExpandConstant('{localappdata}\Basalt\models');
+  // Модели
   if DirExists(ModelsDir) then
     if MsgBox(ExpandConstant('{cm:UninstallModelsQ}'),
       mbConfirmation, MB_YESNO) = IDYES then
       DelTree(ModelsDir, True, True, True);
+  // Движок (+ кэш vision в %TEMP%)
+  if DirExists(EngineDir) then
+    if MsgBox(ExpandConstant('{cm:UninstallEngineQ}'),
+      mbConfirmation, MB_YESNO) = IDYES then begin
+      DelTree(EngineDir, True, True, True);
+      TmpDir := ExpandConstant('{tmp}');
+      Exec(ExpandConstant('{cmd}'),
+        '/c for /d %D in ("' + TmpDir + '\basalt-vision-*") do rmdir /s /q "%D"',
+        '', SW_HIDE, ewWaitUntilTerminated, ExecCode);
+    end;
 end;
