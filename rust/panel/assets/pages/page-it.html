@@ -227,6 +227,7 @@ select option{background:var(--panel);color:var(--tx)}
 .cat-row:hover{background:#141b26;border-color:var(--line)}
 .cat-row .chk{display:flex;align-items:center;justify-content:center;color:var(--dim)}
 .cat-row.having .chk{color:var(--e2)}
+.cat-row.dl-ing{background:rgba(242,102,43,.06);border-color:rgba(242,102,43,.35)}
 .cat-row .name{font-size:13px;font-weight:600}
 .cat-row .size{font-family:var(--mono);font-size:12px;color:var(--mut);text-align:right}
 .cat-row .size-l{font-size:9px;color:var(--dim);margin-top:1px;letter-spacing:.02em}
@@ -282,6 +283,7 @@ select option{background:var(--panel);color:var(--tx)}
 .cc-row .ops{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .cc-row:last-child{border-bottom:0}
 .cc-row:hover{background:var(--panel2)}
+.cc-prev{grid-column:1/-1;font-size:12px;color:var(--mut);padding:2px 4px 8px;line-height:1.8}
 /* раздел API: строки в духе Strata (подпись + контрол), как в карточках настроек */
 .api-rows .frow{padding:12px 0}
 .api-rows .frow .lb .hnt{max-width:62ch}
@@ -367,14 +369,6 @@ select option{background:var(--panel);color:var(--tx)}
   padding:7px 10px;font:inherit;font-size:13px;outline:none;cursor:pointer;max-width:250px}
 .frow .ctl select:focus{border-color:var(--e2)}
 .frow .ctl .vsel{width:auto;max-width:220px}
-.disclosure{margin-top:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
-.disclosure>summary{cursor:pointer;padding:12px 18px;font-size:13px;font-weight:600;color:var(--mut);list-style:none;
-  display:flex;align-items:center;gap:9px;user-select:none}
-.disclosure>summary::-webkit-details-marker{display:none}
-.disclosure>summary::before{content:"▸";color:var(--dim);transition:transform .15s;font-size:12px}
-.disclosure[open]>summary::before{transform:rotate(90deg)}
-.disclosure>summary:hover{color:var(--tx)}
-.disclosure .set-card{border:0;border-top:1px solid var(--line);border-radius:0 0 var(--r) var(--r)}
 .about-brand{display:flex;align-items:center;gap:14px;padding:16px 18px;border-bottom:1px solid var(--line)}
 .about-brand .n{font-size:16px;font-weight:700}
 .about-brand .d{font-size:12px;color:var(--mut);margin-top:2px}
@@ -866,18 +860,6 @@ select option{background:var(--panel);color:var(--tx)}
                 <div class="bar"><i id="ver-bar" style="width:0%"></i></div>
               </div>
             </div>
-            <details class="disclosure">
-              <summary>Avanzate</summary>
-              <div class="set-card">
-                <div class="frow" data-q="attualmente installata versione fork">
-                  <div class="lb"><b>Attualmente installata</b></div>
-                  <div class="ctl">
-                    <span class="val" id="ver-active">—</span>
-                    <span class="pill gray" id="vers-fork" style="display:none"></span>
-                  </div>
-                </div>
-              </div>
-            </details>
           </div>
         </div>
 
@@ -1132,6 +1114,13 @@ let logCache = null;        // журнал — перерисовываем т�
 let dlDoneShown = new Set();   // о каких окончаниях закачки уже сообщали
 let dlErrShown = new Set();    // о каких ошибках загрузки уже сообщали
 let busyAct = false;        // действие выполняется — кнопки на время выключены
+/* строки UI: валидация порта, копирование, предпросмотр конфигов */
+const PORT_ERR = "Inserisci una porta tra 1024 e 65535";
+const COPY_ERR = "Impossibile copiare: appunti non disponibili";
+const KEY_ON_WORD = "chiave impostata";
+const KEY_OFF_WORD = "nessuna chiave";
+const OUT_WORD = "output";
+const PREV_ERR = "Impossibile caricare l'anteprima";
 let moveMsgShown = null;    // итог копирования моделей — тостим один раз
 let moveErrShown = null;
 
@@ -1553,7 +1542,10 @@ function paramsDirty() {
     || (base && base.name && visionOn !== visionSavedOn(base));
 }
 function renderLaunch(s) {
-  const inst = s.models.installed;
+  /* в списке запуска — только целые файлы: прерванную закачку запускать
+     нечем, поэтому недокачанные модели (ok === false) в выпадающий список не
+     попадают (иначе выбор «зависал» бы на нерабочей модели) */
+  const inst = s.models.installed.filter(m => m.ok !== false);
   /* модель: сохраняем выбор, пока файл есть в списке */
   /* выбор модели держим пользовательский, но если его нет или он больше не
      действителен (скачали первую модель, файл удалили) — берём модель из
@@ -1568,7 +1560,7 @@ function renderLaunch(s) {
   $("#launch-size").textContent = sel ? sel.human : "—";
 
   /* контекст: варианты из совета бэкенда, рекомендация под это железо */
-  const a = s.launch.advice || {};
+  const a = (s.launch.advice_by_model && s.launch.advice_by_model[modelSel]) || s.launch.advice || {};
   const opts = (a.options || []).slice();
   /* контекст — та же логика: до первой модели вариантов не было вовсе, и он
      так и оставался пустым; берём сохранённый, если он поддерживается,
@@ -1599,9 +1591,17 @@ function renderLaunch(s) {
     : "CPU e RAM non rilevati — la riserva non viene applicata";
 
   /* KV-кэш */
-  if (!booted) kvSel = s.launch.kv || "nvfp4";
-  if (!KV_ORDER.includes(kvSel)) kvSel = s.launch.kv || "nvfp4";
-  $("#kv-seg").innerHTML = KV_ORDER.map(k =>
+  /* движок строги к KV-форматам по семейству модели: показываем только
+     принятые (advice.kv_options от бэкенда) — иначе выбранное значение
+     улетит в ошибку при старте */
+  let kvList = KV_ORDER;
+  if (a && Array.isArray(a.kv_options) && a.kv_options.length) {
+    const kf = KV_ORDER.filter(k => a.kv_options.includes(k));
+    if (kf.length) kvList = kf;
+  }
+  if (!booted || !kvList.includes(kvSel))
+    kvSel = kvList.includes(s.launch.kv) ? s.launch.kv : (kvList.includes("nvfp4") ? "nvfp4" : kvList[0]);
+  $("#kv-seg").innerHTML = kvList.map(k =>
     `<button class="${k === kvSel ? "on" : ""}" data-k="${k}">${k}</button>`).join("");
   $("#kv-hint").textContent = KV_HINT[kvSel] || "";
 
@@ -1744,8 +1744,15 @@ const CHK_HAVE_IC = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"
 const CHK_RING_IC = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/></svg>';
 let catFamOpen = false;     // выпадающий список семьи открыт
 function renderCatalog(s) {
+  /* статус закачки — тоже часть сигнатуры: изменение процента/состояния
+     должно перерисовать строку (кнопка → «Скачивается… NN %»). Сигнатура
+     компактная — чтобы не перерисовывать каталог без надобности. */
+  const dl = ((s.models || {}).dl) || [];
+  const dlSig = dl.map(d => (d.file || "") + Math.round(d.percent || 0)
+    + (d.active ? "A" : "") + (d.queued ? "Q" : "") + (d.paused ? "P" : "")
+    + (d.done ? "D" : "") + (d.error ? "E" : "") + (d.cancelled ? "C" : "")).join("|");
   const sig = JSON.stringify([s.models.catalog, s.models.installed,
-    (s.models || {}).updates || {}, catQ, catFamSel]);
+    (s.models || {}).updates || {}, catQ, catFamSel, dlSig]);
   if (sig === catSig) return;
   catSig = sig;
   const q = catQ.toLowerCase();
@@ -1766,6 +1773,8 @@ function renderCatalog(s) {
     qwen4: ["1M", true], qwen36: ["262K", true], "qwen38-27b": ["262K", true],
     "qwen38-fn": ["262K", true], deepseek41: ["1M", false], hy4: ["1M", true],
     inkling2: ["1M", true], ernie55: ["1M", false], gemma4: ["262K", true],
+    museglimmer: ["1M", true],
+    mistral5: ["1M", true],
   };
   const NO_VISION = new Set(["Gemma-4-12B-it-F8.basalt"]);
   function quantOf(file) {
@@ -1775,6 +1784,7 @@ function renderCatalog(s) {
       [/iq[0-9](?:_[a-z0-9]+)?/, m => m[0].toUpperCase()],
       [/nvfp4/, () => "NVFP4"],
       [/mxfp8/, () => "MXFP8"],
+      [/mxfp4/, () => "MXFP4"],
       [/q[0-9]_k_[a-z0-9_]+/, m => m[0].toUpperCase()],
       [/dq[0-9](?:_k)?/, m => m[0].toUpperCase()],
       [/(?:^|[^a-z0-9])f8/, () => "F8"],
@@ -1799,8 +1809,13 @@ function renderCatalog(s) {
   const hw = s.hw || {};
   const budget = ((hw.ram || {}).total || 0) + ((hw.gpu || {}).mem_total || 0);
   const cap = budget * 0.85;
+  /* идущие закачки по имени файла: у такой строки вместо кнопки — статус
+     (повторный клик не нужен, управление — в списке загрузок ниже) */
+  const dlBy = {};
+  for (const d of dl) if (d.file && !d.done && !d.cancelled) dlBy[d.file] = d;
   const row = it => {
     const mem = it.mem ? it.mem.total : "—";
+    const dlr = dlBy[it.file];
     const facts = FACTS[it.base] || [null, null];
     const vis = facts[1] && !NO_VISION.has(it.file);
     const line1 = quantOf(it.file);
@@ -1809,16 +1824,25 @@ function renderCatalog(s) {
     if (budget > 0 && it.mem_bytes != null) {
       if (it.mem_bytes <= cap) fit = '<span class="pill ok" title="Il pacchetto richiede ' + esc(mem) + ', questo PC ha ' + gib(budget) + ' (VRAM+RAM), soglia di margine ' + gib(cap) + '">entra in questo PC</span>';
       else if (it.mem_bytes <= budget) fit = '<span class="pill warn" title="Il pacchetto richiede ' + esc(mem) + ', questo PC ha ' + gib(budget) + ' — parte degli esperti verrà letta dal SSD">parte esperti da SSD — più lento</span>';
-      else fit = '<span class="pill bad" title="Il pacchetto richiede ' + esc(mem) + ', questo PC ha ' + gib(budget) + ' — serve hardware server">hardware server</span>';
+      else fit = '<span class="pill bad" title="Il pacchetto richiede ' + esc(mem) + ' (VRAM+RAM), questo PC ha ' + gib(budget) + ' — entrerà su disco, ma la maggior parte degli esperti si leggerà da SSD: sarà molto lento">molto lento (SSD)</span>';
     }
-    return `<div class="cat-row ${have.has(it.file) ? "having" : ""}">
+    const dlTxt = dlr
+      ? dlr.active
+        ? "Download in corso… " + Math.round(dlr.percent || 0) + " %"
+        : dlr.paused
+        ? "In pausa · " + Math.round(dlr.percent || 0) + " %"
+        : "In coda…"
+      : "";
+    return `<div class="cat-row ${have.has(it.file) ? "having" : ""} ${dlr ? "dl-ing" : ""}">
       <span class="chk">${have.has(it.file) ? CHK_HAVE_IC : CHK_RING_IC}</span>
       <div><div class="name">${esc(it.file)}</div>
         <div class="repo mono">${esc(it.repo)}</div></div>
       <div class="size">${it.human}<div class="size-l">su disco</div></div>
       <div class="mem" title="${esc(it.mem.note)}"><div>${esc(it.mem.total)}</div><div class="mem-l">VRAM+RAM</div></div>
       <div class="desc"><div>${esc(line1)}</div>${line2 ? `<div class="creq">${esc(line2)}</div>` : ""}${fit ? `<div style="margin-top:4px">${fit}</div>` : ""}${muNote(upd[it.file] || {})}</div>
-      <div class="ops">${inst[it.file] && inst[it.file].ok === false && inst[it.file].can_dl
+      <div class="ops">${dlr
+        ? `<span class="pill acc" title="Download in corso — pausa e annullamento nell'elenco download qui sotto"><i class="dot"></i>${esc(dlTxt)}</span>`
+        : inst[it.file] && inst[it.file].ok === false && inst[it.file].can_dl
         ? `<button class="btn tiny primary" data-dl="${esc(it.file)}" title="${esc(inst[it.file].reason || "")}">Riprendi${inst[it.file].percent != null ? " · " + inst[it.file].percent + " %" : ""}</button>`
         : have.has(it.file)
         ? '<span class="pill ok"><i class="dot"></i>disponibile</span>'
@@ -1929,6 +1953,10 @@ const CC_DESC = {
   dsh: "Garnis DeepSeek (Web UI / CLI)", openclaw: "gateway OpenClaw",
   openclaude: "agente CLI (compatibile con OpenAI)",
 };
+/* состояние развёрнутых предпросмотров: перерисовка каждые 2 с не должна
+   сворачивать открытый предпросмотр */
+const ccPrevOpen = {};
+const ccPrevCache = {};
 function renderClients(s) {
   $("#cc-list").innerHTML = s.clients.map(c => `
     <div class="cc-row">
@@ -1938,15 +1966,26 @@ function renderClients(s) {
       </div>
       <div class="path mono">${esc(c.where)} ${c.written ? '<span class="pill ok" style="padding:1px 9px;font-size:10.5px">installato</span>' : ""}</div>
       <div class="ops">
+        <button class="btn tiny" data-cc-prev="${c.id}">Anteprima</button>
         <button class="btn tiny" data-cc="${c.id}" data-target="local">Questo PC</button>
         <button class="btn tiny" data-cc="${c.id}" data-target="remote">Un altro PC</button>
         ${c.written ? `<button class="btn tiny danger" data-cc-del="${c.id}">Elimina</button>` : ""}
       </div>
+      <div class="cc-prev" id="ccp-${c.id}" hidden></div>
     </div>`).join("");
+    /* перерисовка не сворачивает открытый предпросмотр: из кэша */
+    for (const id in ccPrevCache) {
+      const box = document.getElementById("ccp-" + id);
+      if (box && ccPrevOpen[id]) { box.innerHTML = ccPrevCache[id]; box.hidden = false; }
+    }
 }
 
 /* ================= API: доступ и ключ ================= */
+/* ключ запрошиваем не чаще раза в 30 с: при повторяющейся ошибке
+/api/key не дёргаем его на каждом poll (каждые 2 с) */
+let keyNextTry = 0;
 async function fetchKey() {
+  keyNextTry = Date.now() + 30000;
   try {
     const j = await (await fetch("/api/key")).json();
     keyVal = j.key || "";
@@ -1981,7 +2020,7 @@ function renderNet(s) {
   $("#key-state").textContent = keyOn ? "abilitato" : "disattivato";
   $("#key-tools").style.display = keyOn ? "flex" : "none";
   const inp = $("#net-key");
-  if (keyOn && !keyVal) fetchKey();
+  if (keyOn && !keyVal && Date.now() > keyNextTry) fetchKey();
   else inp.value = keyVal;
   $("#net-restart").style.display = s.net.restart_needed ? "" : "none";
 }
@@ -1994,7 +2033,7 @@ function agoText(ts) {
   const min = Math.round((Date.now() / 1000 - ts) / 60);
   if (min < 1) return "proprio ora";
   if (min < 60) return min + " min fa";
-  return Math.round(min / 60) + " fa";
+  return Math.round(min / 60) + " h fa";
 }
 /* Карточка «Папка с моделями»: перенос файлов — дополнительная опция
    (чтобы не качать модели заново). Если установленных моделей нет,
@@ -2230,12 +2269,6 @@ function renderVersions(s) {
   const onDisk = new Set(store.map(r => r.tag));
   const activeTag = store.find(r => r.active)?.tag || "";
   const installedTag = s.update.installed_tag || "";
-  const vfp = $("#vers-fork");
-  vfp.textContent = FKN;
-  vfp.style.display = FKN ? "" : "none";
-  vfp.className = "pill " + (s.fork && s.fork.ok ? "ok" : "bad");
-
-  $("#ver-active").textContent = activeTag || installedTag || s.engine_version || "non installato";
 
   /* ===== архивы на диске: выпадающий список + кнопки действий ===== */
   const storeSig = store.map(r => r.tag).join("|");
@@ -2433,9 +2466,44 @@ document.addEventListener("click", async e => {
   }
   const dl = e.target.closest("[data-dl]");
   if (dl) {
-    const r = await api("/api/download", {file: dl.dataset.dl});
-    toast(r.ok ? "ok" : "err", r.message);
-    setTimeout(poll, 300);
+    /* busyAct: быстрые клики не дублируют /api/download */
+    if (busyAct) return;
+    busyAct = true;
+    try {
+      const r = await api("/api/download", {file: dl.dataset.dl});
+      toast(r.ok ? "ok" : "err", r.message);
+      setTimeout(poll, 300);
+    } finally {
+      busyAct = false;
+    }
+    return;
+  }
+  /* предпросмотр конфига клиента: что именно будет записано
+     (адрес, ключ, модели) — /api/clients-preview ничего не пишет */
+  const ccp = e.target.closest("[data-cc-prev]");
+  if (ccp) {
+    const app = ccp.dataset.ccPrev;
+    if (ccPrevOpen[app]) {
+      delete ccPrevOpen[app];
+      const box = document.getElementById("ccp-" + app);
+      if (box) { box.hidden = true; box.innerHTML = ""; }
+      return;
+    }
+    try {
+      const r = await api("/api/clients-preview", {app});
+      if (!r.ok) { toast("err", r.message); return; }
+      const models = (r.models || []).map(m =>
+        esc(m.alias) + " — " + fmtCtx(m.context)
+        + (m.output != null ? " → " + fmtCtx(m.output) + " " + OUT_WORD : "")
+      ).join(" · ");
+      ccPrevCache[app] = '<span class="mono">' + esc(r.base_url) + "/v1</span> · "
+        + (r.key_set ? KEY_ON_WORD : KEY_OFF_WORD) + "<br>" + (models || "—");
+      ccPrevOpen[app] = true;
+      const box2 = document.getElementById("ccp-" + app);
+      if (box2) { box2.innerHTML = ccPrevCache[app]; box2.hidden = false; }
+    } catch (err) {
+      toast("err", PREV_ERR);
+    }
     return;
   }
   const ccd = e.target.closest("[data-cc-del]");
@@ -2443,16 +2511,30 @@ document.addEventListener("click", async e => {
     const app = ccd.dataset.ccDel;
     const nm = ((S && S.clients.find(c => c.id === app)) || {}).name || app;
     if (!confirm("Elimina la configurazione di Basalt per «" + nm + "»?")) return;
-    const r = await api("/api/client-delete", {app});
-    toast(r.ok ? "ok" : "err", r.message);
-    setTimeout(poll, 300);
+    /* busyAct: быстрые клики не дублируют удаление конфига */
+    if (busyAct) return;
+    busyAct = true;
+    try {
+      const r = await api("/api/client-delete", {app});
+      toast(r.ok ? "ok" : "err", r.message);
+      setTimeout(poll, 300);
+    } finally {
+      busyAct = false;
+    }
     return;
   }
   const cc = e.target.closest("[data-cc]");
   if (cc) {
-    const r = await api("/api/clients", {app: cc.dataset.cc, target: cc.dataset.target});
-    toast(r.ok ? "ok" : "err", r.message);
-    setTimeout(poll, 300);
+    /* busyAct: быстрые клики не дублируют запись конфига */
+    if (busyAct) return;
+    busyAct = true;
+    try {
+      const r = await api("/api/clients", {app: cc.dataset.cc, target: cc.dataset.target});
+      toast(r.ok ? "ok" : "err", r.message);
+      setTimeout(poll, 300);
+    } finally {
+      busyAct = false;
+    }
   }
 });
 $("#cat-search").addEventListener("input", e => { catQ = e.target.value; if (S) renderCatalog(S); });
@@ -2546,14 +2628,29 @@ function pubKeyGen() {
     + '<div class="dlg-keyrow"><input id="pub-key-val" readonly value="' + keyVal + '">'
     + '<button class="btn tiny" id="pub-key-copy">Copia</button></div></div>';
   $("#pub-key-copy").addEventListener("click", () => {
-    if (navigator.clipboard) navigator.clipboard.writeText(keyVal).catch(() => {});
-    toast("ok", "Chiave copiata negli appunti");
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(keyVal)
+        .then(() => toast("ok", "Chiave copiata negli appunti"))
+        .catch(() => toast("err", COPY_ERR));
+    } else {
+      toast("err", COPY_ERR);
+    }
   });
 }
-function pubDlgOpen() { pubDlgRender(); $("#pub-dlg").classList.add("on"); }
+let pubSnap = null;
+function pubDlgOpen() { pubSnap = {keyOn, netDirty, keyVal}; pubDlgRender(); $("#pub-dlg").classList.add("on"); }
 function pubDlgClose() { $("#pub-dlg").classList.remove("on"); }
+/* отмена: откатываем состояние, выставленное pubKeyGen — прерванная
+   генерация ключа не должна протекать в следующее сохранение */
+function pubDlgCancel() {
+  if (pubSnap) { keyOn = pubSnap.keyOn; netDirty = pubSnap.netDirty; keyVal = pubSnap.keyVal; pubSnap = null; if (S) renderNet(S); }
+  pubDlgClose();
+}
 async function pubApply(mode) {
   if (busyAct) return;
+  /* порт валидируем до отправки: пустое поле/мусор раньше молча
+     отправляли 0 */
+  if (netPort < 1024 || netPort > 65535) { toast("err", PORT_ERR); return; }
   busyAct = true;
   const ok = $("#pub-dlg-ok");
   ok.disabled = true;
@@ -2563,8 +2660,9 @@ async function pubApply(mode) {
     else body.key = "off";
     const r = await api("/api/net", body);
     toast(r.ok ? "ok" : "err", r.message);
-    if (r.ok) { netMode = mode; netDirty = false; if (r.key) keyVal = r.key; }
-    pubDlgClose();
+    /* закрываем только при успехе: при ошибке диалог остаётся —
+       порт/ключ можно поправить */
+    if (r.ok) { netMode = mode; netDirty = false; if (r.key) keyVal = r.key; pubDlgClose(); }
   } finally {
     busyAct = false; ok.disabled = false;
     setTimeout(poll, 300);
@@ -2574,7 +2672,7 @@ $("#pub-sw").addEventListener("click", () => {
   if ($("#pub-sw").classList.contains("on")) { void pubApply("local"); return; }
   pubDlgOpen();
 });
-$("#pub-dlg-cancel").addEventListener("click", pubDlgClose);
+$("#pub-dlg-cancel").addEventListener("click", pubDlgCancel);
 $("#pub-dlg-ok").addEventListener("click", () => void pubApply("lan"));
 $("#net-port").addEventListener("input", e => {
   netPort = parseInt(e.target.value, 10) || 0; netDirty = true;
@@ -2597,11 +2695,18 @@ $("#key-show").addEventListener("click", e => {
   e.target.textContent = inp.type === "password" ? "Mostra" : "Nascondi";
 });
 $("#key-copy").addEventListener("click", () => {
-  if (navigator.clipboard && keyVal) navigator.clipboard.writeText(keyVal).catch(() => {});
-  toast("ok", "La chiave è stata copiata negli appunti");
+  if (navigator.clipboard && keyVal) {
+    navigator.clipboard.writeText(keyVal)
+      .then(() => toast("ok", "La chiave è stata copiata negli appunti"))
+      .catch(() => toast("err", COPY_ERR));
+  } else {
+    toast("err", COPY_ERR);
+  }
 });
 $("#net-save").addEventListener("click", async () => {
   if (busyAct) return;
+  /* порт валидируем до отправки (как в диалоге публичного доступа) */
+  if (netPort < 1024 || netPort > 65535) { toast("err", PORT_ERR); return; }
   busyAct = true;
   try {
     const body = {mode: netMode, port: netPort};
@@ -3017,21 +3122,28 @@ $("#wizard").addEventListener("click", async e => {
     return;
   }
   if (b.id === "wz-install" || b.id === "wz-retry") {
-    /* сначала проверяем релизы (повтор — принудительно), потом старт установки */
+    /* guard: даблклик не зовёт /api/update дважды */
+    if (busyAct) return;
+    busyAct = true;
     try {
-      const r = await api("/api/update-check", {force: b.id === "wz-retry"});
-      if (!r.ok) { toast("err", r.message); setTimeout(poll, 300); return; }
-      if (!(r.update && r.update.asset)) {
-        toast("err", "La release non ha un archivio adatto per questa piattaforma");
-        return;
+      /* сначала проверяем релизы (повтор — принудительно), потом старт установки */
+      try {
+        const r = await api("/api/update-check", {force: b.id === "wz-retry"});
+        if (!r.ok) { toast("err", r.message); setTimeout(poll, 300); return; }
+        if (!(r.update && r.update.asset)) {
+          toast("err", "La release non ha un archivio adatto per questa piattaforma");
+          return;
+        }
+        const s2 = await api("/api/update");
+        toast(s2.ok ? "ok" : "err", s2.message);
+      } catch (err) {
+        toast("err", "Impossibile contattare il gestore");
       }
-      const s2 = await api("/api/update");
-      toast(s2.ok ? "ok" : "err", s2.message);
-    } catch (err) {
-      toast("err", "Impossibile contattare il gestore");
+      setTimeout(poll, 300);
+      return;
+    } finally {
+      busyAct = false;
     }
-    setTimeout(poll, 300);
-    return;
   }
   if (b.id === "wz-launch") {
     if (busyAct || !S) return;
@@ -3331,7 +3443,12 @@ function renderFork(s) {
   forkTop(s);
 }
 
+let pollInFlight = false;
 async function poll() {
+  /* in-flight guard: опрос каждые 2 с; если предыдущий снимок ещё не
+     вернулся (сервер тормозит), новый не запускаем — без наложений */
+  if (pollInFlight) return;
+  pollInFlight = true;
   try {
     const s = await (await fetch("/api/state?lang=" + (document.documentElement.lang || "ru"))).json();
     if (s.error) throw new Error(s.error);
@@ -3361,6 +3478,8 @@ async function poll() {
       el.className = "v bad";
       el.innerHTML = '<i class="dot"></i>nessuna connessione con il gestore';
     }
+  } finally {
+    pollInFlight = false;
   }
 }
 

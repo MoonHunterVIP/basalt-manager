@@ -276,11 +276,11 @@ basalt-manager-panel [--port PORT] [--lang LANG] [--no-browser] [--no-tray]
 | `--install` | install a copy into the system (~/.local: shortcut, launcher) |
 | `--install --autostart` | install + start at login (tray) |
 | `--install --launch` | install + launch the panel immediately |
-| `--uninstall` | remove the installed copy (engine and models are kept) |
-| `--uninstall --purge` | also settings and logs |
+| `--uninstall` | remove the installed copy (engine and models are kept; logs are always deleted) |
+| `--uninstall --purge` | also the settings |
 | `--uninstall --models` | also the models folder |
 | `--uninstall --engine` | also the engine folder with all its contents (+ vision cache in %TEMP%) |
-| `--uninstall --full` | remove everything cleanly (settings, logs, models, engine), no questions |
+| `--uninstall --full` | remove everything cleanly (settings, models, engine; logs are deleted anyway), no questions |
 
 If the port is taken by another manager instance — the running panel opens; if taken by another
 program — the manager reports it and exits.
@@ -289,14 +289,25 @@ program — the manager reports it and exits.
 
 | What | Linux | Windows |
 | --- | --- | --- |
-| Panel state (settings, logs, caches) | `~/.local/share/basalt-manager` | `%LOCALAPPDATA%\basalt-manager` |
-| Engine (builds, launch scripts) | `~/Basalt` | `%LOCALAPPDATA%\Basalt` |
+| Panel program | `~/.local/lib/basalt-manager` (installed copy) | `%LOCALAPPDATA%\Basalt\manager` |
+| Panel state (settings, logs, caches) | `~/.local/share/basalt-manager` | `%LOCALAPPDATA%\Basalt\state` |
+| Engine (builds, launch scripts) | `~/Basalt` | `%LOCALAPPDATA%\Basalt\engine` |
 | Models (default) | `~/Basalt/models` | `%LOCALAPPDATA%\Basalt\models` |
 | Engine version archives | in the panel state | in the panel state |
 
-The engine and models folders can be relocated in the settings («Folders»): relocating models copies
-the files to the new disk and checks integrity. The panel state is shared by the binary, the installed
+On Windows everything lives under one `%LOCALAPPDATA%\Basalt` folder (`manager`, `engine`,
+`models`, `state`). The engine and models folders can be relocated in the settings (their own
+paths in the JSON settings or the folder picker for models): relocating models copies the files
+to the new disk and checks integrity. The panel state is shared by the binary, the installed
 copy and the AppImage.
+
+> **Upgrading from the old Windows layout (no automatic migration).** Previous builds kept
+> settings and logs in `%LOCALAPPDATA%\basalt-manager` and the engine in `%LOCALAPPDATA%\Basalt`
+> itself. These folders are left untouched and are not migrated. Models already live in
+> `%LOCALAPPDATA%\Basalt\models`, so they remain visible; install the engine again with the
+> first-run wizard (or move the old engine files by hand into `%LOCALAPPDATA%\Basalt\engine`),
+> and delete the obsolete `%LOCALAPPDATA%\basalt-manager` folder and old engine files from the
+> `Basalt` root manually once you no longer need them. Linux paths are unchanged.
 
 ## Updates
 

@@ -70,7 +70,7 @@ pub fn native() -> bool {
 /// «Выход» из трея нажат (Python: `_TRAY_EXIT.set()` — флаг ставит только
 /// Windows-трей; Linux-трей при выходе шлёт команду прямо в трубу).
 #[cfg(windows)]
-pub fn set_tray_exit() {
+pub(crate) fn set_tray_exit() {
     TRAY_EXIT.store(true, Ordering::SeqCst);
 }
 
@@ -106,6 +106,18 @@ pub fn enabled(no_browser: bool) -> bool {
     #[cfg(unix)]
     {
         linux_stack().is_some()
+    }
+}
+
+/// Режим закрытия окна из settings.json (Python: `_window_close_mode`).
+/// При любой неудаче — «tray». Общий для GTK (unix) и нативного окна (windows).
+fn close_mode_at(path: impl AsRef<std::path::Path>) -> &'static str {
+    match std::fs::read_to_string(path) {
+        Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
+            Ok(v) => crate::state::window_close_mode(&v),
+            Err(_) => "tray",
+        },
+        Err(_) => "tray",
     }
 }
 
@@ -231,7 +243,7 @@ mod gtk {
     /// из WebKit. Проверка кэшируется (state() зовёт её на каждом опросе).
     /// Python проверяет типебы gi — мы проверяем .so (наш путь — dlsym,
     /// типебы не нужны): если .so нет, окна всё равно не будет.
-    pub fn stack() -> Option<String> {
+    pub(crate) fn stack() -> Option<String> {
         static STACK: OnceLock<Option<String>> = OnceLock::new();
         STACK
             .get_or_init(|| {
@@ -313,7 +325,7 @@ mod gtk {
     /// `_linux_display_ok`): при недоступном дисплее gtk_init не бросает
     /// исключение, а аварийно завершает процесс (g_error) — лучше заранее
     /// уйти в браузер.
-    pub fn display_ok() -> bool {
+    pub(crate) fn display_ok() -> bool {
         if let Ok(wld) = std::env::var("WAYLAND_DISPLAY") {
             let wld = wld.trim();
             if !wld.is_empty() {
@@ -452,13 +464,7 @@ mod gtk {
         }
         let bytes = std::slice::from_raw_parts(p, len);
         let path = std::str::from_utf8(bytes).unwrap_or("");
-        match std::fs::read_to_string(path) {
-            Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
-                Ok(v) => crate::state::window_close_mode(&v),
-                Err(_) => "tray",
-            },
-            Err(_) => "tray",
-        }
+        super::close_mode_at(path)
     }
 
     // ------------------------------------------------------------- открытие
@@ -654,13 +660,13 @@ mod gtk {
         pipe_send(b's');
     }
 
-    pub fn force_quit() {
+    pub(crate) fn force_quit() {
         pipe_send(b'q');
     }
 }
 
 #[cfg(unix)]
-pub fn linux_stack() -> Option<String> {
+pub(crate) fn linux_stack() -> Option<String> {
     gtk::stack()
 }
 
@@ -675,7 +681,7 @@ pub fn show() {
 }
 
 #[cfg(unix)]
-pub fn force_quit() {
+pub(crate) fn force_quit() {
     gtk::force_quit();
 }
 
@@ -689,13 +695,17 @@ pub fn force_quit() {
 pub fn open_browser(url: &str) -> bool {
     for tool in ["xdg-open", "gio"] {
         let args: &[&str] = if tool == "gio" { &["open", url] } else { &[url] };
-        if std::process::Command::new(tool)
+        if let Ok(mut child) = std::process::Command::new(tool)
             .args(args)
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
-            .is_ok()
         {
+            // ждём процесс в фоновом потоке: без wait() xdg-open/gio оставался
+            // бы зомби до выхода панели (на каждый клик — один зомби)
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
             return true;
         }
     }
@@ -756,6 +766,7 @@ mod win_window {
         fn CreateSolidBrush(color: u32) -> isize;
         fn DeleteObject(h: isize) -> i32;
         fn LoadIconW(instance: isize, name: *const u16) -> isize;
+        fn LoadImageW(instance: isize, name: *const u16, type_: u32, w: i32, h: i32, flags: u32) -> isize;
         fn DestroyIcon(h: isize) -> i32;
         fn SendMessageW(hwnd: isize, msg: u32, wp: isize, lp: isize) -> isize;
         fn GetSystemMetrics(index: i32) -> i32;
@@ -775,6 +786,9 @@ mod win_window {
     const WM_SETICON: u32 = 0x0080;
     const ICON_SMALL: isize = 0;
     const ICON_BIG: isize = 1;
+    const IMAGE_ICON: u32 = 1;
+    const LR_DEFAULTSIZE: u32 = 0x40;
+    const LR_LOADFROMFILE: u32 = 0x10;
 
     /// «Выход» из трея: закрыть окно, не пряча в трей (Python:
     /// _WIN_CLOSING_FORCE).
@@ -793,6 +807,21 @@ mod win_window {
     static HICON: AtomicIsize = AtomicIsize::new(0);
     static BRUSH: AtomicIsize = AtomicIsize::new(0);
 
+    /// Страж кисти: удаляет GDI-кисть при выходе из `open` — на ЛЮБОМ пути,
+    /// включая ранние возвраты при ошибках окна/WebView2. Без него каждая
+    /// неудачная попытка оставляла бы новую кисть в памяти процесса.
+    struct BrushGuard;
+    impl Drop for BrushGuard {
+        fn drop(&mut self) {
+            let b = BRUSH.swap(0, Ordering::SeqCst);
+            if b != 0 {
+                unsafe {
+                    DeleteObject(b);
+                }
+            }
+        }
+    }
+
     /// Сравнение точечных версий (Python: _version_ge).
     fn version_ge(installed: &str, minimum: &str) -> bool {
         let parts = |v: &str| {
@@ -809,7 +838,7 @@ mod win_window {
     /// >= 86.0.622.0, HKCU/HKLM × 64/32-битное представление. Без рантайма
     /// pywebview молча откатывается на устаревший MSHTML — нам это не
     /// нужно: лучше открыть браузер.
-    pub fn webview2_ok() -> bool {
+    pub(crate) fn webview2_ok() -> bool {
         use crate::win::{reg_dword, reg_str, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
         const FULL_KEY: &str = r"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full";
         // Release — REG_DWORD (Python: str(release) от QueryValueEx)
@@ -846,13 +875,9 @@ mod win_window {
 
     /// Режим закрытия окна из settings.json (Python: _window_close_mode).
     fn close_mode() -> &'static str {
-        let Some(path) = SETTINGS.get() else { return "tray" };
-        match std::fs::read_to_string(path) {
-            Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
-                Ok(v) => crate::state::window_close_mode(&v),
-                Err(_) => "tray",
-            },
-            Err(_) => "tray",
+        match SETTINGS.get() {
+            Some(p) => super::close_mode_at(p),
+            None => "tray",
         }
     }
 
@@ -917,7 +942,21 @@ mod win_window {
             .map(|hm| HINSTANCE(hm.0))
             .unwrap_or_default();
         // MAKEINTRESOURCE(1): id ресурса как указатель
-        let hicon = LoadIconW(hinst.0 as isize, 1 as *const u16);
+        let mut hicon = LoadIconW(hinst.0 as isize, 1 as *const u16);
+        // Запасной путь: ресурс-иконки id 1 в exe нет (сборка без windres-
+        // иконки) — рисуем логотип сами (crate::tray::build_icon: DIB-ICO, его
+        // LoadImageW грузит, в отличие от PNG-in-ICO) и кладём во временный
+        // файл. Иначе окно получало дефолтную иконку (тот же путь, что в
+        // запасном варианте трея).
+        if hicon == 0 {
+            let ico = std::env::temp_dir()
+                .join(format!("basalt-manager-window-{}.ico", std::process::id()));
+            if std::fs::write(&ico, crate::tray::build_icon(64)).is_ok() {
+                let pw = crate::win::utf16(&ico.to_string_lossy());
+                hicon = LoadImageW(0, pw.as_ptr(), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE | LR_LOADFROMFILE);
+                let _ = std::fs::remove_file(&ico);
+            }
+        }
         if hicon != 0 {
             SendMessageW(hwnd.0 as isize, WM_SETICON, ICON_SMALL, hicon);
             SendMessageW(hwnd.0 as isize, WM_SETICON, ICON_BIG, hicon);
@@ -967,6 +1006,7 @@ mod win_window {
         let class_name = crate::win::utf16("BasaltManagerWindow");
         let brush = CreateSolidBrush(10 | (13 << 8) | (18 << 16)); // COLORREF #0a0d12
         BRUSH.store(brush, Ordering::SeqCst);
+        let _brush_guard = BrushGuard; // удалит кисть на любом выходе из open
         let hinst = GetModuleHandleW(PCWSTR::null())
             .ok()
             .map(|hm| HINSTANCE(hm.0))
@@ -1117,10 +1157,7 @@ mod win_window {
         }
         super::NATIVE.store(false, Ordering::SeqCst);
         HWND_MAIN.store(0, Ordering::SeqCst);
-        let brush = BRUSH.swap(0, Ordering::SeqCst);
-        if brush != 0 {
-            DeleteObject(brush);
-        }
+        // кисть удалит _brush_guard при выходе из функции
         true
     }
 
@@ -1141,7 +1178,7 @@ mod win_window {
     /// open() завершится штатно (Python: _win_force_quit). True — выход
     /// обработалось окном; False — окна нет, вызывающий завершается своим
     /// путём.
-    pub fn force_quit() -> bool {
+    pub(crate) fn force_quit() -> bool {
         let hwnd = HWND_MAIN.load(Ordering::SeqCst);
         if hwnd == 0 {
             return false;
@@ -1166,7 +1203,7 @@ pub fn show() {
 }
 
 #[cfg(windows)]
-pub fn force_quit() {
+pub(crate) fn force_quit() {
     win_window::force_quit();
 }
 

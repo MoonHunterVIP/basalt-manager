@@ -9,8 +9,8 @@
 # What it does, in order (and nothing more):
 #   1. checks the platform (Windows x64) and fetches install-manifest.txt from the release folder;
 #   2. downloads the terminal exe named in the manifest and checks its SHA-256;
-#   3. puts the terminal in %LOCALAPPDATA%\Basalt Manager\bin\basalt.exe (the same
-#      folder the Setup.exe panel uses, so state and logs are shared) and adds that
+#   3. puts the terminal in %LOCALAPPDATA%\Basalt\manager\bin\basalt.exe (the same
+#      facility folder the Setup.exe panel uses, so state and logs are shared) and adds that
 #      bin directory to the user PATH (to not touch PATH: $env:BASALT_NO_PATH='1');
 #   4. prints what to run.
 #
@@ -19,7 +19,7 @@
 #
 # Settings (all optional): $env:BASALT_FEED — release folder URL (default GitHub
 # Releases MoonHunterVIP/basalt-manager); $env:BASALT_DATA_DIR — install folder
-# (default %LOCALAPPDATA%\Basalt Manager).
+# (default %LOCALAPPDATA%\Basalt\manager).
 & {   # child scope: `irm | iex` runs in the caller's scope — script variables must not overwrite it
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -114,7 +114,7 @@ Write-Host "  Папка релиза: $feed"
 if (-not $env:BASALT_DATA_DIR -and -not $env:LOCALAPPDATA) {
     Die 'Windows не сказал, где ваша пользовательская папка. Укажите $env:BASALT_DATA_DIR, например $env:BASALT_DATA_DIR=''C:\BasaltManager'', и повторите.'
 }
-$data = if ($env:BASALT_DATA_DIR) { $env:BASALT_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'Basalt Manager' }
+$data = if ($env:BASALT_DATA_DIR) { $env:BASALT_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'Basalt\manager' }
 $work = Join-Path ([IO.Path]::GetTempPath()) ("basalt-install-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
@@ -143,7 +143,7 @@ try {
     if ($got -ne $tsha) { Die "терминал не совпадает с контрольной суммой релиза (получено $got, ожидалось $tsha). Ничего не установлено." }
     Write-Host '  Контрольная сумма терминала — ок.'
 
-    # ---- in place: %LOCALAPPDATA%\Basalt Manager\bin (same folder as the Setup.exe panel)
+    # ---- in place: %LOCALAPPDATA%\Basalt\manager\bin (same folder as the Setup.exe panel)
     $bin = Join-Path $data 'bin'
     try {
         New-Item -ItemType Directory -Force -Path $bin | Out-Null

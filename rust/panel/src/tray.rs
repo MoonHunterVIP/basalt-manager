@@ -515,18 +515,17 @@ mod win_tray {
     }
 
     // ------------------------------------------------------------- ICO (W3)
-    // Порт Python-овской `build_icon`: PNG в контейнере ICO из тех же байт,
-    // что рендерит SNI-трей. Сжатие — zlib level 9 (Python:
-    // zlib.compress(raw, 9)); поток может отличаться байт в байт от Python,
-    // картинка — идентична. Сам PNG-энкодер — общий (super::build_png):
-    // им же окно нативного окна рисует иконку таскбара (Python:
-    // _linux_set_window_icon).
+    // Запасная иконка трея — build_icon (DIB-ICO, см. ниже): `LoadImageW`
+    // грузит только DIB-записи, PNG-in-ICO отвергает. PNG-энкодер
+    // (super::build_png) остался для Unix-окна (иконка таскбара GTK).
 
 }
 
 /// PNG из RGBA-байтов render_icon: IHDR + IDAT + IEND, фильтр строк None
-/// (Python: `_build_png`). Общий: Windows-трей (ICO), окно нативного окна
-/// (иконка таскбара), ярлык в меню приложений.
+/// (Python: `_build_png`). Нужен Unix-окну (иконка таскбара GTK грузит PNG
+/// из файла) и юнит-тестам: Windows-трей перешёл на DIB-ICO (build_icon —
+/// `LoadImageW` грузит только DIB, PNG-in-ICO отвергает), здесь не вызывается.
+#[cfg(any(unix, test))]
 pub(crate) fn build_png(size: usize, rgba: &[u8]) -> Vec<u8> {
     use flate2::write::ZlibEncoder;
     use flate2::Compression;
@@ -556,6 +555,7 @@ pub(crate) fn build_png(size: usize, rgba: &[u8]) -> Vec<u8> {
     out
 }
 
+#[cfg(any(unix, test))]
 fn push_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&(data.len() as u32).to_be_bytes());
     out.extend_from_slice(kind);
@@ -571,22 +571,59 @@ fn push_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&(!crc).to_be_bytes());
 }
 
-/// ICO (PNG внутри) — Python: `build_icon(size)`. В ICO 256 пишется как 0.
-/// Общий: Windows-трей (иконка значка), нативное окно (иконка окна).
+/// ICO (DIB-запись, 32 бита/пиксель с альфой) — Python: `build_icon(size)`.
+/// В ICO 256 пишется как 0.
+///
+/// Именно DIB, а не PNG в контейнере ICO: `LoadImageW` грузит только DIB-записи
+/// — PNG-in-ICO он молча отвергал, и запасной путь трея (ресурс-иконка не
+/// загрузилась → build_icon + LoadImageW) падал на дефолтную иконку. DIB
+/// (BITMAPINFOHEADER + XOR-маска BGRA снизу вверх + нулевая AND-маска, альфа
+/// уже в XOR) загружается `LoadImageW` на любой Windows.
 #[cfg(windows)]
 pub(crate) fn build_icon(size: usize) -> Vec<u8> {
-    let png = build_png(size, &render_icon(size));
+    let rgba = render_icon(size);
+    let and_row = (size + 31) / 32 * 4; // строка AND-маски, кратная 32 битам
+    let dib_len = 40 + size * size * 4 + size * and_row;
+    let mut out: Vec<u8> = Vec::with_capacity(22 + dib_len);
+    // ICONDIR: reserved=0, type=1 (ICO), count=1
+    out.extend_from_slice(&[0, 0, 1, 0, 1, 0]);
+    // ICONDIRENTRY: ширина/высота (256 → 0), цветов=0, reserved=0, planes=1,
+    // bitcount=32, размер DIB, смещение данных (6 + 16 = 22)
     let w = if size >= 256 { 0u8 } else { size as u8 };
-    let mut out: Vec<u8> = vec![0, 0, 1, 0, 1, 0]; // reserved=0, type=1 (ICO), count=1
-    out.push(w); // ширина (256 → 0)
-    out.push(w); // высота
-    out.push(0); // цветов
-    out.push(0); // reserved
-    out.extend_from_slice(&1u16.to_le_bytes()); // planes
-    out.extend_from_slice(&32u16.to_le_bytes()); // bitcount
-    out.extend_from_slice(&(png.len() as u32).to_le_bytes()); // размер PNG
-    out.extend_from_slice(&22u32.to_be_bytes()); // смещение данных
-    out.extend_from_slice(&png);
+    out.push(w);
+    out.push(w);
+    out.push(0);
+    out.push(0);
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&32u16.to_le_bytes());
+    out.extend_from_slice(&(dib_len as u32).to_le_bytes());
+    out.extend_from_slice(&22u32.to_le_bytes()); // смещение данных — ICO целиком little-endian
+    // BITMAPINFOHEADER (40 байт); biHeight = 2*size (XOR-маска + AND-маска)
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&(size as i32).to_le_bytes());
+    out.extend_from_slice(&((2 * size) as i32).to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&32u16.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
+    out.extend_from_slice(&0u32.to_le_bytes()); // biSizeImage
+    out.extend_from_slice(&0u32.to_le_bytes()); // biXPelsPerMeter
+    out.extend_from_slice(&0u32.to_le_bytes()); // biYPelsPerMeter
+    out.extend_from_slice(&0u32.to_le_bytes()); // biClrUsed
+    out.extend_from_slice(&0u32.to_le_bytes()); // biClrImportant
+    // XOR-маска: BGRA, строки снизу вверх (render_icon даёт сверху вниз)
+    for y in (0..size).rev() {
+        for x in 0..size {
+            let i = (y * size + x) * 4;
+            out.push(rgba[i + 2]);
+            out.push(rgba[i + 1]);
+            out.push(rgba[i]);
+            out.push(rgba[i + 3]);
+        }
+    }
+    // AND-маска: нули (прозрачность уже в альфа-канале XOR), строки снизу вверх
+    for _ in 0..size {
+        out.extend(std::iter::repeat(0u8).take(and_row));
+    }
     out
 }
 
@@ -644,9 +681,10 @@ async fn run(p: paths::Paths) {
 }
 
 /// Python: `_tray_status` — работает ли сервер Basalt (наш или усыновлённый
-/// у терминала).
+/// у терминала). Меню строится в message-лупе трея — статус берётся без
+/// блокирующих опросов (server_pid_cached: pidfile + тёплый кэш).
 fn tray_status(p: &paths::Paths) -> String {
-    if crate::proc::server_pid(p).is_some() {
+    if crate::proc::server_pid_cached(p).is_some() {
         "Сервер Basalt: запущен".to_string()
     } else {
         "Сервер Basalt: не запущен".to_string()

@@ -13,6 +13,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// Замок тестов, которые подменяют переменные окружения (HOME/USERPROFILE/
+/// BASALT_MANAGER_STATE_DIR): параллельные тесты читают их через `home()` и
+/// `state_dir()`, поэтому такие тесты не должны идти одновременно.
+#[cfg(test)]
+pub(crate) static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn home() -> PathBuf {
     #[cfg(windows)]
     {
@@ -58,12 +64,14 @@ pub fn state_dir() -> PathBuf {
     }
     if cfg!(windows) {
         // Windows: состояние всегда в per-user AppData — независимо от того,
-        // откуда запущен менеджер
+        // откуда запущен менеджер. Единая корневая папка Basalt: состояние
+        // лежит в подпаке state (движок и модели — в своих подпаках engine и
+        // models, см. Paths::new; программа — в каталоге установки).
         let base = env::var("LOCALAPPDATA")
             .ok()
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| home().join("AppData").join("Local").display().to_string());
-        return PathBuf::from(base).join("basalt-manager");
+        return PathBuf::from(base).join("Basalt").join("state");
     }
     let root = project_root();
     // Маркер установленной копии — пишет --install рядом с бинарём
@@ -87,7 +95,7 @@ pub fn state_dir() -> PathBuf {
 
 /// Python: `_xdg_state_dir()` — $XDG_DATA_HOME/basalt-manager (default
 /// ~/.local/share); если home недоступен — ROOT/.manager.
-pub fn xdg_state_dir() -> PathBuf {
+pub(crate) fn xdg_state_dir() -> PathBuf {
     if let Ok(base) = env::var("XDG_DATA_HOME") {
         let base = base.trim();
         if !base.is_empty() {
@@ -105,7 +113,7 @@ pub fn xdg_state_dir() -> PathBuf {
 /// каталога бинаря вверх в поисках маркера `rust/panel/Cargo.toml` (корень
 /// репозитория); не нашли — каталог самого бинаря (установленная копия,
 /// AppImage, распакованный архив).
-pub fn project_root() -> PathBuf {
+pub(crate) fn project_root() -> PathBuf {
     if let Some(dir) = exe_dir() {
         let mut cur = dir.as_path();
         for _ in 0..6 {
@@ -134,7 +142,7 @@ extern "C" {
     fn access(path: *const std::os::raw::c_char, mode: std::os::raw::c_int) -> std::os::raw::c_int;
 }
 
-pub fn exe_dir() -> Option<PathBuf> {
+pub(crate) fn exe_dir() -> Option<PathBuf> {
     env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from))
 }
 
@@ -188,32 +196,43 @@ pub(crate) fn expanduser(raw: &str) -> PathBuf {
 impl Paths {
     pub fn new(settings: &serde_json::Value) -> Paths {
         let root = state_dir();
+        // Корень Basalt. На Windows — единая папка %LOCALAPPDATA%\Basalt на
+        // всё: внутри лежат подпаки engine (движок), models (модели) и state
+        // (состояние, см. state_dir); программа — в каталоге установки.
+        // Модели — соседкой движка (не внутри), поэтому снос движка их не
+        // задевает. На Linux пока как раньше — ~/Basalt. Свои пути пользователь
+        // задаёт через engine_dir / models_dir в настройках.
+        let basalt_root = {
+            if cfg!(windows) {
+                let l = env::var("LOCALAPPDATA")
+                    .ok()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| {
+                        home().join("AppData").join("Local").display().to_string()
+                    });
+                PathBuf::from(l).join("Basalt")
+            } else {
+                home().join("Basalt")
+            }
+        };
         let engine = {
             let e = settings.get("engine_dir").and_then(|v| v.as_str()).unwrap_or("");
-            if e.trim().is_empty() {
-                // Python: _default_engine — ~/Basalt; на Windows Basalt в
-                // LOCALAPPDATA (фолбэк — AppData\Local от домашней папки)
-                if cfg!(windows) {
-                    let base = env::var("LOCALAPPDATA")
-                        .ok()
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or_else(|| {
-                            home().join("AppData").join("Local").display().to_string()
-                        });
-                    PathBuf::from(base).join("Basalt")
-                } else {
-                    home().join("Basalt")
-                }
-            } else {
+            if !e.trim().is_empty() {
                 expanduser(e)
+            } else if cfg!(windows) {
+                basalt_root.join("engine")
+            } else {
+                basalt_root.clone()
             }
         };
         let models = {
             let m = settings.get("models_dir").and_then(|v| v.as_str()).unwrap_or("");
-            if m.trim().is_empty() {
-                engine.join("models")
-            } else {
+            if !m.trim().is_empty() {
                 expanduser(m)
+            } else if cfg!(windows) {
+                basalt_root.join("models")
+            } else {
+                engine.join("models")
             }
         };
         Paths {
@@ -256,16 +275,42 @@ pub fn read_json(path: &Path) -> serde_json::Value {
 }
 
 /// Python: `write_json` — indent=2 и перевод строки на конце; каталог создаётся.
-pub fn write_json(path: &Path, data: &serde_json::Value) -> std::io::Result<()> {
+///
+/// Запись атомарная: сначала временный файл в том же каталоге, затем rename на
+/// место цели (Windows: rename заменяет цель). Прямой `fs::write` оставался
+/// бы окном, в котором файловый наблюдатель (OpenCode и подобные) успевал
+/// прочитать недописанный JSON: блок провайдера «пропадал», модель падала в
+/// дефолтные лимиты (context 8192 → бюджет авто-компакции OpenCode ≈ 1024 →
+/// «Compaction summary reached the output token limit»). Если цель занята
+/// чужим открытым дескриптором и rename не прошёл — деградируем до прямой
+/// записи (старое поведение), чтобы не терять запись.
+pub(crate) fn write_json(path: &Path, data: &serde_json::Value) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let text = serde_json::to_string_pretty(data)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    std::fs::write(path, format!("{text}\n").into_bytes())
+    let bytes = format!("{text}\n").into_bytes();
+    let tmp_name = format!(
+        ".{}.{}.tmp",
+        path.file_name().unwrap_or_default().to_string_lossy(),
+        std::process::id()
+    );
+    let tmp = path.with_file_name(tmp_name);
+    std::fs::write(&tmp, &bytes)?;
+    match std::fs::rename(&tmp, path) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            std::fs::write(path, bytes).map_err(|_| e)
+        }
+    }
 }
 
-fn current_paths() -> Paths {
+/// Пути по текущим настройкам: запросы и воркеры живут дольше одного снимка
+/// и перечитывают settings.json сами (Python делает `apply_paths()` на каждый
+/// запрос). Общий для http/versions/update/dl/manager.
+pub(crate) fn current_paths() -> Paths {
     let root = state_dir();
     let st = settings::load(&root.join("settings.json"));
     Paths::new(&st)
@@ -294,7 +339,7 @@ fn norm(p: &Path) -> PathBuf {
 ///
 /// Перепривязка (apply_paths) в Rust происходит автоматически: пути
 /// перечитываются из settings.json на каждый запрос.
-pub fn save_paths(body: &Value) -> (bool, String) {
+pub(crate) fn save_paths(body: &Value) -> (bool, String) {
     let root = state_dir();
     let settings_file = root.join("settings.json");
     let mut st = settings::load(&settings_file);
@@ -348,7 +393,7 @@ pub struct MovesState {
     pub message: Option<String>,
 }
 
-pub fn moves_lock(app: &state::App) -> std::sync::MutexGuard<'_, MovesState> {
+pub(crate) fn moves_lock(app: &state::App) -> std::sync::MutexGuard<'_, MovesState> {
     app.moves.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -361,7 +406,7 @@ pub fn moves_lock(app: &state::App) -> std::sync::MutexGuard<'_, MovesState> {
 /// — после успешного копирования и переключения скопированные файлы удаляются
 /// из старой папки, а сама папка — только если не осталось других файлов. Если
 /// моделей нет — переносить нечего, и это не препятствие.
-pub fn start_move_models(app: &Arc<state::App>, new_dir: &str, remove_old: bool) -> (bool, String) {
+pub(crate) fn start_move_models(app: &Arc<state::App>, new_dir: &str, remove_old: bool) -> (bool, String) {
     {
         let m = moves_lock(app);
         if m.active {

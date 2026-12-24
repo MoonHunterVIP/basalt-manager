@@ -171,7 +171,7 @@ impl Gpu {
 /// Путь к nvidia-smi — единый источник для hw.rs (мониторинг GPU), fork.rs
 /// (сверка форка) и proc.rs (VRAM процесса): Windows — стандартные пути плюс
 /// поиск по PATH (разделитель ';'), Linux — PATH (разделитель ':').
-pub fn nvidia_smi() -> Option<PathBuf> {
+pub(crate) fn nvidia_smi() -> Option<PathBuf> {
     #[cfg(windows)]
     {
         // Python: стандартные пути Windows + поиск по PATH (разделитель ';')
@@ -212,6 +212,8 @@ pub fn nvidia_smi() -> Option<PathBuf> {
 /// Python: `gpu_info()`. Замечание: переменные подмены `BASALT_GPU_*` относятся
 /// к сверке форка (партия 2), здесь их нет и в Python.
 pub fn gpu_info() -> Gpu {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static FETCHING: AtomicBool = AtomicBool::new(false);
     let cache = GPU_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((ts, g)) = cache.as_ref() {
         if ts.elapsed().as_secs_f64() < 3.0 {
@@ -219,10 +221,32 @@ pub fn gpu_info() -> Gpu {
         }
     }
     drop(cache);
+    // singleflight: пока другой поток уже тянет nvidia-smi, дублирующий процесс
+    // не запускаем — возвращаем устаревший кэш (отставание на секунды лучше
+    // лавины subprocess-ов при параллельных сборках снимка)
+    if FETCHING.swap(true, Ordering::SeqCst) {
+        let cache = GPU_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        return match cache.as_ref() {
+            Some((_, g)) => g.clone(),
+            None => Gpu { name: None, util: None, mem_total: None, mem_used: None },
+        };
+    }
+    let _g = FetchGuard(&FETCHING);
     let out = gpu_info_full();
     let mut cache = GPU_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     *cache = Some((std::time::Instant::now(), out.clone()));
     out
+}
+
+/// singleflight-страж: сбрасывает флаг «идёт запрос» при выходе из области
+/// видимости — в том числе при раскручивании паники (иначе флаг остался бы
+/// true навсегда и кэш замёрз бы навсегда).
+pub(crate) struct FetchGuard<'a>(pub &'a std::sync::atomic::AtomicBool);
+
+impl Drop for FetchGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 fn gpu_info_full() -> Gpu {
@@ -400,7 +424,7 @@ pub struct DiskSnap {
 }
 
 /// Метки времени в секундах (time.time()).
-pub fn now_s() -> f64 {
+pub(crate) fn now_s() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
@@ -435,84 +459,14 @@ fn disk_sample() -> DiskSnap {
     }
 }
 
-/// Скорости ЧТ/ЗП всего диска на Windows: typeperf (встроенная утилита,
-/// Python: `_win_disk_speeds`). При неудаче — (0, 0): Python-овский `_run`
-/// глотает ошибки и возвращает «», разбор тогда даёт нули.
+/// Скорости ЧТ/ЗП всего диска на Windows: через PDH (`win::win_disk_speeds_pdh`)
+/// — PdhAddEnglishCounterW принимает английские имена счётчиков на любой
+/// локали. typeperf с английскими именами на локализованных системах не
+/// работает (Python-овский `_win_disk_speeds` на русских системах получал
+/// всегда (0, 0)), а по таймауту ещё и отбрасывал набранный вывод.
 #[cfg(windows)]
 fn win_disk_speeds() -> (f64, f64) {
-    let txt = crate::proc::run_stdout(
-        "typeperf",
-        &[
-            r"\PhysicalDisk(_Total)\Disk Read Bytes/sec",
-            r"\PhysicalDisk(_Total)\Disk Write Bytes/sec",
-            "-sc",
-            "1",
-        ],
-        Duration::from_secs(15),
-    );
-    // Python: строки с ≥2 кавычками; последняя; findall r'"(\d+(?:[.,]\d+)?)"';
-    // запятая → точка; байт/с → МиБ/с (деление на 1e6)
-    let lines: Vec<&str> = txt.lines().filter(|l| l.matches('"').count() >= 2).collect();
-    let Some(last) = lines.last() else { return (0.0, 0.0) };
-    let chars: Vec<char> = last.chars().collect();
-    let mut vals: Vec<f64> = Vec::new();
-    let mut i = 0;
-    while i < chars.len() && vals.len() < 2 {
-        if chars[i] != '"' {
-            i += 1;
-            continue;
-        }
-        // содержимое в кавычках: цифры и не более одного разделителя [.,]
-        let mut j = i + 1;
-        let mut num = String::new();
-        let mut seps = 0;
-        let mut ok = true;
-        while j < chars.len() && chars[j] != '"' {
-            let c = chars[j];
-            if c.is_ascii_digit() {
-                num.push(c);
-            } else if c == '.' || c == ',' {
-                seps += 1;
-                if seps > 1 {
-                    ok = false;
-                }
-                num.push(c);
-            } else {
-                ok = false;
-                break;
-            }
-            j += 1;
-        }
-        // регулярка Python: \d+([.,]\d+)? — первая цифра обязательна, после
-        // разделителя обязательна цифра, закрывающая кавычка есть
-        let valid = ok
-            && j < chars.len()
-            && num.chars().next().is_some_and(|c| c.is_ascii_digit())
-            && {
-                let s: Vec<char> = num.chars().collect();
-                let mut sep_at = None;
-                for (k, &c) in s.iter().enumerate() {
-                    if c == '.' || c == ',' {
-                        sep_at = Some(k);
-                    }
-                }
-                match sep_at {
-                    None => true,
-                    Some(k) => k + 1 < s.len() && s[k + 1].is_ascii_digit(),
-                }
-            };
-        if valid {
-            if let Ok(v) = num.replace(',', ".").parse::<f64>() {
-                vals.push(v);
-            }
-        }
-        i = j + 1;
-    }
-    if vals.len() >= 2 {
-        (vals[0] / 1e6, vals[1] / 1e6)
-    } else {
-        (0.0, 0.0)
-    }
+    crate::win::win_disk_speeds_pdh()
 }
 
 pub struct DiskOut {
@@ -520,9 +474,9 @@ pub struct DiskOut {
     pub snap: DiskSnap,
 }
 
-pub fn disk_stats(target: &Path, prev: Option<&DiskSnap>) -> DiskOut {
+pub(crate) fn disk_stats(target: &Path, prev: Option<&DiskSnap>) -> DiskOut {
     #[cfg(windows)]
-    let _ = prev; // Windows-скорости идут через typeperf, снимок не нужен
+    let _ = prev; // Windows-скорости идут через PDH, снимок секторов не нужен
     // Python: target = path if path.exists() else ROOT — корень проекта
     // (раньше здесь был «/» — правка паритета W2; переопределение fs_name
     // «—» убрано: mount_of уже возвращает (цель, «—») при отсутствии
@@ -539,7 +493,7 @@ pub fn disk_stats(target: &Path, prev: Option<&DiskSnap>) -> DiskOut {
     let (rd_mb, wr_mb) = {
         #[cfg(windows)]
         {
-            // Python: скорости Windows берутся отдельно через typeperf
+            // скорости Windows — внутрипроцессный PDH (win_disk_speeds_pdh)
             win_disk_speeds()
         }
         #[cfg(unix)]

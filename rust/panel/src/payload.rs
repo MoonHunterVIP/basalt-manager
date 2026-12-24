@@ -11,12 +11,13 @@
 //! (.venv, .python, .tools, .uv-cache, run.sh, .home) не двигаются.
 
 use crate::fork;
+use crate::util::now_f;
 use serde_json::Value;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 /// EXDEV («Cross-device link») на Linux: rename между устройствами не
 /// получается, переносим копированием (как shutil.move).
@@ -66,18 +67,11 @@ set "HOME=%CD%\.home"
 bin\basalt.exe serve --config "%CD%\basalt_config.json" %*
 "#;
 
-fn now_f() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
-}
-
 // -------------------------------------------------------------  файловые помощники
 
 /// Перенос файла/каталога: rename, а при переходе между устройствами —
 /// рекурсивное копирование (Python: shutil.move).
-pub fn move_path(src: &Path, dst: &Path) -> std::io::Result<()> {
+pub(crate) fn move_path(src: &Path, dst: &Path) -> std::io::Result<()> {
     match fs::rename(src, dst) {
         Ok(()) => Ok(()),
         Err(e) if e.raw_os_error() == Some(EXDEV) => copy_tree(src, dst),
@@ -109,7 +103,7 @@ fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
 /// Python: `_http_download` — скачивает url в файл dest; on_progress(got)
 /// примерно раз в секунду. Возвращает скачано байт. Ошибки — в форме str(e)
 /// Python (py_like_err из dl.rs): их workers пишут в VER/UPD дословно.
-pub fn http_download(url: &str, dest: &Path, on_progress: &dyn Fn(i64)) -> Result<u64, String> {
+pub(crate) fn http_download(url: &str, dest: &Path, on_progress: &dyn Fn(i64)) -> Result<u64, String> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(120))
         .timeout_read(Duration::from_secs(120))
@@ -149,7 +143,7 @@ pub fn http_download(url: &str, dest: &Path, on_progress: &dyn Fn(i64)) -> Resul
 
 /// Python: `new_tree_dir` — временная папка распаковки нового дерева
 /// при обновлении/откате (сосед папки движка).
-pub fn new_tree_dir(engine: &Path) -> PathBuf {
+pub(crate) fn new_tree_dir(engine: &Path) -> PathBuf {
     let parent = engine.parent().unwrap_or_else(|| Path::new("."));
     let name = engine
         .file_name()
@@ -191,7 +185,7 @@ fn open_maybe_gz(file: fs::File) -> std::io::Result<Box<dyn Read>> {
 /// Python: `_extract_safe` — распаковка архива с защитой от path traversal
 /// (абсолютные пути и «..»). .zip — только ветка Windows-релизов, на Linux
 /// архивы всегда .tar.gz; поддерживаем оба, как Python.
-pub fn extract_safe(src: &Path, tmp: &Path) -> Result<(), String> {
+pub(crate) fn extract_safe(src: &Path, tmp: &Path) -> Result<(), String> {
     if src
         .extension()
         .map(|e| e.eq_ignore_ascii_case("zip"))
@@ -279,7 +273,7 @@ fn extract_zip(src: &Path, tmp: &Path) -> Result<(), String> {
 /// (.swap-old), и только после успешного переноса нового удаляется. При
 /// сбое старый элемент возвращается на место — дерево не остаётся
 /// «наполовину».
-pub fn swap_payload(root: &Path, engine: &Path) -> Result<(), String> {
+pub(crate) fn swap_payload(root: &Path, engine: &Path) -> Result<(), String> {
     let kids = fs::read_dir(root).map_err(|e| format!("{e}"))?;
     let mut names: Vec<String> = Vec::new();
     for e in kids {
@@ -330,7 +324,7 @@ pub fn swap_payload(root: &Path, engine: &Path) -> Result<(), String> {
 
 /// Python: `_env_lock` — «замок» зависимостей дерева: (имя файла, хэш) или
 /// None. У форков Ada и Blackwell это uv.lock, у форка Ampere — requirements.txt.
-pub fn env_lock(engine: &Path) -> Option<(String, Option<String>)> {
+pub(crate) fn env_lock(engine: &Path) -> Option<(String, Option<String>)> {
     for name in ["uv.lock", "requirements.txt"] {
         let p = engine.join(name);
         if p.is_file() {
@@ -345,7 +339,7 @@ pub fn env_lock(engine: &Path) -> Option<(String, Option<String>)> {
 
 /// Python: `_managed_python` — путь к управляющему Python 3.12 внутри
 /// engine/.python/ (сортировка имён, как у Python: glob sorted).
-pub fn managed_python(engine: &Path) -> Option<PathBuf> {
+pub(crate) fn managed_python(engine: &Path) -> Option<PathBuf> {
     let dir = engine.join(".python");
     let rd = fs::read_dir(&dir).ok()?;
     let mut cands: Vec<PathBuf> = rd
@@ -461,7 +455,7 @@ fn python_list_repr(program: &str, args: &[String]) -> String {
 
 /// Python: `ensure_uv` — кладёт uv в .tools/ движка (всё локально, в систему
 /// ничего не ставится). Если uv уже есть — ничего не делает.
-pub fn ensure_uv(engine: &Path, update_dir: &Path) -> (bool, String) {
+pub(crate) fn ensure_uv(engine: &Path, update_dir: &Path) -> (bool, String) {
     #[cfg(windows)]
     let uv = engine.join(".tools").join("uv.exe");
     #[cfg(unix)]
@@ -548,7 +542,7 @@ pub fn ensure_uv(engine: &Path, update_dir: &Path) -> (bool, String) {
 /// Архитектура хоста (Python: platform.machine().lower()): бинарник
 /// компилируется под ту же машину, поэтому cfg!(target_arch) достаточен.
 /// Общий с manager.rs (имена файлов релизов панели).
-pub fn read_machine() -> String {
+pub(crate) fn read_machine() -> String {
     if cfg!(target_arch = "aarch64") {
         "aarch64".to_string()
     } else {
@@ -560,7 +554,7 @@ pub fn read_machine() -> String {
 /// в .python/ + cuBLAS/NVRTC. За пределы папки движка ничего не уходит:
 /// UV_PYTHON_INSTALL_DIR=.python, UV_CACHE_DIR=.uv-cache, системный Python
 /// не используется.
-pub fn sync_env(engine: &Path) -> (bool, String) {
+pub(crate) fn sync_env(engine: &Path) -> (bool, String) {
     #[cfg(windows)]
     let uv = engine.join(".tools").join("uv.exe");
     #[cfg(unix)]
@@ -667,7 +661,7 @@ fn timeout_msg(program: &str, args: &[String], secs: u64) -> String {
 
 /// Python: `write_run_scripts` — генерирует скрипты запуска (в архивах
 /// релиза их нет).
-pub fn write_run_scripts(engine: &Path) -> std::io::Result<()> {
+pub(crate) fn write_run_scripts(engine: &Path) -> std::io::Result<()> {
     // Python пишет оба скрипта на всех платформах в текстовом режиме: на
     // Windows каждый «\n» становится «\r\n» (run.bat без CRLF cmd не
     // принимает); chmod — только unix
@@ -695,7 +689,7 @@ pub fn write_run_scripts(engine: &Path) -> std::io::Result<()> {
 /// None — всё в порядке, строка — причина отказаться от установки. Если
 /// архитектуру прочитать не удалось (бинарник без .comment), не блокируем:
 /// ложный отказ был бы хуже.
-pub fn tree_matches_gpu(gf: &Value, root: &Path) -> Option<String> {
+pub(crate) fn tree_matches_gpu(gf: &Value, root: &Path) -> Option<String> {
     let want = gf.get("fork").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
     let Some(want) = want else {
         let msg = gf.get("message").and_then(|v| v.as_str()).unwrap_or("");
@@ -865,22 +859,43 @@ mod tests {
 
     #[test]
     fn таймаут_и_успех_команды() {
-        // быстрая команда с кодом 0 и выводом
-        let out = run_capture("/bin/echo", &["привет".into()], Path::new("/"),
-                             &[], Duration::from_secs(5)).unwrap();
-        assert_eq!(out.code, Some(0));
-        assert_eq!(out.stdout.trim(), "привет");
-        assert!(!out.timed_out);
-        // команда с кодом 1 и stderr
-        let out = run_capture("/bin/sh", &["-c".into(), "echo оплошай >&2; exit 1".into()],
-                              Path::new("/"), &[], Duration::from_secs(5)).unwrap();
-        assert_eq!(out.code, Some(1));
-        assert_eq!(tail300(&out.stderr, &out.stdout), "оплошай");
-        // таймаут: sleep 5 при таймауте 1 с — kill и timed_out
-        let start = Instant::now();
-        let out = run_capture("/bin/sleep", &["5".into()], Path::new("/"),
-                              &[], Duration::from_secs(1)).unwrap();
-        assert!(out.timed_out);
-        assert!(start.elapsed() < Duration::from_secs(4), "kill сработал вовремя");
+        #[cfg(unix)]
+        {
+            // быстрая команда с кодом 0 и выводом
+            let out = run_capture("/bin/echo", &["привет".into()], Path::new("/"),
+                                 &[], Duration::from_secs(5)).unwrap();
+            assert_eq!(out.code, Some(0));
+            assert_eq!(out.stdout.trim(), "привет");
+            assert!(!out.timed_out);
+            // команда с кодом 1 и stderr
+            let out = run_capture("/bin/sh", &["-c".into(), "echo оплошай >&2; exit 1".into()],
+                                  Path::new("/"), &[], Duration::from_secs(5)).unwrap();
+            assert_eq!(out.code, Some(1));
+            assert_eq!(tail300(&out.stderr, &out.stdout), "оплошай");
+            // таймаут: sleep 5 при таймауте 1 с — kill и timed_out
+            let start = Instant::now();
+            let out = run_capture("/bin/sleep", &["5".into()], Path::new("/"),
+                                  &[], Duration::from_secs(1)).unwrap();
+            assert!(out.timed_out);
+            assert!(start.elapsed() < Duration::from_secs(4), "kill сработал вовремя");
+        }
+        #[cfg(windows)]
+        {
+            // cmd.exe: успешный код, stderr и таймаут через ping
+            let out = run_capture("cmd.exe", &["/C".into(), "echo hello".into()], Path::new("."),
+                                  &[], Duration::from_secs(5)).unwrap();
+            assert_eq!(out.code, Some(0));
+            assert_eq!(out.stdout.trim(), "hello");
+            assert!(!out.timed_out);
+            let out = run_capture("cmd.exe", &["/C".into(), "echo oops 1>&2 & exit 1".into()],
+                                  Path::new("."), &[], Duration::from_secs(5)).unwrap();
+            assert_eq!(out.code, Some(1));
+            assert_eq!(tail300(&out.stderr, &out.stdout), "oops");
+            let start = Instant::now();
+            let out = run_capture("ping.exe", &["-n".into(), "6".into(), "127.0.0.1".into()],
+                                  Path::new("."), &[], Duration::from_secs(1)).unwrap();
+            assert!(out.timed_out);
+            assert!(start.elapsed() < Duration::from_secs(4), "kill сработал вовремя");
+        }
     }
 }

@@ -56,7 +56,7 @@ pub fn install_signals() {
 /// Linux: тот же путь выхода, что и SIGTERM (Python: `os.kill(os.getpid(),
 /// signal.SIGTERM)` → обработчик сигнала → штатная уборка, код 128+15).
 #[cfg(unix)]
-pub fn tray_quit() {
+pub(crate) fn tray_quit() {
     unsafe {
         raise(SIGNAL_TERM);
     }
@@ -118,6 +118,6 @@ pub fn install_signals() {
 /// Windows (браузерный режим): Python — PostQuitMessage → shutdown HTTP →
 /// штатный finally с кодом 0 (не 143!): гасим цикл приёмов флагом.
 #[cfg(windows)]
-pub fn tray_quit() {
+pub(crate) fn tray_quit() {
     STOP.store(true, Ordering::Relaxed);
 }

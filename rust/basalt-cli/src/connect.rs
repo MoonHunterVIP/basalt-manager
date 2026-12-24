@@ -181,7 +181,11 @@ pub fn run(env: &Env, argv: &[String]) -> i32 {
     0
 }
 
-/// Проверка: один запрос как это приложение (промпт «ping», максимум 16 токенов).
+/// Проверка: два запроса, как это приложение. 1) обычный промпт («ping»,
+/// максимум 16 токенов); 2) запрос с tools — агентные клиенты (OpenCode,
+/// Zed и другие) шлют определения инструментов в каждом запросе, и сервер
+/// обязан их принимать: отказ на tools ломает агентную работу, хотя «ping»
+/// при этом проходит нормально.
 fn check(env: &Env, app: &str, url: &str, output: &str) -> i32 {
     let lang = env.lang.clone();
     let net = settings::net_settings(&env.st, &env.p.key);
@@ -206,6 +210,16 @@ fn check(env: &Env, app: &str, url: &str, output: &str) -> i32 {
         .and_then(|v| v.as_str())
         .unwrap_or("basalt")
         .to_string();
+    let post = |body: &Value| -> Option<String> {
+        proc::http_post_json_auth(
+            &format!("{url}/v1/chat/completions"),
+            &body.to_string(),
+            bearer,
+            Duration::from_secs(60),
+        )
+    };
+
+    // 1) ping — сервер жив и отвечает
     let body = json!({
         "model": alias,
         "messages": [{"role": "user", "content": "ping"}],
@@ -213,14 +227,9 @@ fn check(env: &Env, app: &str, url: &str, output: &str) -> i32 {
         "stream": false,
     });
     let t0 = Instant::now();
-    let resp = proc::http_post_json_auth(
-        &format!("{url}/v1/chat/completions"),
-        &body.to_string(),
-        bearer,
-        Duration::from_secs(60),
-    );
+    let resp = post(&body);
     let secs = t0.elapsed().as_secs_f64();
-    match resp {
+    let ping_detail = match resp {
         None => {
             if output == "json" {
                 out::json(&json!({"app": app, "ok": false, "detail": "сервер не ответил", "seconds": round1(secs)}));
@@ -230,46 +239,115 @@ fn check(env: &Env, app: &str, url: &str, output: &str) -> i32 {
                     tr(&lang, "проверка", "check")
                 ));
             }
-            1
+            return 1;
         }
         Some(text) => {
             let v: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({}));
             let ok = v.get("choices").and_then(|c| c.as_array()).map(|a| !a.is_empty()).unwrap_or(false);
-            let detail = if ok {
-                v.get("choices")
-                    .and_then(|c| c.as_array())
-                    .and_then(|a| a.first())
-                    .and_then(|c| c.get("message"))
-                    .and_then(|m| m.get("content"))
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("")
-                    .chars()
-                    .take(60)
-                    .collect::<String>()
-            } else {
-                v.get("error")
+            if !ok {
+                let detail = v
+                    .get("error")
                     .map(|e| e.to_string())
-                    .unwrap_or_else(|| format!("неожиданный ответ: {}", text.chars().take(60).collect::<String>()))
-            };
-            if output == "json" {
-                out::json(&json!({"app": app, "ok": ok, "model": alias, "detail": detail, "seconds": round1(secs)}));
-            } else if ok {
-                out::msg(&format!(
-                    "{}: {} — сервер ответил за {:.1} с («{}»)",
-                    tr(&lang, "проверка", "check"),
-                    app,
-                    secs,
-                    detail
-                ));
-            } else {
-                out::err(&format!("{}: {app} — {detail}", tr(&lang, "проверка", "check")));
+                    .unwrap_or_else(|| format!("неожиданный ответ: {}", text.chars().take(60).collect::<String>()));
+                if output == "json" {
+                    out::json(&json!({"app": app, "ok": false, "detail": detail, "seconds": round1(secs)}));
+                } else {
+                    out::err(&format!("{}: {app} — {detail}", tr(&lang, "проверка", "check")));
+                }
+                return 1;
             }
-            if ok {
-                0
-            } else {
-                1
+            v.get("choices")
+                .and_then(|c| c.as_array())
+                .and_then(|a| a.first())
+                .and_then(|c| c.get("message"))
+                .and_then(|m| m.get("content"))
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .chars()
+                .take(60)
+                .collect::<String>()
+        }
+    };
+
+    // 2) tools — просим простой вызов инструмента: сервер обязан принять
+    // определение (вызов делает модель, это не обязательно)
+    let tools_body = json!({
+        "model": alias,
+        "messages": [{"role": "user", "content": "Call the get_time tool now."}],
+        "tools": [{
+            "type": "function",
+            "function": {
+                "name": "get_time",
+                "description": "Returns the current time",
+                "parameters": {"type": "object", "properties": {}, "required": []}
+            }
+        }],
+        "max_tokens": 128,
+        "stream": false,
+    });
+    let t1 = Instant::now();
+    let resp2 = post(&tools_body);
+    let secs2 = t1.elapsed().as_secs_f64();
+    let (tools_ok, tool_called, tools_detail) = match resp2 {
+        None => (false, false, "сервер не ответил на запрос с tools".to_string()),
+        Some(text) => {
+            let v2: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({}));
+            match v2.get("choices").and_then(|c| c.as_array()) {
+                Some(a) if !a.is_empty() => {
+                    let called = a
+                        .first()
+                        .and_then(|c| c.get("message"))
+                        .and_then(|m| m.get("tool_calls"))
+                        .and_then(|t| t.as_array())
+                        .map(|arr| !arr.is_empty())
+                        .unwrap_or(false);
+                    (true, called, String::new())
+                }
+                _ => {
+                    let d = v2
+                        .get("error")
+                        .map(|e| e.to_string())
+                        .unwrap_or_else(|| format!("неожиданный ответ: {}", text.chars().take(60).collect::<String>()));
+                    (false, false, d)
+                }
             }
         }
+    };
+    let total_secs = secs + secs2;
+    if output == "json" {
+        out::json(&json!({
+            "app": app,
+            "ok": tools_ok,
+            "model": alias,
+            "detail": ping_detail,
+            "tool_call": tool_called,
+            "seconds": round1(total_secs),
+        }));
+    } else if tools_ok {
+        out::msg(&format!(
+            "{}: {} — сервер ответил за {:.1} с («{}»); tools приняты ({}).",
+            tr(&lang, "проверка", "check"),
+            app,
+            total_secs,
+            ping_detail,
+            if tool_called {
+                tr(&lang, "tool call: да", "tool call: yes")
+            } else {
+                tr(&lang, "tool call: запрос принят", "tool call: request accepted")
+            }
+        ));
+    } else {
+        out::err(&format!(
+            "{}: {} — промпт прошёл («{ping_detail}»), но сервер отверг tools: {tools_detail}. \
+             Без tools агентные клиенты не заработают.",
+            tr(&lang, "проверка", "check"),
+            app
+        ));
+    }
+    if tools_ok {
+        0
+    } else {
+        1
     }
 }
 

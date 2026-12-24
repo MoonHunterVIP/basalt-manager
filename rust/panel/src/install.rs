@@ -26,7 +26,7 @@ use std::time::Duration;
 
 /// Python: `_installed_copy_paths` — пути установленной копии: каталог кода,
 /// лончер, запись autostart.
-pub fn installed_copy_paths() -> (PathBuf, PathBuf, PathBuf) {
+pub(crate) fn installed_copy_paths() -> (PathBuf, PathBuf, PathBuf) {
     let home = paths::home();
     let lib = home.join(".local").join("lib").join("basalt-manager");
     let launcher = home.join(".local").join("bin").join("basalt-manager");
@@ -192,7 +192,7 @@ pub fn install_manager(
 /// перехватываем в строку — процесс не перезапускаем (launch=False): текущая
 /// панель продолжает работать, установленную копию можно запустить позже
 /// лончером или из меню.
-pub fn install_manager_api(autostart: bool) -> (bool, String) {
+pub(crate) fn install_manager_api(autostart: bool) -> (bool, String) {
     match install_manager(false, autostart, true, 8090, false) {
         Err(e) => (false, format!("Не удалось установить: {e}")),
         Ok((rc, report)) => {
@@ -251,12 +251,13 @@ fn manager_alive(port: u16) -> bool {
     )
 }
 
-/// Удаляет установленную копию точно: код, лончер, ярлык, autostart. Состояние
-/// (настройки, логи) по умолчанию сохраняется: оно общее с версией AppImage; с
-/// purge удаляется. models — отдельный флаг: удалить папку с моделями. engine —
-/// отдельный флаг: удалить папку движка со всем содержимым (модели внутри её
-/// удалятся вместе с ней); вместе с ней чистится кэш vision в %TEMP% (Windows)
-/// / $TMPDIR (Linux). Конфиги клиентских приложений не трогаются никогда.
+/// Удаляет установленную копию точно: код, лончер, ярлык, autostart. Настройки
+/// по умолчанию сохраняются (они общие с версией AppImage); с purge удаляются;
+/// логи чистятся всегда, без вопроса. models — отдельный флаг: удалить папку с
+/// моделями. engine — отдельный флаг: удалить папку движка со всем содержимым
+/// (на Linux модели лежат внутри папки движка и удалятся вместе с ней); вместе
+/// с ней чистится кэш vision в %TEMP% (Windows) / $TMPDIR (Linux). Конфиги
+/// клиентских приложений не трогаются никогда.
 ///
 /// None в флагах — спросить из stdin (нет tty — «нет»). lang_override —
 /// фиксация --lang на этот запуск (Python: _LANG_OVERRIDE в current_lang()).
@@ -287,7 +288,7 @@ pub fn uninstall_manager(
         None => {
             let lang = uninstall_lang(lang_override);
             ask_uninstall_yes(
-                &tr_uninst("Удалить также настройки и логи программы (состояние)? [y/N]: ", &lang),
+                &tr_uninst("Удалить также настройки программы (состояние)? [y/N]: ", &lang),
                 &lang,
             )
             .unwrap_or(false)
@@ -365,9 +366,12 @@ pub fn uninstall_manager(
             Err(e) => failed.push(format!("{}: {e}", autostart_file.display())),
         }
     }
+    // Логи чистим всегда и без вопроса (чисто служебные файлы); настройки —
+    // по ответу (purge). state_dir() здесь — каталог установленной копии (XDG).
+    remove_state_logs(&paths::state_dir());
     if purge && xdg_state.exists() {
         match fs::remove_dir_all(&xdg_state) {
-            Ok(()) => removed.push(format!("{} (настройки и логи)", xdg_state.display())),
+            Ok(()) => removed.push(format!("{} (настройки)", xdg_state.display())),
             Err(e) => failed.push(format!("{}: {e}", xdg_state.display())),
         }
     }
@@ -399,7 +403,7 @@ pub fn uninstall_manager(
     }
     if !purge && xdg_state.exists() {
         report.push_str(&format!(
-            "  сохранено: {} (настройки и логи)\n",
+            "  сохранено: {} (настройки)\n",
             xdg_state.display()
         ));
         report.push_str(&format!(
@@ -458,6 +462,29 @@ fn remove_vision_temp_dirs_in(tmp: &Path) -> Vec<String> {
     removed
 }
 
+/// Логи при удалении чистятся всегда и без вопроса — это чисто служебные
+/// файлы (server.log): их не жалко, а настройка «сохранить состояние» про
+/// настройки, а не про логи. Возвращает число удалённых файлов. Ошибки не
+/// фатальны: файл мог быть занят запущенным процессом или уже исчезнуть.
+fn remove_state_logs(dir: &Path) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut n = 0;
+    for e in entries.flatten() {
+        let path = e.path();
+        let is_log = path.is_file()
+            && path
+                .extension()
+                .map(|x| x.eq_ignore_ascii_case("log"))
+                .unwrap_or(false);
+        if is_log && fs::remove_file(&path).is_ok() {
+            n += 1;
+        }
+    }
+    n
+}
+
 /// Python: `_tr_uninst` — переводит вопрос удаления на текущий язык
 /// интерфейса. Два CLI-вопроса (stdin, Linux) и три текста диалогов
 /// MessageBoxW (Windows, партия W4): заголовок и два вопроса удаления.
@@ -474,40 +501,40 @@ fn tr_uninst(text: &str, lang: &str) -> String {
         ("Удаление Basalt Manager", "tr") => "Basalt Manager kaldırılıyor",
         ("Удаление Basalt Manager", "zh") => "正在卸载 Basalt Manager",
         (
-            "Удалить также настройки и логи программы?\n\nДа — удалить всё начисто.\nНет — сохранить настройки и логи (при переустановке они будут восстановлены).",
+            "Удалить также настройки программы?\n\nДа — удалить настройки.\nНет — сохранить настройки (при переустановке они будут восстановлены).",
             "en",
         ) => {
-            "Also delete the program's settings and logs?\n\nYes — delete everything cleanly.\nNo — keep settings and logs (they will be restored on reinstall)."
+            "Also delete the program's settings?\n\nYes — delete the settings.\nNo — keep the settings (they will be restored on reinstall)."
         }
         (
-            "Удалить также настройки и логи программы?\n\nДа — удалить всё начисто.\nНет — сохранить настройки и логи (при переустановке они будут восстановлены).",
+            "Удалить также настройки программы?\n\nДа — удалить настройки.\nНет — сохранить настройки (при переустановке они будут восстановлены).",
             "es",
         ) => {
-            "¿Eliminar también la configuración y los registros del programa?\n\nSí — eliminarlo todo por completo.\nNo — conservar configuración y registros (se restaurarán al reinstalar)."
+            "¿Eliminar también la configuración del programa?\n\nSí — eliminar la configuración.\nNo — conservar la configuración (se restaurará al reinstalar)."
         }
         (
-            "Удалить также настройки и логи программы?\n\nДа — удалить всё начисто.\nНет — сохранить настройки и логи (при переустановке они будут восстановлены).",
+            "Удалить также настройки программы?\n\nДа — удалить настройки.\nНет — сохранить настройки (при переустановке они будут восстановлены).",
             "it",
         ) => {
-            "Eliminare anche impostazioni e log del programma?\n\nSì — eliminare tutto completamente.\nNo — conservare impostazioni e log (saranno ripristinati alla reinstallazione)."
+            "Eliminare anche le impostazioni del programma?\n\nSì — eliminare le impostazioni.\nNo — conservare le impostazioni (saranno ripristinate alla reinstallazione)."
         }
         (
-            "Удалить также настройки и логи программы?\n\nДа — удалить всё начисто.\nНет — сохранить настройки и логи (при переустановке они будут восстановлены).",
+            "Удалить также настройки программы?\n\nДа — удалить настройки.\nНет — сохранить настройки (при переустановке они будут восстановлены).",
             "ko",
         ) => {
-            "프로그램의 설정과 로그도 삭제할까요?\n\n예 — 완전히 삭제.\n아니요 — 설정과 로그 보존 (재설치 시 복원됩니다)."
+            "프로그램의 설정도 삭제할까요?\n\n예 — 설정 삭제.\n아니요 — 설정 보존 (재설치 시 복원됩니다)."
         }
         (
-            "Удалить также настройки и логи программы?\n\nДа — удалить всё начисто.\nНет — сохранить настройки и логи (при переустановке они будут восстановлены).",
+            "Удалить также настройки программы?\n\nДа — удалить настройки.\nНет — сохранить настройки (при переустановке они будут восстановлены).",
             "tr",
         ) => {
-            "Programın ayarları ve günlükleri de silinsin mi?\n\nEvet — tamamen sil.\nHayır — ayarları ve günlükleri sakla (yeniden kurulumda geri gelir)."
+            "Programın ayarları da silinsin mi?\n\nEvet — ayarları sil.\nHayır — ayarları sakla (yeniden kurulumda geri gelir)."
         }
         (
-            "Удалить также настройки и логи программы?\n\nДа — удалить всё начисто.\nНет — сохранить настройки и логи (при переустановке они будут восстановлены).",
+            "Удалить также настройки программы?\n\nДа — удалить настройки.\nНет — сохранить настройки (при переустановке они будут восстановлены).",
             "zh",
         ) => {
-            "是否同时删除程序的设置和日志？\n\n是 — 彻底删除。\n否 — 保留设置和日志（重新安装时会恢复）。"
+            "是否同时删除程序的设置？\n\n是 — 删除设置。\n否 — 保留设置（重新安装时会恢复）。"
         }
         (
             "Удалить папку с моделями (установленные .basalt)?\n\nДа — удалить модели.\nНет — сохранить модели.",
@@ -547,59 +574,59 @@ fn tr_uninst(text: &str, lang: &str) -> String {
         }
         // --- вопрос про движок (диалоги Windows) ---
         (
-            "Удалить движок Basalt (папку с движком)?\n\nДа — удалить движок со всем содержимым (модели внутри его папки удалятся вместе с ней).\nНет — сохранить движок.",
+            "Удалить движок Basalt (папку с движком)?\n\nДа — удалить движок со всем содержимым.\nНет — сохранить движок.",
             "en",
         ) => {
-            "Delete the Basalt engine (its folder)?\n\nYes — delete the engine with all its contents (models inside its folder will be deleted with it).\nNo — keep the engine."
+            "Delete the Basalt engine (its folder)?\n\nYes — delete the engine with all its contents.\nNo — keep the engine."
         }
         (
-            "Удалить движок Basalt (папку с движком)?\n\nДа — удалить движок со всем содержимым (модели внутри его папки удалятся вместе с ней).\nНет — сохранить движок.",
+            "Удалить движок Basalt (папку с движком)?\n\nДа — удалить движок со всем содержимым.\nНет — сохранить движок.",
             "es",
         ) => {
-            "¿Eliminar el motor Basalt (su carpeta)?\n\nSí — eliminar el motor con todo su contenido (los modelos dentro de su carpeta se eliminarán con él).\nNo — conservar el motor."
+            "¿Eliminar el motor Basalt (su carpeta)?\n\nSí — eliminar el motor con todo su contenido.\nNo — conservar el motor."
         }
         (
-            "Удалить движок Basalt (папку с движком)?\n\nДа — удалить движок со всем содержимым (модели внутри его папки удалятся вместе с ней).\nНет — сохранить движок.",
+            "Удалить движок Basalt (папку с движком)?\n\nДа — удалить движок со всем содержимым.\nНет — сохранить движок.",
             "it",
         ) => {
-            "Eliminare il motore Basalt (la sua cartella)?\n\nSì — eliminare il motore con tutto il suo contenuto (i modelli nella sua cartella verranno eliminati con esso).\nNo — conservare il motore."
+            "Eliminare il motore Basalt (la sua cartella)?\n\nSì — eliminare il motore con tutto il suo contenuto.\nNo — conservare il motore."
         }
         (
-            "Удалить движок Basalt (папку с движком)?\n\nДа — удалить движок со всем содержимым (модели внутри его папки удалятся вместе с ней).\nНет — сохранить движок.",
+            "Удалить движок Basalt (папку с движком)?\n\nДа — удалить движок со всем содержимым.\nНет — сохранить движок.",
             "ko",
         ) => {
-            "Basalt 엔진(폴더)을 삭제할까요?\n\n예 — 엔진과 모든 내용을 삭제(엔진 폴더 안의 모델도 함께 삭제됩니다).\n아니요 — 엔진 보존."
+            "Basalt 엔진(폴더)을 삭제할까요?\n\n예 — 엔진과 모든 내용을 삭제.\n아니요 — 엔진 보존."
         }
         (
-            "Удалить движок Basalt (папку с движком)?\n\nДа — удалить движок со всем содержимым (модели внутри его папки удалятся вместе с ней).\nНет — сохранить движок.",
+            "Удалить движок Basalt (папку с движком)?\n\nДа — удалить движок со всем содержимым.\nНет — сохранить движок.",
             "tr",
         ) => {
-            "Basalt motorunu (klasörünü) silinsin mi?\n\nEvet — motoru tüm içeriğiyle sil (klasörü içindeki modeller de birlikte silinir).\nHayır — motoru sakla."
+            "Basalt motorunu (klasörünü) silinsin mi?\n\nEvet — motoru tüm içeriğiyle sil.\nHayır — motoru sakla."
         }
         (
-            "Удалить движок Basalt (папку с движком)?\n\nДа — удалить движок со всем содержимым (модели внутри его папки удалятся вместе с ней).\nНет — сохранить движок.",
+            "Удалить движок Basalt (папку с движком)?\n\nДа — удалить движок со всем содержимым.\nНет — сохранить движок.",
             "zh",
         ) => {
-            "是否删除 Basalt 引擎（其文件夹）？\n\n是 — 删除引擎及其全部内容（其文件夹内的模型将一并删除）。\n否 — 保留引擎。"
+            "是否删除 Basalt 引擎（其文件夹）？\n\n是 — 删除引擎及其全部内容。\n否 — 保留引擎。"
         }
         // --- вопросы stdin (Linux) ---
-        ("Удалить также настройки и логи программы (состояние)? [y/N]: ", "en") => {
-            "Also delete the program's settings and logs (state)? [y/N]: "
+        ("Удалить также настройки программы (состояние)? [y/N]: ", "en") => {
+            "Also delete the program's settings (state)? [y/N]: "
         }
-        ("Удалить также настройки и логи программы (состояние)? [y/N]: ", "es") => {
-            "¿Eliminar también la configuración y los registros (estado)? [y/N]: "
+        ("Удалить также настройки программы (состояние)? [y/N]: ", "es") => {
+            "¿Eliminar también la configuración (estado)? [y/N]: "
         }
-        ("Удалить также настройки и логи программы (состояние)? [y/N]: ", "it") => {
-            "Eliminare anche impostazioni e log (stato)? [y/N]: "
+        ("Удалить также настройки программы (состояние)? [y/N]: ", "it") => {
+            "Eliminare anche le impostazioni (stato)? [y/N]: "
         }
-        ("Удалить также настройки и логи программы (состояние)? [y/N]: ", "ko") => {
-            "설정과 로그(상태)도 삭제할까요? [y/N]: "
+        ("Удалить также настройки программы (состояние)? [y/N]: ", "ko") => {
+            "설정(상태)도 삭제할까요? [y/N]: "
         }
-        ("Удалить также настройки и логи программы (состояние)? [y/N]: ", "tr") => {
-            "Ayarlar ve günlükler (durum) da silinsin mi? [y/N]: "
+        ("Удалить также настройки программы (состояние)? [y/N]: ", "tr") => {
+            "Ayarlar (durum) da silinsin mi? [y/N]: "
         }
-        ("Удалить также настройки и логи программы (состояние)? [y/N]: ", "zh") => {
-            "是否同时删除设置和日志（状态）？[y/N]: "
+        ("Удалить также настройки программы (состояние)? [y/N]: ", "zh") => {
+            "是否同时删除设置（状态）？[y/N]: "
         }
         ("Удалить папку с моделями (установленные .basalt)? [y/N]: ", "en") => {
             "Delete the models folder (installed .basalt)? [y/N]: "
@@ -693,8 +720,8 @@ fn win_uninstall_key_where() -> Option<&'static str> {
 }
 
 /// Python: `_win_app_dir` — каталог программы: откуда запущен сам exe
-/// (Rust-бинарь всегда «frozen»); фолбэк — стандартное место
-/// %LOCALAPPDATA%\Basalt Manager.
+/// (Rust-бинарь всегда «frozen»); фолбэк — стандартное место внутри единой
+/// папки Basalt: %LOCALAPPDATA%\Basalt\manager.
 #[cfg(windows)]
 fn win_app_dir() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
@@ -704,7 +731,7 @@ fn win_app_dir() -> PathBuf {
     }
     let local = std::env::var("LOCALAPPDATA")
         .unwrap_or_else(|_| format!("{}\\AppData\\Local", paths::home().display()));
-    PathBuf::from(local).join("Basalt Manager")
+    PathBuf::from(local).join("Basalt").join("manager")
 }
 
 /// Python: `_win_shortcut_dirs` — каталоги, где могут лежать ярлыки: меню
@@ -900,7 +927,7 @@ fn win_uninstall_ask(
         MB_YESNOCANCEL | MB_ICONQUESTION,
         &title,
         &tr_uninst(
-            "Удалить также настройки и логи программы?\n\nДа — удалить всё начисто.\nНет — сохранить настройки и логи (при переустановке они будут восстановлены).",
+            "Удалить также настройки программы?\n\nДа — удалить настройки.\nНет — сохранить настройки (при переустановке они будут восстановлены).",
             lang,
         ),
     );
@@ -928,7 +955,7 @@ fn win_uninstall_ask(
             MB_YESNOCANCEL | MB_ICONQUESTION,
             &title,
             &tr_uninst(
-                "Удалить движок Basalt (папку с движком)?\n\nДа — удалить движок со всем содержимым (модели внутри его папки удалятся вместе с ней).\nНет — сохранить движок.",
+                "Удалить движок Basalt (папку с движком)?\n\nДа — удалить движок со всем содержимым.\nНет — сохранить движок.",
                 lang,
             ),
         );
@@ -939,8 +966,8 @@ fn win_uninstall_ask(
 }
 
 /// Python: `_win_uninstall` — удаление установленной копии на Windows.
-/// purge=None — спросить пользователя; True — удалить настройки и логи
-/// сразу (--purge); False — сохранить. models — отдельно (--models):
+/// purge=None — спросить пользователя; True — удалить настройки сразу
+/// (--purge); False — сохранить (логи чистятся всегда, без вопроса). models — отдельно (--models):
 /// удалить папку с моделями. engine — отдельно (--engine): удалить папку
 /// движка со всем содержимым (+ кэш vision в %TEMP%). Шаги: повышение прав
 /// при необходимости (копия для всех пользователей), остановка движка и
@@ -1113,6 +1140,11 @@ fn win_uninstall(
     // 4. Ярлыки (меню Пуск, рабочие столы)
     removed.extend(win_remove_shortcuts());
 
+    // 4b. Логи — чистим всегда и без вопроса (чисто служебные файлы);
+    // настройки — по ответу (purge) ниже. Движок и менеджер уже остановлены,
+    // так что server.log свободен.
+    remove_state_logs(&state_dir);
+
     // Итоговое окно (Python: tkinter showinfo; MessageBoxW не падает —
     // MB_ICONINFORMATION как у tkinter icon='info'). Показываем ДО планирования
     // удаления папок: процесс выйдет сразу после «ОК», и повторный rmdir уже
@@ -1141,7 +1173,7 @@ fn win_uninstall(
     }
     if purge == Some(true) && state_dir.exists() {
         win_schedule_delete(&state_dir);
-        removed.push(format!("{} (настройки и логи)", state_dir.display()));
+        removed.push(format!("{} (настройки)", state_dir.display()));
     }
     if models == Some(true) && models_dir.is_dir() {
         win_schedule_delete(&models_dir);
@@ -1154,6 +1186,35 @@ fn win_uninstall(
         }
         removed.extend(remove_vision_temp_dirs());
     }
+    // Корневая папка Basalt — единый контейнер (manager/state/engine/models).
+    // Удаляется только когда вычистили всё под ней: программа — всегда, а
+    // состояние/модели/движок — по ответам. Если отвечено «да» на все три,
+    // внутри не остаётся ничего — убираем и корень, на диске не останется
+    // следов.
+    // Безопасный ограничитель: корень берём как родителя каталога программы
+    // (…\Basalt\manager), и лишь если тот действительно называется manager —
+    // иначе (переносная копия, переименованная папка) родитель мог бы быть
+    // чужим, и трогать его нельзя.
+    // Отсутствующие папки моделей/движка — удалять нечего, они не мешают
+    // убрать и корень (иначе после «Да» на все заданные вопросы пустой Basalt
+    // оставался бы на диске).
+    let state_gone = purge == Some(true);
+    let models_gone = models == Some(true) || !models_dir.is_dir();
+    let engine_gone = engine == Some(true) || !engine_dir.is_dir();
+    if state_gone && models_gone && engine_gone {
+        let is_manager_dir = app_dir
+            .file_name()
+            .map(|n| n == "manager")
+            .unwrap_or(false);
+        if is_manager_dir {
+            if let Some(root) = app_dir.parent() {
+                if root.is_dir() {
+                    win_schedule_delete(root);
+                    removed.push(format!("{} (корневая папка Basalt)", root.display()));
+                }
+            }
+        }
+    }
 
     // Отчёт — печатаем после итогового окна (Python печатал до; в GUI-режиме
     // вывода всё равно не видно, а в CLI-режиме отчёт теперь следует за «ОК»)
@@ -1165,7 +1226,7 @@ fn win_uninstall(
         println!("  НЕ удалено: {f}");
     }
     if purge != Some(true) && state_dir.exists() {
-        println!("  сохранено: {} (настройки и логи)", state_dir.display());
+        println!("  сохранено: {} (настройки)", state_dir.display());
     }
     if models != Some(true) && models_dir.is_dir() && !models_gone_with_engine {
         println!("  модели сохранены: {}", models_dir.display());
@@ -1190,7 +1251,7 @@ mod tests {
 
     #[test]
     fn перевод_вопросов_удаления() {
-        let purge_q = "Удалить также настройки и логи программы (состояние)? [y/N]: ";
+        let purge_q = "Удалить также настройки программы (состояние)? [y/N]: ";
         let models_q = "Удалить папку с моделями (установленные .basalt)? [y/N]: ";
         let engine_q = "Удалить движок Basalt (папку с движком)? [y/N]: ";
         // русский — без изменений; неизвестный язык — тоже без изменений
@@ -1198,8 +1259,8 @@ mod tests {
         assert_eq!(tr_uninst(purge_q, "de"), purge_q);
         // все шесть языков для всех трёх вопросов
         assert_eq!(tr_uninst(purge_q, "en"),
-                   "Also delete the program's settings and logs (state)? [y/N]: ");
-        assert_eq!(tr_uninst(purge_q, "ko"), "설정과 로그(상태)도 삭제할까요? [y/N]: ");
+                   "Also delete the program's settings (state)? [y/N]: ");
+        assert_eq!(tr_uninst(purge_q, "ko"), "설정(상태)도 삭제할까요? [y/N]: ");
         assert_eq!(tr_uninst(models_q, "zh"), "是否删除模型文件夹（已安装的 .basalt）？[y/N]: ");
         assert_eq!(tr_uninst(models_q, "tr"), "Modeller klasörü (kurulu .basalt) silinsin mi? [y/N]: ");
         assert_eq!(tr_uninst(engine_q, "en"), "Delete the Basalt engine (its folder)? [y/N]: ");
@@ -1216,15 +1277,15 @@ mod tests {
     fn перевод_диалогов_удаления_windows() {
         // GUI-тексты MessageBoxW (Python: _UNINST_TR) — паритет дословный
         let title = "Удаление Basalt Manager";
-        let q1 = "Удалить также настройки и логи программы?\n\nДа — удалить всё начисто.\nНет — сохранить настройки и логи (при переустановке они будут восстановлены).";
+        let q1 = "Удалить также настройки программы?\n\nДа — удалить настройки.\nНет — сохранить настройки (при переустановке они будут восстановлены).";
         let q2 = "Удалить папку с моделями (установленные .basalt)?\n\nДа — удалить модели.\nНет — сохранить модели.";
-        let q3 = "Удалить движок Basalt (папку с движком)?\n\nДа — удалить движок со всем содержимым (модели внутри его папки удалятся вместе с ней).\nНет — сохранить движок.";
+        let q3 = "Удалить движок Basalt (папку с движком)?\n\nДа — удалить движок со всем содержимым.\nНет — сохранить движок.";
         assert_eq!(tr_uninst(title, "ru"), title);
         assert_eq!(tr_uninst(title, "en"), "Uninstalling Basalt Manager");
         assert_eq!(tr_uninst(title, "zh"), "正在卸载 Basalt Manager");
         assert_eq!(
             tr_uninst(q1, "ko"),
-            "프로그램의 설정과 로그도 삭제할까요?\n\n예 — 완전히 삭제.\n아니요 — 설정과 로그 보존 (재설치 시 복원됩니다)."
+            "프로그램의 설정도 삭제할까요?\n\n예 — 설정 삭제.\n아니요 — 설정 보존 (재설치 시 복원됩니다)."
         );
         assert_eq!(
             tr_uninst(q2, "es"),
@@ -1236,11 +1297,11 @@ mod tests {
         );
         assert_eq!(
             tr_uninst(q3, "en"),
-            "Delete the Basalt engine (its folder)?\n\nYes — delete the engine with all its contents (models inside its folder will be deleted with it).\nNo — keep the engine."
+            "Delete the Basalt engine (its folder)?\n\nYes — delete the engine with all its contents.\nNo — keep the engine."
         );
         assert_eq!(
             tr_uninst(q3, "zh"),
-            "是否删除 Basalt 引擎（其文件夹）？\n\n是 — 删除引擎及其全部内容（其文件夹内的模型将一并删除）。\n否 — 保留引擎。"
+            "是否删除 Basalt 引擎（其文件夹）？\n\n是 — 删除引擎及其全部内容。\n否 — 保留引擎。"
         );
         // неизвестный язык — без изменений
         assert_eq!(tr_uninst(q1, "de"), q1);

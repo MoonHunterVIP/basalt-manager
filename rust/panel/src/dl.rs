@@ -12,7 +12,9 @@
 //!   * сообщения об ошибках сети не совпадают побайтово (разные клиенты) —
 //!     в интерфейс они уходят как есть, паритет не нарушают.
 
-use crate::{config, fmt, paths, settings, state};
+use crate::{config, fmt, paths, state};
+use crate::paths::current_paths;
+use crate::util::now_f;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::fs;
@@ -21,7 +23,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 /// Сколько закачек идёт параллельно (Python: DL_SLOTS, env BASALT_DL_SLOTS).
 fn dl_slots() -> usize {
@@ -41,20 +43,6 @@ const MU_SLOTS: usize = 4;
 /// База Hugging Face (хук для тестов — BASALT_HF_BASE).
 fn hf_base() -> String {
     std::env::var("BASALT_HF_BASE").unwrap_or_else(|_| "https://huggingface.co".into())
-}
-
-fn now_f() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
-}
-
-/// Пути по текущим настройкам (воркеры живут дольше запроса, перечитывают сами).
-fn current_paths() -> paths::Paths {
-    let root = paths::state_dir();
-    let st = settings::load(&root.join("settings.json"));
-    paths::Paths::new(&st)
 }
 
 // -------------------------------------------------------------  состояние DL
@@ -130,7 +118,7 @@ fn dl_lock(app: &state::App) -> std::sync::MutexGuard<'_, DlStore> {
 
 /// Python: `_dl_running()` — сколько закачек активно прямо сейчас (проверка
 /// перед переносом моделей: во время закачки папку не переключают).
-pub fn running_count(app: &state::App) -> usize {
+pub(crate) fn running_count(app: &state::App) -> usize {
     dl_lock(app).running()
 }
 
@@ -601,7 +589,7 @@ fn stream_to_disk(
 /// `<urlopen error timed out>`. Формат важен: Python-ный download_worker пишет
 /// str(e) в строку закачки, gh_check — в «GitHub недоступен: {e}». Общий хелпер
 /// с update.rs (обновления движка и панели).
-pub fn py_like_err(e: &ureq::Error) -> String {
+pub(crate) fn py_like_err(e: &ureq::Error) -> String {
     match e {
         ureq::Error::Status(code, resp) => {
             format!("HTTP Error {code}: {}", resp.status_text())
@@ -801,7 +789,7 @@ fn drop_partials(names: &[String]) {
 
 /// Убирает строку закачки из списка сразу (при удалении модели полоса не
 /// должна висеть в каталоге до истечения DL_SHOW_DONE).
-pub fn drop_row(app: &state::App, name: &str) {
+pub(crate) fn drop_row(app: &state::App, name: &str) {
     let mut st = dl_lock(app);
     st.rows.retain(|r| r.file != name);
 }
@@ -1088,15 +1076,49 @@ fn discover_size(app: &state::App, repo: &str, file: &str) -> u64 {
     }
 }
 
+/// Репозиторий «owner/repo» для каталога: только латиница, цифры, точка,
+/// дефис и подчёркивание, ровно один слэш. Имя уходит в URL Hugging Face
+/// (hf_tree) и в запись каталога — мусор в нём недопустим.
+fn safe_repo(s: &str) -> Option<String> {
+    let t = s.trim().trim_matches('/');
+    let mut parts = t.split('/');
+    let owner = parts.next().unwrap_or("");
+    let repo = parts.next().unwrap_or("");
+    if parts.next().is_some() || owner.is_empty() || repo.is_empty() {
+        return None;
+    }
+    let ok = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
+    };
+    if ok(owner) && ok(repo) {
+        Some(format!("{owner}/{repo}"))
+    } else {
+        None
+    }
+}
+
 /// Python: `catalog_add` — добавляет обнаруженный пак в каталог: семья
 /// определяется по имени файла, при совпадении имени выставляется save_as,
 /// запись пишется в extra-catalog.json (пак переживает перезапуск менеджера).
 /// Дубликаты того же репозитория+файла не добавляются — повторное нажатие
 /// честно отказывает.
 pub fn catalog_add(app: &state::App, p: &paths::Paths, repo: &str, file: &str) -> (bool, String) {
-    let repo = repo.trim();
-    let file = file.trim();
-    if repo.is_empty() || !file.ends_with(".basalt") {
+    // repo и file приходят из тела запроса: file — только последняя компонента
+    // (иначе «../» увёл бы save_as за пределы папки моделей), repo — «owner/repo»
+    // из безопасных символов (имя уходит в URL Hugging Face)
+    let file_owned = match fmt::safe_file_name(file) {
+        Some(n) => n,
+        None => return (false, "Некорректный пакет".into()),
+    };
+    let repo_owned = match safe_repo(repo) {
+        Some(n) => n,
+        None => return (false, "Некорректный пакет".into()),
+    };
+    let file = file_owned.as_str();
+    let repo = repo_owned.as_str();
+    if !file.ends_with(".basalt") {
         return (false, "Некорректный пакет".into());
     }
     let dup = config::catalog_entries().iter().any(|c| {
@@ -1120,7 +1142,7 @@ pub fn catalog_add(app: &state::App, p: &paths::Paths, repo: &str, file: &str) -
     // save_as: при совпадении имени — суффикс со слагем владельца репозитория
     let mut save_as = file.to_string();
     if config::catalog_entry(&save_as).is_some() {
-        let stem = file.trim_end_matches(".basalt");
+        let stem = file.strip_suffix(".basalt").unwrap_or(file);
         let rs = crate::community::repo_owner_slug(repo);
         save_as = format!("{stem}-{rs}.basalt");
         let mut i = 2;

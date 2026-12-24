@@ -19,7 +19,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 /// Python: `_desktop_file` — путь .desktop-файла ярлыка в меню приложений.
-pub fn desktop_file() -> PathBuf {
+pub(crate) fn desktop_file() -> PathBuf {
     paths::home()
         .join(".local")
         .join("share")
@@ -29,7 +29,7 @@ pub fn desktop_file() -> PathBuf {
 
 /// Python: `_windows_lnk` — путь .lnk ярлыка в меню «Пуск» Windows.
 #[cfg(windows)]
-pub fn windows_lnk() -> PathBuf {
+pub(crate) fn windows_lnk() -> PathBuf {
     let appdata = std::env::var("APPDATA")
         .unwrap_or_else(|_| format!("{}\\AppData\\Roaming", paths::home().display()));
     PathBuf::from(appdata)
@@ -67,7 +67,7 @@ fn heal_broken_icon_theme_index() {
 }
 
 /// Есть ли программа в PATH (аналог shutil.which).
-pub fn which(name: &str) -> bool {
+pub(crate) fn which(name: &str) -> bool {
     let path = std::env::var("PATH").unwrap_or_default();
     path.split(':')
         .filter(|d| !d.is_empty())
@@ -138,7 +138,7 @@ fn refresh_async() {
 /// Python: `install_desktop(remove, script)` — поставить/убрать ярлык
 /// менеджера в меню приложений. script — путь, для которого ставим ярлык
 /// (по умолчанию — сам бинарь; --install передаёт путь установленной копии).
-pub fn install_desktop(remove: bool, script: Option<&Path>) -> (bool, String) {
+pub(crate) fn install_desktop(remove: bool, script: Option<&Path>) -> (bool, String) {
     #[cfg(windows)]
     {
         let _ = script; // Windows: ярлык указывает на сам exe

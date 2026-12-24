@@ -4,6 +4,61 @@ All notable changes to Basalt Manager are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.2] — 2026-12-24
+
+### Added
+
+- **Model catalog: +9 packs (54 → 63), all seven interface languages.** Mistral 5 Nano
+  (`jesdga/Mistral-5-Nano-Basalt` — MoE 95B / ~7B active, 1M context, vision, MTP
+  drafter); DeepSeek V4.1 Flash 1214 STQ — four levels (1.75–3.25 bpw; the entry pack
+  carries v2 quality); Muse Glimmer 1.5 30B STQ PAIR1 — four levels (2.0–4.0 bpw plus
+  Attn tiers). The generator `tools/gen-catalog.py` was updated in lockstep
+  (regeneration stays idempotent); catalog cards learned the MXFP4 quantization label
+  and a «context/vision» line for the new Mistral 5 family.
+
+### Changed
+
+- **Client configs are written safely.** Config files are now written atomically
+  (temp file + rename in the same directory), so OpenCode's file watcher can no longer
+  read a half-written config. And a client config is no longer rewritten when its
+  content has not changed: every rewrite is a reload in OpenCode, and during a reload
+  a live session's model limits can fall back to defaults (context 8192 → compaction
+  budget ≈ 1k tokens → auto-compaction breaks).
+- **Windows layout: one `%LOCALAPPDATA%\Basalt` folder.** The panel program goes to
+  `manager`, the engine to `engine`, models to `models` and state (settings, logs,
+  caches, engine version archives) to `state`. There is no automatic migration from the
+  old layout (`%LOCALAPPDATA%\Basalt Manager` + `%LOCALAPPDATA%\basalt-manager` + the
+  engine in the `Basalt` root): those folders are left untouched. Models already in
+  `%LOCALAPPDATA%\Basalt\models` stay visible; reinstall the engine with the first-run
+  wizard (or move the old engine files by hand into `%LOCALAPPDATA%\Basalt\engine`).
+  Linux paths are unchanged.
+- **Uninstaller asks three questions:** delete the settings, the models folder and the
+  engine folder. Logs (`*.log` in the state folder) are always deleted without asking.
+  The root `%LOCALAPPDATA%\Basalt` folder is removed only when all three answers are
+  «Yes» (missing folders don't block it). Client configs are never touched.
+- The Models catalog shows download progress right in the row (button → «Downloading…
+  NN %», highlighted row) and the launch list offers only fully valid models.
+- Removed the redundant «Advanced» («Дополнительно») block from Settings.
+- The 1.1 audit wave (P1–P3): security hardening (path sanitisation in download and
+  delete, Host/Origin validation on the panel API), reliability (nvidia-smi under a
+  timeout; disk rates via dynamic PDH counters), fixes across the seven UI locales
+  (port-range validation, «key copied» toast by result, poll and double-click guards,
+  translations); terminal — vision preset save/load (bool/str), `models list` fit
+  tiers (fits/tight/too-big), `connect --check` with a tool-call request.
+
+### Fixed
+
+- **OpenCode auto-compaction failing with «Compaction summary reached the output token
+  limit»** — two root causes. (1) The manager wrote `limit.output: 32768` regardless
+  of `limit.context`: a model with an 8K context was asked for up to 32K output
+  tokens. `limit.output` is now a quarter of the context, clamped to 1024–32768 and
+  never above the context. (2) Client configs were rewritten on every manager event
+  and OpenCode reloaded on every rewrite: during a reload, a live session's model
+  limits could fall back to the 8192 class (budget ≈ ctx/8 → a thinking model burns
+  it → `finish_reason=length`). Fixed by the atomic writes and the unchanged-content
+  skip (see Changed). Some reloads were triggered by unrelated file activity — an
+  OpenCode bug, documented for an upstream report.
+
 ## [1.1] — 2026-12-22
 
 ### Highlights

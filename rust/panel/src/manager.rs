@@ -20,28 +20,16 @@
 //! * ветки Windows (IS_WIN) недостижимы: Rust-панель Linux-first.
 
 use crate::{dl, paths, payload, settings, state, update};
+use crate::paths::current_paths;
+use crate::util::now_f;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Минимальный размер бинаря в комплекте: бинарь панели заведомо больше
 /// мегабайта; меньше — не он.
 const KIT_BIN_MIN: usize = 1_000_000;
-
-fn now_f() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
-}
-
-fn current_paths() -> paths::Paths {
-    let root = paths::state_dir();
-    let st = settings::load(&root.join("settings.json"));
-    paths::Paths::new(&st)
-}
 
 // -------------------------------------------------------------  состояние MUPD
 
@@ -67,7 +55,7 @@ pub struct MupdState {
     pub notify: Option<Value>,
 }
 
-pub fn mupd_lock(app: &state::App) -> std::sync::MutexGuard<'_, MupdState> {
+pub(crate) fn mupd_lock(app: &state::App) -> std::sync::MutexGuard<'_, MupdState> {
     app.mupd.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -75,20 +63,9 @@ pub fn mupd_lock(app: &state::App) -> std::sync::MutexGuard<'_, MupdState> {
 
 /// Python: `_manager_gh_json` — GET к GitHub API с понятной ошибкой вместо
 /// голого HTTPError: 404 — репозиторий закрыт, 401/403 — анонимный лимит.
+/// Сам запрос (заголовки и таймаут) общий с update::gh_json — update::gh_get.
 fn gh_json_manager(url: &str) -> Result<Value, String> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(15))
-        .timeout_read(Duration::from_secs(15))
-        .build();
-    let resp = agent
-        .get(url)
-        .set(
-            "User-Agent",
-            &format!("basalt-manager/{}", state::MANAGER_VERSION),
-        )
-        .set("Accept", "application/vnd.github+json")
-        .call();
-    match resp {
+    match update::gh_get(url) {
         Ok(r) => match r.into_string() {
             Ok(body) => serde_json::from_str(&body).map_err(|e| format!("{e}")),
             Err(e) => Err(format!(
@@ -113,7 +90,7 @@ fn gh_json_manager(url: &str) -> Result<Value, String> {
 // -------------------------------------------------------------  архитектура и режим
 
 /// Python: `manager_arch` — архитектура для имён файлов релиза панели.
-pub fn manager_arch() -> String {
+pub(crate) fn manager_arch() -> String {
     payload::read_machine()
 }
 
@@ -121,7 +98,7 @@ pub fn manager_arch() -> String {
 /// «installed» (копия в ~/.local/lib) или «source» (из папки проекта). Режим
 /// решает, какой файл релиза просить и можно ли обновить копию без участия
 /// пользователя.
-pub fn manager_run_mode() -> &'static str {
+pub(crate) fn manager_run_mode() -> &'static str {
     #[cfg(windows)]
     {
         return "windows";
@@ -243,7 +220,7 @@ fn pick_asset(assets: &[Value]) -> Option<Value> {
 
 /// Python: `manager_file_kind` — назначение скачанного файла по расширению —
 /// то же, что у ассета релиза.
-pub fn file_kind(path: &str) -> Option<&'static str> {
+pub(crate) fn file_kind(path: &str) -> Option<&'static str> {
     let p = path.to_lowercase();
     if p.ends_with(".tar.gz") || p.ends_with(".tgz") || p.ends_with(".zip") {
         Some("kit")
@@ -526,7 +503,7 @@ pub fn available(app: &state::App) -> bool {
 /// Галочка «проверять обновления панели при запуске» (settings.json, ключ
 /// manager_update_check). По умолчанию выключена: авто-действия включаются
 /// явно (Python по умолчанию включал — у Basalt иначе).
-pub fn auto_check(st: &Value) -> bool {
+pub(crate) fn auto_check(st: &Value) -> bool {
     st.get("manager_update_check")
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
@@ -843,7 +820,7 @@ fn read_kit_member(src: &Path, basename: &str) -> Result<Option<Vec<u8>>, String
 /// Python: `manager_run_hint` — как запускать скачанный установщик (.sh /
 /// Setup.exe) или AppImage. Права на запуск менеджер выставляет сам, но
 /// ЗАПУСКАТЬ установщик сам не начинает: команда даётся готовой к вставке.
-pub fn run_hint(path: &Path) -> String {
+pub(crate) fn run_hint(path: &Path) -> String {
     let kind = file_kind(&path.to_string_lossy());
     match kind {
         Some("installer") => {
@@ -872,7 +849,7 @@ pub fn run_hint(path: &Path) -> String {
 /// Python: `manager_mode_hint` — что делать со скачанным файлом в этом
 /// режиме запуска — текст подсказки под карточкой (страница показывает его
 /// как есть, он с путями).
-pub fn mode_hint(mode: &str) -> String {
+pub(crate) fn mode_hint(mode: &str) -> String {
     match mode {
         "windows" => "Windows: запустите скачанный установщик (Setup.exe) — он обновит копию в системе. Модели, движок и настройки не затрагиваются.".to_string(),
         "appimage" => format!(
@@ -964,44 +941,78 @@ mod tests {
     fn выбор_ассета_по_архитектуре() {
         let own = manager_arch();
         let other = if own == "x86_64" { "aarch64" } else { "x86_64" };
-        let assets = json!([
-            {"name": format!("Basalt-manager-v1.0-{other}.tar.gz"),
-             "browser_download_url": "http://x/other.tar.gz", "size": 10},
-            {"name": format!("Basalt-manager-v1.0-{own}.tar.gz"),
-             "browser_download_url": "http://x/own.tar.gz", "size": 20},
-            {"name": "Basalt-manager-v1.0.tar.gz",
-             "browser_download_url": "http://x/generic.tar.gz", "size": 30},
-            {"name": "basalt-install.sh",
-             "browser_download_url": "http://x/install.sh", "size": 40},
-        ]);
-        let arr = assets.as_array().unwrap();
-        // чужой отброшен, свой важнее общего, комплект важнее установщика
-        let picked = pick_asset(arr).unwrap();
-        assert_eq!(picked["name"], format!("Basalt-manager-v1.0-{own}.tar.gz"));
-        assert_eq!(picked["kind"], "kit");
-        assert_eq!(picked["size"], 20);
-        // «-linux.tar.gz» конкретнее «.tar.gz»: файл с таким окончанием
-        // побеждает общий (порядок из manager_asset_kinds)
-        let assets2 = json!([
-            {"name": "Basalt-manager-v1.0.tar.gz",
-             "browser_download_url": "http://x/plain.tar.gz", "size": 1},
-            {"name": "Basalt-manager-v1.0-linux.tar.gz",
-             "browser_download_url": "http://x/linux.tar.gz", "size": 2},
-        ]);
-        let picked2 = pick_asset(assets2.as_array().unwrap()).unwrap();
-        assert_eq!(picked2["name"], "Basalt-manager-v1.0-linux.tar.gz");
-        // только чужая архитектура — ничего не годится
-        let none = pick_asset(&json!([
-            {"name": format!("Basalt-manager-v1.0-{other}.tar.gz"),
-             "browser_download_url": "http://x/other.tar.gz", "size": 1}
-        ]).as_array().unwrap());
-        assert!(none.is_none());
-        // только установщик — берётся как installer
-        let inst = pick_asset(&json!([
-            {"name": "basalt-install.sh",
-             "browser_download_url": "http://x/i.sh", "size": 7}
-        ]).as_array().unwrap()).unwrap();
-        assert_eq!(inst["kind"], "installer");
+        #[cfg(not(windows))]
+        {
+            let assets = json!([
+                {"name": format!("Basalt-manager-v1.0-{other}.tar.gz"),
+                 "browser_download_url": "http://x/other.tar.gz", "size": 10},
+                {"name": format!("Basalt-manager-v1.0-{own}.tar.gz"),
+                 "browser_download_url": "http://x/own.tar.gz", "size": 20},
+                {"name": "Basalt-manager-v1.0.tar.gz",
+                 "browser_download_url": "http://x/generic.tar.gz", "size": 30},
+                {"name": "basalt-install.sh",
+                 "browser_download_url": "http://x/install.sh", "size": 40},
+            ]);
+            let arr = assets.as_array().unwrap();
+            // чужой отброшен, свой важнее общего, комплект важнее установщика
+            let picked = pick_asset(arr).unwrap();
+            assert_eq!(picked["name"], format!("Basalt-manager-v1.0-{own}.tar.gz"));
+            assert_eq!(picked["kind"], "kit");
+            assert_eq!(picked["size"], 20);
+            // «-linux.tar.gz» конкретнее «.tar.gz»: файл с таким окончанием
+            // побеждает общий (порядок из manager_asset_kinds)
+            let assets2 = json!([
+                {"name": "Basalt-manager-v1.0.tar.gz",
+                 "browser_download_url": "http://x/plain.tar.gz", "size": 1},
+                {"name": "Basalt-manager-v1.0-linux.tar.gz",
+                 "browser_download_url": "http://x/linux.tar.gz", "size": 2},
+            ]);
+            let picked2 = pick_asset(assets2.as_array().unwrap()).unwrap();
+            assert_eq!(picked2["name"], "Basalt-manager-v1.0-linux.tar.gz");
+            // только чужая архитектура — ничего не годится
+            let none = pick_asset(&json!([
+                {"name": format!("Basalt-manager-v1.0-{other}.tar.gz"),
+                 "browser_download_url": "http://x/other.tar.gz", "size": 1}
+            ]).as_array().unwrap());
+            assert!(none.is_none());
+            // только установщик — берётся как installer
+            let inst = pick_asset(&json!([
+                {"name": "basalt-install.sh",
+                 "browser_download_url": "http://x/i.sh", "size": 7}
+            ]).as_array().unwrap()).unwrap();
+            assert_eq!(inst["kind"], "installer");
+        }
+        #[cfg(windows)]
+        {
+            let assets = json!([
+                {"name": format!("Basalt-manager-v1.0-{other}-setup.exe"),
+                 "browser_download_url": "http://x/other.exe", "size": 10},
+                {"name": format!("Basalt-manager-v1.0-{own}-setup.exe"),
+                 "browser_download_url": "http://x/own.exe", "size": 20},
+                {"name": "Basalt-manager-v1.0-setup.exe",
+                 "browser_download_url": "http://x/generic.exe", "size": 30},
+            ]);
+            let picked = pick_asset(assets.as_array().unwrap()).unwrap();
+            assert_eq!(picked["name"], format!("Basalt-manager-v1.0-{own}-setup.exe"));
+            assert_eq!(picked["kind"], "installer");
+            assert_eq!(picked["size"], 20);
+            // -windows.zip конкретнее общего .zip
+            let zips = json!([
+                {"name": "Basalt-manager-v1.0.zip",
+                 "browser_download_url": "http://x/plain.zip", "size": 1},
+                {"name": format!("Basalt-manager-v1.0-{own}-windows.zip"),
+                 "browser_download_url": "http://x/win.zip", "size": 2},
+            ]);
+            let picked_zip = pick_asset(zips.as_array().unwrap()).unwrap();
+            assert_eq!(picked_zip["name"], format!("Basalt-manager-v1.0-{own}-windows.zip"));
+            assert_eq!(picked_zip["kind"], "kit");
+            // только чужая архитектура — ничего не годится
+            let none = pick_asset(&json!([
+                {"name": format!("Basalt-manager-v1.0-{other}-setup.exe"),
+                 "browser_download_url": "http://x/other.exe", "size": 1}
+            ]).as_array().unwrap());
+            assert!(none.is_none());
+        }
     }
 
     #[test]
@@ -1088,7 +1099,12 @@ mod tests {
              копию в системе. Модели, движок и настройки не затрагиваются."
         );
         let h = run_hint(Path::new("/tmp/x/installer.sh"));
-        assert!(h.starts_with("Запустите установщик в терминале:"), "{h}");
+        if cfg!(windows) {
+            // Windows: установщик запускают двойным щелчком (UAC спросит сам)
+            assert!(h.starts_with("Запустите установщик двойным щелчком:"), "{h}");
+        } else {
+            assert!(h.starts_with("Запустите установщик в терминале:"), "{h}");
+        }
         let h = run_hint(Path::new("/tmp/x/b.appimage"));
         assert!(h.starts_with("Запустите файл:"), "{h}");
         let h = run_hint(Path::new("/tmp/x/kit.tar.gz"));

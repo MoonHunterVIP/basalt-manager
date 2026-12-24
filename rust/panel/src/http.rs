@@ -18,6 +18,7 @@
 //! здесь единицы, а изоляция паники по соединению важнее экономии тредов.
 
 use crate::{assets, clients, config, dl, fork, install, manager, paths, proc, server, settings, shortcut, state, update, versions, window};
+use crate::paths::current_paths;
 use serde_json::{json, Value};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -177,9 +178,26 @@ fn connection(mut stream: TcpStream, app: Arc<state::App>) -> std::io::Result<()
             let body = acc[head_end + 4..need].to_vec();
             acc.drain(..need);
 
+            // Безопасность: отвечаем только запросам к СВОЕМУ адресу. Host —
+            // 127.0.0.1/localhost с нашим портом (иначе DNS-rebinding: чужой
+            // дом, разрешённый в 127.0.0.1, читал бы ответы, включая /api/key);
+            // Origin — только наша страница (иначе любая веб-страница могла бы
+            // «простым» POST-ом в порт менять состояние: стоп сервера, удаление
+            // моделей). Локальная панель чужим запросам ничего не должна.
+            let port = stream.local_addr().map(|a| a.port()).unwrap_or(0);
+            if !host_ok(&headers, port) || !origin_ok(&headers, port) {
+                let keep = keep_alive(&version, &headers);
+                let resp = Resp::text(403, "Forbidden", "text/plain; charset=utf-8");
+                write_response(&mut stream, &resp, keep, false)?;
+                if !keep {
+                    return Ok(());
+                }
+                continue;
+            }
+
             let keep = keep_alive(&version, &headers);
             let resp = dispatch(&app, &method, &target, &headers, &body);
-            write_response(&mut stream, &resp, keep)?;
+            write_response(&mut stream, &resp, keep, method == "HEAD")?;
             if !keep {
                 return Ok(());
             }
@@ -225,7 +243,7 @@ fn keep_alive(version: &str, headers: &[(String, String)]) -> bool {
     version.trim_end() != "HTTP/1.0"
 }
 
-fn write_response(stream: &mut TcpStream, resp: &Resp, keep: bool) -> std::io::Result<()> {
+fn write_response(stream: &mut TcpStream, resp: &Resp, keep: bool, head: bool) -> std::io::Result<()> {
     let mut out = Vec::with_capacity(resp.body.len() + 256);
     out.extend_from_slice(format!("HTTP/1.1 {} {}\r\n", resp.code, reason(resp.code)).as_bytes());
     out.extend_from_slice(format!("Server: BasaltManager/{}\r\n", state::MANAGER_VERSION).as_bytes());
@@ -240,7 +258,11 @@ fn write_response(stream: &mut TcpStream, resp: &Resp, keep: bool) -> std::io::R
         out.extend_from_slice(b"Connection: close\r\n");
     }
     out.extend_from_slice(b"\r\n");
-    out.extend_from_slice(&resp.body);
+    // HEAD: заголовки — как у GET (Content-Length — размер тела, которое бы
+    // пришёл), но самого тела нет (так требует HTTP)
+    if !head {
+        out.extend_from_slice(&resp.body);
+    }
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
     stream.write_all(&out)?;
     stream.flush()
@@ -249,9 +271,34 @@ fn write_response(stream: &mut TcpStream, resp: &Resp, keep: bool) -> std::io::R
 fn reason(code: u16) -> &'static str {
     match code {
         200 => "OK",
+        403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
         _ => "Internal Server Error",
+    }
+}
+
+/// Host должен быть нашим адресом с нашим портом: «127.0.0.1:PORT» или
+/// «localhost:PORT» (регистр не важен). В HTTP/1.1 Host обязателен —
+/// его отсутствие считаем плохим запросом.
+fn host_ok(headers: &[(String, String)], port: u16) -> bool {
+    match header(headers, "host") {
+        Some(h) => {
+            let h = h.trim();
+            h.eq_ignore_ascii_case(&format!("127.0.0.1:{port}"))
+                || h.eq_ignore_ascii_case(&format!("localhost:{port}"))
+        }
+        None => false,
+    }
+}
+
+/// Origin браузер шлёт на чужих (cross-origin) запросах и на POST. Если он
+/// есть — это обязана быть наша страница; чужой Origin = запрос с чужой
+/// веб-страницы.
+fn origin_ok(headers: &[(String, String)], port: u16) -> bool {
+    match header(headers, "origin") {
+        None => true,
+        Some(o) => o.trim().eq_ignore_ascii_case(&format!("http://127.0.0.1:{port}")),
     }
 }
 
@@ -312,12 +359,6 @@ fn page(app: &state::App, target: &str, headers: &[(String, String)]) -> Resp {
     } else {
         Resp::html(plain.to_vec(), false)
     }
-}
-
-/// Пути по текущим настройкам (Python делает `apply_paths()` на каждый запрос).
-fn current_paths() -> paths::Paths {
-    let root = paths::state_dir();
-    paths::Paths::new(&settings::load(&root.join("settings.json")))
 }
 
 fn state_json(app: &state::App, target: &str) -> Resp {
@@ -403,10 +444,6 @@ fn api(app: &Arc<state::App>, path: &str, body: &Value) -> Resp {
         "/api/download" => {
             let file = body.get("file").and_then(|v| v.as_str()).unwrap_or("").to_string();
             lifecycle(dl::start_download(app, &file))
-        }
-        "/api/cancel-download" => {
-            // устаревший адрес: остановить всё
-            lifecycle(dl::stop_download(app, None))
         }
         "/api/pause-download" => {
             // пауза одной закачки (file): скачанное остаётся на диске,
@@ -508,6 +545,17 @@ fn api(app: &Arc<state::App>, path: &str, body: &Value) -> Resp {
                 .filter(|s| !s.is_empty())
                 .map(|s| s.to_string());
             lifecycle(clients::write(&app, target.as_deref(), &p))
+        }
+        "/api/clients-preview" => {
+            // что будет записано в конфиг приложения (адрес, модели, контекст) —
+            // ничего не пишет
+            let app = body.get("app").map(paths::body_str).unwrap_or_default();
+            let target = body
+                .get("target")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string());
+            Resp::json(&clients::preview(&app, target.as_deref(), &p), 200)
         }
         "/api/client-delete" => {
             let app = body.get("app").map(paths::body_str).unwrap_or_default();
@@ -645,7 +693,7 @@ fn civil_from_days(z0: i64) -> (i64, u32, u32) {
 
 /// Значение `?lang=…`: неизвестный или отсутствующий язык → None
 /// (Python: `lang_from_query`).
-pub fn lang_from_query(target: &str) -> Option<String> {
+pub(crate) fn lang_from_query(target: &str) -> Option<String> {
     let query = target.split_once('?')?.1;
     for pair in query.split('&') {
         let (k, v) = match pair.split_once('=') {

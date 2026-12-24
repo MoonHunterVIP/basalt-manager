@@ -9,7 +9,7 @@
 
 Обратите внимание:
 • Движок и модели не входят в установщик: при первом запуске панель предложит скачать сборку движка под вашу видеокарту, модели скачиваются в разделе «Модели».
-• При удалении панель спросит про настройки, логи и модели; движок сохраняется всегда.
+• При удалении панель спросит про настройки, модели и движок; логи удаляются всегда.
 
 ----------------------------------------
 
@@ -24,4 +24,4 @@ What happens during setup:
 
 Please note:
 • The engine and models are not part of the installer: on first launch the panel offers to download an engine build for your graphics card; models are downloaded in the "Models" section.
-• When uninstalling, the panel asks about settings, logs and models; the engine is always kept.
+• When uninstalling, the panel asks about settings, models and the engine; logs are always deleted.

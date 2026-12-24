@@ -12,11 +12,11 @@
 
 use crate::{assets, dl, fmt, hw, models, paths, settings, sha, state};
 use serde_json::{json, Map, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
 
 /// Значения KV-кэша и бит на значение (Python: `KV_BITS`). Порядок важен:
@@ -33,6 +33,36 @@ pub const KV_BITS: [(&str, f64); 7] = [
 
 pub fn is_kv(v: &str) -> bool {
     KV_BITS.iter().any(|(k, _)| *k == v)
+}
+
+/// Поддерживаемые KV-форматы по семейству модели. Движок строги: чужие
+/// значения он отвергает при старте с перечнем принятых (документация Basalt,
+/// «Context and KV cache»). None — семейство неизвестно (community-слаг):
+/// разрешены все форматы KV_BITS, конечное слово за движком.
+pub(crate) fn kv_supported(file: &str) -> Option<&'static [&'static str]> {
+    let (base, _kind) = crate::community::infer_pack_family(file);
+    match base.as_str() {
+        // Flash-Next и Qwen4-35B-A3B — один движок (qwen4exp), один список
+        "qwen4" | "qwen38-fn" => Some(&["fp16", "int8", "nvfp4", "k8v4", "k8v5"]),
+        "qwen38-27b" | "qwen36" => Some(&["fp16", "int8", "nvfp4", "k8v5"]),
+        "deepseek41" => Some(&["fp8", "fp16"]),
+        "hy4" => Some(&["fp16", "fp8", "f32"]),
+        "inkling2" => Some(&["fp16", "fp8", "int8", "nvfp4"]),
+        "ernie55" => Some(&["fp8", "fp16"]),
+        "gemma4" => Some(&["fp16", "fp8"]),
+        _ => {
+            // семейств нет в карте infer (Muse, Mistral, GLM и прочее) —
+            // определяем подстрокой имени файла
+            let low = file.to_lowercase();
+            if low.contains("mistral") {
+                Some(&["fp8", "int8"])
+            } else if low.contains("muse") {
+                Some(&["fp16", "fp8", "int8", "nvfp4"])
+            } else {
+                None
+            }
+        }
+    }
 }
 
 /// Python: `fmt_ctx` — «32768» → «32K», «1048576» → «1M».
@@ -130,7 +160,7 @@ pub fn catalog_entries() -> Vec<Value> {
 
 /// Запись каталога по имени файла на диске (Python: `CATALOG_BY_FILE.get(name)`):
 /// добавленные паки перекрывают базовый каталог (они дописаны в CATALOG позже).
-pub fn catalog_entry(name: &str) -> Option<Value> {
+pub(crate) fn catalog_entry(name: &str) -> Option<Value> {
     let p = cur_paths();
     let st = catalog_lock();
     let mut st = st;
@@ -145,14 +175,14 @@ pub fn catalog_entry(name: &str) -> Option<Value> {
 
 /// Сохраняет добавленные пакеты (только их; остальное — константа файла).
 /// Python: `_save_extra_catalog`.
-pub fn save_extra_catalog(p: &paths::Paths) {
+pub(crate) fn save_extra_catalog(p: &paths::Paths) {
     let st = catalog_lock();
     let added: Vec<&Value> = st.added.iter().collect();
     let _ = paths::write_json(&p.root.join("extra-catalog.json"), &json!(added));
 }
 
 /// Добавляет запись в каталог (вызывает `catalog_add` из dl.rs).
-pub fn catalog_push_added(entry: Value) {
+pub(crate) fn catalog_push_added(entry: Value) {
     let mut st = catalog_lock();
     st.loaded = true; // каталог уже поднят — не перечитываем файл
     st.added.push(entry);
@@ -543,6 +573,33 @@ fn model_cfg_path(models_dir: &Path, engine: &Path, name: &str) -> String {
 
 // -------------------------------------------------------------  конфиг сервера
 
+/// Контекст по умолчанию для НОВОЙ записи конфига: рекомендация
+/// state::ctx_advice — то же число, что карточка «Запуск» показывает как
+/// «рекомендуется под это железо» (оценка по KV fp16 — дефолту движка для
+/// большинства моделей). Фолбэк — физический предел пакета, затем 8192
+/// (дефолт самого движка).
+fn default_max_context(p: &paths::Paths, name: &str, reserve_mib: i64) -> i64 {
+    let mi = model_probe_cached(&p.models.join(name));
+    let mmax = mi.get("max_context").and_then(|v| v.as_i64());
+    let gpu = hw::gpu_info();
+    let vram_mib = gpu.mem_total.map(|b| (b >> 20) as i64);
+    let (_, ram_free) = hw::read_meminfo();
+    let adv = state::ctx_advice(
+        &mi,
+        vram_mib,
+        (ram_free >> 20) as i64,
+        reserve_mib,
+        "fp16",
+        0,
+        false,
+        None,
+    );
+    adv.get("recommend")
+        .and_then(|v| v.as_i64())
+        .or(mmax)
+        .unwrap_or(8192)
+}
+
 /// Python: `sync_basalt_config` — конфиг со ВСЕМИ полностью скачанными моделями:
 /// сервер Basalt отдаёт их все (роутер — запрос выбирает модель полем model),
 /// поэтому переключение модели в приложении не требует перегенерации конфигов.
@@ -611,6 +668,14 @@ pub fn sync_basalt_config(app: &state::App, p: &paths::Paths) -> Option<String> 
         }
     }
 
+    // резерв VRAM из секции engine (тот же дефолт, что и при создании секции) —
+    // для расчёта контекста по умолчанию новых записей
+    let reserve_mib = old
+        .get("engine")
+        .and_then(|e| e.get("vram-reserve-mib"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(1024);
+
     let mut entries: Vec<Value> = Vec::new();
     let mut taken: HashSet<String> = HashSet::new();
     for name in &order {
@@ -623,6 +688,19 @@ pub fn sync_basalt_config(app: &state::App, p: &paths::Paths) -> Option<String> 
                     let a = unique_alias(name, &fam, &taken);
                     e["alias"] = json!(a);
                 }
+                // легаси-контекст 8192: карточка «Запуск» такой контекст не
+                // предлагает (минимальный шаг 32K), значит это старый дефолт
+                // синхронизации, а не выбор пользователя. Поднимаем до
+                // рекомендации, если физический предел модели выше — иначе
+                // клиенты (OpenCode и другие) и дальше видят у модели 8K.
+                if e.get("max-context").and_then(|v| v.as_i64()) == Some(8192) {
+                    let phys = model_probe_cached(&p.models.join(name))
+                        .get("max_context")
+                        .and_then(|v| v.as_i64());
+                    if phys.unwrap_or(0) > 8192 {
+                        e["max-context"] = json!(default_max_context(p, name, reserve_mib));
+                    }
+                }
                 e
             }
             None => {
@@ -633,9 +711,21 @@ pub fn sync_basalt_config(app: &state::App, p: &paths::Paths) -> Option<String> 
                     e["kv"] = json!("nvfp4");
                     e["max-context"] = json!(131072);
                     e["ple-io"] = json!("direct");
-                    e["vision"] = json!("dynamic");
+                    // видение включаем только пакам с секцией vision/mmproj —
+                    // движок без неё при vision не стартует (тот же guard, что
+                    // в launch_config; заголовок .basalt уже прочитан проверкой
+                    // целостности, чтение дешёвое)
+                    if models::vision_file(&p.models.join(name)) != Some(false) {
+                        e["vision"] = json!("dynamic");
+                    }
                 } else {
-                    e["max-context"] = json!(8192);
+                    // контекст по умолчанию — та же рекомендация, что показывает
+                    // карточка «Запуск» (state::ctx_advice): самый большой шаг
+                    // KV-кэша, который помещается в бюджет этого ПК, не выше
+                    // физического предела модели. Раньше здесь всегда было
+                    // 8192 — и клиенты (OpenCode и другие) видели у модели 8K
+                    // вместо реальных сотен тысяч токенов.
+                    e["max-context"] = json!(default_max_context(p, name, reserve_mib));
                 }
                 e
             }
@@ -791,6 +881,19 @@ pub fn launch_config(app: &state::App, p: &paths::Paths, body: &Value) -> (bool,
     if !is_kv(&kv) {
         return (false, format!("Неизвестное значение kv: {kv}"));
     }
+    // движок строги к KV по семействам: чужое значение он отвергнет при
+    // старте — ловим здесь, с перечнем принятых форматов
+    if let Some(supported) = kv_supported(&sel_name) {
+        if !supported.contains(&kv.as_str()) {
+            return (
+                false,
+                format!(
+                    "Модель {sel_name} не поддерживает kv {kv} (принимает: {})",
+                    supported.join(", ")
+                ),
+            );
+        }
+    }
 
     let reserve = int_of(body.get("vram_reserve_mib"))
         .or_else(|| {
@@ -900,6 +1003,13 @@ fn model_path(p: &paths::Paths, rel: &str) -> PathBuf {
 /// (её держит движок) удалить нельзя: сначала остановите сервер или запустите
 /// другую модель. Файл, который сейчас скачивается, тоже защищён.
 pub fn delete_model(app: &state::App, p: &paths::Paths, name: &str) -> (bool, String) {
+    // имя приходит из тела запроса: оставляем только последнюю компоненту,
+    // чтобы «../» не вывело нас за пределы папки моделей
+    let safe_name = match fmt::safe_file_name(name) {
+        Some(n) => n,
+        None => return (false, "Некорректное имя модели".into()),
+    };
+    let name = safe_name.as_str();
     let path = p.models.join(name);
     if models::running_model_file(p).as_deref() == Some(name) {
         return (
@@ -1139,7 +1249,7 @@ fn write_key_file(path: &Path, key: &str) {
 /// Python: `model_info` — свойства основной модели (первая в конфиге); кэш по
 /// пути+размеру+mtime — заголовок читается мгновенно, но на каждый опрос
 /// состояния это не нужно.
-pub fn model_info(p: &paths::Paths, config: &Value) -> Option<Value> {
+pub(crate) fn model_info(p: &paths::Paths, config: &Value) -> Option<Value> {
     let rel = config
         .get("models")
         .and_then(|v| v.as_array())?
@@ -1175,6 +1285,43 @@ pub fn model_info(p: &paths::Paths, config: &Value) -> Option<Value> {
         &json!({"path": path.to_string_lossy(), "size": size, "mtime": mtime, "info": info}),
     );
     Some(info)
+}
+
+/// Кэш проб модели в памяти: путь → (размер, mtime, характеристики).
+fn probe_cache() -> &'static Mutex<HashMap<String, (i64, i64, Value)>> {
+    static C: OnceLock<Mutex<HashMap<String, (i64, i64, Value)>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// [`model_probe`] с кэшем в памяти (ключ — путь, инвалидация — размер и mtime).
+/// Нужен для совета контекста по КАЖДОЙ установленной модели: без кэша каждый
+/// снимок состояния (раз в секунду) читал бы заголовки всех паков. Для
+/// отсутствующего/нечитаемого файла — `{"max_context": null, "kv_bpt": {}}`.
+pub(crate) fn model_probe_cached(path: &Path) -> Value {
+    let Ok(md) = fs::metadata(path) else {
+        return json!({"max_context": Value::Null, "kv_bpt": {}});
+    };
+    let size = md.len() as i64;
+    let mtime = md
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let key = path.to_string_lossy().into_owned();
+    {
+        let c = probe_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((s, mt, info)) = c.get(&key) {
+            if *s == size && *mt == mtime {
+                return info.clone();
+            }
+        }
+    }
+    let info = model_probe(path);
+    if let Ok(mut c) = probe_cache().lock() {
+        c.insert(key, (size, mtime, info.clone()));
+    }
+    info
 }
 
 /// Из секции `meta` контейнера читаем JSON-метаданные (Python: `_basalt_meta`
@@ -1345,6 +1492,9 @@ mod tests {
     /// настройки движка и уже уникальные алиасы.
     #[test]
     fn уникальные_алиасы_при_старте() {
+        let _lock = paths::TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let list = json!([
             {"model": "models/Qwen4-35B-A3B-STQ-2.750bpw-12GB.basalt", "alias": "qwen4"},
             {"model": "models/Qwen4-35B-A3B-NVFP4.basalt", "alias": "qwen4"},
@@ -1365,6 +1515,9 @@ mod tests {
         p.engine = dir.clone();
         p.models = dir.join("models");
         p.config = dir.join("basalt_config.json");
+        // settings — тоже в песочнице: ensure_unique_aliases зовёт auto_refresh,
+        // и он не должен читать настоящий settings.json с client_auto.
+        p.settings = dir.join("settings.json");
         paths::write_json(
             &p.config,
             &json!({
@@ -1384,10 +1537,14 @@ mod tests {
 
     #[test]
     fn путь_модели_в_конфиге() {
+        // Сравниваем пути, а не строки: на Windows разделитель — обратный слеш.
         let eng = Path::new("/home/u/Basalt");
         assert_eq!(model_cfg_path(&eng.join("models"), eng, "m.basalt"), "models/m.basalt");
         assert_eq!(model_cfg_path(eng, eng, "m.basalt"), "m.basalt");
-        assert_eq!(model_cfg_path(Path::new("/data/models"), eng, "m.basalt"), "/data/models/m.basalt");
+        assert_eq!(
+            Path::new(&model_cfg_path(Path::new("/data/models"), eng, "m.basalt")),
+            Path::new("/data/models").join("m.basalt")
+        );
     }
 
     #[test]

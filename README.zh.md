@@ -99,8 +99,8 @@
 
 - **检查不是一次性的。** 首次安装、每次管理器启动以及每次安装或启动引擎前
   都会验证显卡。
-- **引擎文件夹只能整体迁移。** 所有构建位于 `~/Basalt`（Windows 为
-  `%LOCALAPPDATA%\Basalt`）；模型文件夹是独立的——切换版本或分支不影响模型
+- **引擎文件夹只能整体迁移。** Linux 上所有构建位于 `~/Basalt`；Windows 上位于
+  `%LOCALAPPDATA%\Basalt\engine`；模型文件夹（`%LOCALAPPDATA%\Basalt\models`）是独立的——切换版本或分支不影响模型
   和设置。
 - **如果更换了显卡**，管理器显示文件夹中保存的是其他架构的构建，«运行»按钮
   变为不可用，并提议安装适配您显卡的引擎。«跳过»按钮只是关闭警告——启动仍然
@@ -189,11 +189,11 @@ basalt-manager-panel [--port PORT] [--lang LANG] [--no-browser] [--no-tray]
 | `--install` | 在系统中安装副本（~/.local：快捷方式、启动器） |
 | `--install --autostart` | 安装 + 登录时启动（托盘） |
 | `--install --launch` | 安装 + 立即启动面板 |
-| `--uninstall` | 移除已安装的副本（引擎和模型保留） |
-| `--uninstall --purge` | 同时设置和日志 |
-| `--uninstall --models` | 同时模型文件夹 |
-| `--uninstall --engine` | 同时引擎文件夹及其全部内容（+%TEMP% 中的 vision 缓存） |
-| `--uninstall --full` | 彻底清除（设置、日志、模型、引擎），无需确认 |
+| `--uninstall` | 移除已安装的副本（保留引擎和模型；日志始终删除） |
+| `--uninstall --purge` | 同时删除设置 |
+| `--uninstall --models` | 同时删除模型文件夹 |
+| `--uninstall --engine` | 同时删除引擎文件夹及其全部内容（+%TEMP% 中的 vision 缓存） |
+| `--uninstall --full` | 彻底清除（设置、模型、引擎；日志始终删除），无需确认 |
 
 如果端口被另一个管理器实例占用——打开运行中的面板；如果被其他程序占用——
 管理器报告并退出。
@@ -218,13 +218,15 @@ basalt-manager-panel [--port PORT] [--lang LANG] [--no-browser] [--no-tray]
 
 | 内容 | Linux | Windows |
 | --- | --- | --- |
-| 面板状态（设置、日志、缓存） | `~/.local/share/basalt-manager` | `%LOCALAPPDATA%\basalt-manager` |
-| 引擎（构建、启动脚本） | `~/Basalt` | `%LOCALAPPDATA%\Basalt` |
+| 面板程序 | `~/.local/lib/basalt-manager`（已安装副本） | `%LOCALAPPDATA%\Basalt\manager` |
+| 面板状态（设置、日志、缓存） | `~/.local/share/basalt-manager` | `%LOCALAPPDATA%\Basalt\state` |
+| 引擎（构建、启动脚本） | `~/Basalt` | `%LOCALAPPDATA%\Basalt\engine` |
 | 模型（默认） | `~/Basalt/models` | `%LOCALAPPDATA%\Basalt\models` |
 | 引擎版本归档 | 面板状态中 | 面板状态中 |
 
-引擎和模型文件夹可在设置中（«文件夹»）迁移：迁移模型会将文件复制到新磁盘并
-检查完整性。面板状态由二进制文件、已安装副本和 AppImage 共享。
+在 Windows 上，所有内容都位于同一个 `%LOCALAPPDATA%\Basalt` 文件夹下（`manager`、`engine`、`models`、`state`）。引擎和模型文件夹可在设置中（«存储»）迁移：迁移模型会将文件复制到新磁盘并检查完整性。面板状态由二进制文件、已安装副本和 AppImage 共享。
+
+> **从旧版 Windows 布局升级（不会自动迁移）。** 以前的版本将设置和日志放在 `%LOCALAPPDATA%\basalt-manager`，把引擎直接放在 `%LOCALAPPDATA%\Basalt` 中。这些文件夹保持原样，不会自动迁移。模型本来就在 `%LOCALAPPDATA%\Basalt\models`，因此仍可见；请用首次运行向导重新安装引擎（或手动把旧引擎文件移到 `%LOCALAPPDATA%\Basalt\engine`），不再需要后手动删除旧的 `%LOCALAPPDATA%\basalt-manager` 和 `Basalt` 根目录中的旧引擎文件。Linux 路径未变。
 
 ## 更新
 

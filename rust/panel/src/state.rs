@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
-pub const MANAGER_VERSION: &str = "1.1";
+pub const MANAGER_VERSION: &str = "1.2";
 pub const MANAGER_REPO: &str = "MoonHunterVIP/basalt-manager";
 pub const NET_HOST_LOCAL: &str = "127.0.0.1";
 /// Байт в MiB — делить удобнее одной константой, чем сдвигом float.
@@ -79,14 +79,14 @@ impl App {
 }
 
 /// Текущий язык: `--lang` → настройка `ui_lang` → ru (Python: `current_lang`).
-pub fn current_lang(app: &App, st: &Value) -> String {
+pub(crate) fn current_lang(app: &App, st: &Value) -> String {
     settings::current_lang(st, app.lang_override.as_deref())
 }
 
 /// Значения контекста для списка и рекомендация под это железо (Python:
 /// `ctx_advice`). Бюджет — сколько MiB можно отдать под KV-кэш.
 #[allow(clippy::too_many_arguments)]
-pub fn ctx_advice(
+pub(crate) fn ctx_advice(
     mi: &Value,
     vram_total_mib: Option<i64>,
     ram_free_mib: i64,
@@ -150,7 +150,7 @@ pub fn ctx_advice(
 }
 
 /// Короткое имя лончера для сообщений («run.sh» и т.п.).
-pub fn launcher_desc(p: &paths::Paths) -> String {
+pub(crate) fn launcher_desc(p: &paths::Paths) -> String {
     #[cfg(windows)]
     {
         // Python: cmd[0] == "cmd" → имя run.bat/run.cmd; иначе bin\basalt.exe
@@ -235,7 +235,7 @@ pub fn log_tail_lines(log: &Path, limit: usize) -> String {
 }
 
 /// Что делать при закрытии нативного окна: «tray» (по умолчанию) или «quit».
-pub fn window_close_mode(st: &Value) -> &'static str {
+pub(crate) fn window_close_mode(st: &Value) -> &'static str {
     match st.get("window_close").and_then(|v| v.as_str()).unwrap_or("").trim().to_lowercase().as_str() {
         "quit" => "quit",
         _ => "tray",
@@ -359,6 +359,52 @@ pub fn snapshot(app: &App, lang: Option<&str>) -> Value {
         running,
         engine_mib,
     );
+    // Установленные модели (подняты наверх: нужны и для совета по моделям, и в
+    // раздел «models» снимка).
+    let installed_list = models::installed(app, &p, &config, &lang);
+    // Совет карточки «Запуск» по КАЖДОЙ модели: список контекста и рекомендация
+    // строятся из физического предела (max_context) и kv самой модели, а не из
+    // первой записи конфига. Старый баг: при переключении на Qwen3.8-FN
+    // (потолок 262K) в списке контекста висели размеры Qwen4 до 1M. UI берёт
+    // advice выбранной модели по имени файла (launch.advice_by_model).
+    let running_name = installed_list
+        .iter()
+        .find(|m| m.get("running").and_then(|v| v.as_bool()).unwrap_or(false))
+        .and_then(|m| m.get("name").and_then(|v| v.as_str()))
+        .map(|s| s.to_string());
+    let mut advice_by_model = serde_json::Map::new();
+    for m in &installed_list {
+        let Some(name) = m.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let mi_m = crate::config::model_probe_cached(&p.models.join(name));
+        let kv_m = m
+            .get("kv")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("nvfp4")
+            .to_string();
+        let ctx_m = m.get("ctx").and_then(|v| v.as_i64()).unwrap_or(0);
+        let is_loaded = running_name.as_deref() == Some(name);
+        let mut adv = ctx_advice(
+            &mi_m,
+            vram_mib,
+            (ram_free >> 20) as i64,
+            reserve,
+            &kv_m,
+            ctx_m,
+            is_loaded,
+            if is_loaded { engine_mib } else { None },
+        );
+        // KV-форматы, доступные этой модели (движок строги по семействам):
+        // карточка «Запуск» фильтрует сегмент KV по этому списку
+        let kv_opts: Vec<&str> = match crate::config::kv_supported(name) {
+            Some(v) => v.to_vec(),
+            None => crate::config::KV_BITS.iter().map(|(k, _)| *k).collect(),
+        };
+        adv["kv_options"] = json!(kv_opts);
+        advice_by_model.insert(name.to_string(), adv);
+    }
 
     // нужен ли перезапуск сервера: снимок сети на момент запуска vs текущий
     let snap_net = paths::read_json(&p.net_at_start);
@@ -425,8 +471,9 @@ pub fn snapshot(app: &App, lang: Option<&str>) -> Value {
         "launch": {"file": launch_file, "alias": alias,
                    "ctx": if cur_ctx != 0 { json!(cur_ctx) } else { Value::Null },
                    "kv": kv, "reserve_mib": reserve, "ram_reserve_mib": ram_reserve,
-                   "pool_workers": pool_workers, "advice": advice},
-        "models": {"installed": models::installed(app, &p, &config, &lang),
+                   "pool_workers": pool_workers, "advice": advice,
+                   "advice_by_model": Value::Object(advice_by_model)},
+        "models": {"installed": installed_list,
                    "catalog": catalog(&lang),
                    "dl": dl::dl_rows(app), "updates": models_updates},
         "engine": engine,
@@ -435,7 +482,10 @@ pub fn snapshot(app: &App, lang: Option<&str>) -> Value {
         "manager_update": manager_update,
         "versions": versions,
         "clients": crate::clients::state(&st),
-        "client_auto": st.get("client_auto").and_then(|v| v.as_bool()).unwrap_or(false),
+        // автоперегенерация конфигов клиентов ВКЛЮЧЕНА по умолчанию: запись
+        // сделали один раз — дальше менеджер сам обновляет эти конфиги на
+        // события (закачка, запуск, сеть). Обновляются только уже записанные.
+        "client_auto": st.get("client_auto").and_then(|v| v.as_bool()).unwrap_or(true),
         "shortcut": desktop_installed(),
         // Python: "is_windows": IS_WIN — UI показывает строку ярлыка своей ОС
         "is_windows": cfg!(windows),
@@ -468,7 +518,7 @@ fn state_cache() -> &'static Mutex<(u64, f64, Option<String>, Value)> {
 /// Пометить снимок устаревшим: следующий /api/state соберёт его заново.
 /// Вызывается после любого POST — страница должна сразу увидеть результат
 /// действия, а не копию возрастом до пары секунд.
-pub fn invalidate() {
+pub(crate) fn invalidate() {
     if let Ok(mut c) = state_cache().lock() {
         c.0 += 1;
         c.1 = 0.0;
@@ -477,7 +527,7 @@ pub fn invalidate() {
 
 /// Снимок для GET /api/state: свежая кэш-копия, если есть, иначе сборка
 /// с сохранением в кэш. `lang` — из `?lang=`, иначе текущий (внутри snapshot()).
-pub fn snapshot_cached(app: &App, lang: Option<&str>) -> Value {
+pub(crate) fn snapshot_cached(app: &App, lang: Option<&str>) -> Value {
     let (gen, hit) = {
         let c = state_cache().lock().unwrap_or_else(|e| e.into_inner());
         let fresh = c.1 != 0.0

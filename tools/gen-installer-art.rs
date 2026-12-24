@@ -346,7 +346,7 @@ fn main() {
         "\n",
         "Обратите внимание:\n",
         "• Движок и модели не входят в установщик: при первом запуске панель предложит скачать сборку движка под вашу видеокарту, модели скачиваются в разделе «Модели».\n",
-        "• При удалении панель спросит про настройки, логи и модели; движок сохраняется всегда.\n",
+        "• При удалении панель спросит про настройки, модели и движок; логи удаляются всегда.\n",
     ];
     let en = [
         "Basalt Manager — a control panel for the local Basalt LLM server.\n",
@@ -360,7 +360,7 @@ fn main() {
         "\n",
         "Please note:\n",
         "• The engine and models are not part of the installer: on first launch the panel offers to download an engine build for your graphics card; models are downloaded in the \"Models\" section.\n",
-        "• When uninstalling, the panel asks about settings, logs and models; the engine is always kept.\n",
+        "• When uninstalling, the panel asks about settings, models and the engine; logs are always deleted.\n",
     ];
     let mut body = String::new();
     for text in ru.iter() {

@@ -47,7 +47,8 @@ def human(n: int, lang: str) -> str:
 # ------------------------------------------------------- размеры экспертов
 # Архитектуры базовых моделей (config.json на Hugging Face):
 #   Qwen4-35B-A3B / Qwen3.6-35B-A3B: 40 слоёв × 256 экспертов × 3 × 2048 × 512
-#   DeepSeek-V4.1-Flash-1017:        40 × 384 × 3 × 5120 × 2304
+#   DeepSeek-V4.1-Flash-1017/1214:   40 × 384 × 3 × 5120 × 2304
+#   Mistral 5 Nano:                  29 слоёв экспертов (28 MoE + MTP) × 512 × 2 × 768 × 4096
 #   Inkling-2-Mini:                  слои 0–19 (128 × 3 × 2304 × 1152, NVFP4)
 #                                    + слои 20–23 (MXFP8)
 #   Gemma-4-26B-A4B:                 30 × 128 × 3 × 2816 × 704
@@ -103,6 +104,16 @@ EXPERT_BYTES = {
     "DeepSeek-V4.1-Flash-1017-UD-IQ1_M.basalt": round(DS_EXP_PARAMS * 2.30 / 8),
     "DeepSeek-V4.1-Flash-1017-UD-IQ2_XXS.basalt": round(DS_EXP_PARAMS * 2.45 / 8),
     "DeepSeek-V4.1-Flash-1017-NVFP4.basalt": round(DS_EXP_PARAMS * 4.5 / 8),
+    # DeepSeek-V4.1-Flash-1214 STQ — оценка: DS_EXP_PARAMS × bpw / 8 (та же
+    # архитектура экспертов, что у 1017; сверено с «Loaded» в
+    # docs/model-file/deepseek.md: trunk укладывается в ±11 GiB)
+    "DeepSeek-V4.1-Flash-1214-STQ-1.750bpw-v2.basalt": round(DS_EXP_PARAMS * 1.750 / 8),
+    "DeepSeek-V4.1-Flash-1214-STQ-2.250bpw.basalt": round(DS_EXP_PARAMS * 2.250 / 8),
+    "DeepSeek-V4.1-Flash-1214-STQ-2.750bpw.basalt": round(DS_EXP_PARAMS * 2.750 / 8),
+    "DeepSeek-V4.1-Flash-1214-STQ-3.250bpw.basalt": round(DS_EXP_PARAMS * 3.250 / 8),
+    # Mistral 5 Nano (MXFP4 4.25 bpw) — оценка из конфигурации: 29 слоёв
+    # экспертов (28 MoE + MTP) × 512 × 2 × 768 × 4096
+    "Mistral-5-Nano-Preview-MXFP4.basalt": round(29 * 512 * 2 * 768 * 4096 * 4.25 / 8),
     # Hy4 — разбивка компонентов README jesdga (routed experts, GB)
     "Hy4-flash-NVFP4.basalt": 83_600_000_000,
     # Inkling-2-Mini — оценка: слои 0–19 NVFP4 + слои 20–23 MXFP8
@@ -139,6 +150,12 @@ DENSE_FILES = {
     "Qwen3.8-27B-Uncensored-NVFP4.basalt",
     "Gemma-4-12B-it-F8.basalt",
     "Gemma-4-31B-it-NVFP4-F8.basalt",
+    "Muse-Glimmer-1.5-30B-NVFP4.basalt",
+    # Muse Glimmer STQ PAIR1 — плотные (без экспертов), 4 уровня Attn
+    "Muse-Glimmer-1.5-30B-STQ-2.00bpw-Attn2.50.basalt",
+    "Muse-Glimmer-1.5-30B-STQ-2.50bpw-Attn3.00.basalt",
+    "Muse-Glimmer-1.5-30B-STQ-3.00bpw-Attn3.50.basalt",
+    "Muse-Glimmer-1.5-30B-STQ-3.50bpw-Attn4.00.basalt",
 }
 
 # ---------------------------------------------------------------- заметки
@@ -218,6 +235,15 @@ REQ_1M = {
     "ko": "컨텍스트 1M.",
     "tr": "1M bağlam.",
     "zh": "上下文1M。",
+}
+REQ_1M_IMG = {
+    "ru": "Контекст 1M, vision (картинки).",
+    "en": "1M context, vision (images).",
+    "es": "Contexto de 1M, visión (imágenes).",
+    "it": "Contesto 1M, visione (immagini).",
+    "ko": "컨텍스트 1M, 비전(이미지).",
+    "tr": "1M bağlam, vizyon (görüntüler).",
+    "zh": "上下文1M，视觉（图片）。",
 }
 REQ_1M_SERVER = {
     "ru": "Контекст 1M; серверное железо.",
@@ -549,6 +575,183 @@ NEW_ENTRIES = [
         },
         "warn": NONE,
     },
+    # ---- Muse Glimmer 1.5 30B (official jesdga pack, dense NVFP4)
+    # Ada-совместим (docs/models/museglimmer.md: W4A4 widens NVFP4 for FP16
+    # tensor cores; 12 GiB card + mapped RAM documented). Проходит условие
+    # «запускается на ПК пользователя»: dense, 14.6 GiB весов + spill в RAM.
+    {
+        "repo": "jesdga/Muse-Glimmer-1.5-Basalt",
+        "file": "Muse-Glimmer-1.5-30B-NVFP4.basalt",
+        "bytes": 19307681408,
+        "family": "museglimmer", "base": "museglimmer", "kind": "original",
+        "desc": {
+            "ru": "Плотная модель Meta Glimmer (30B): текст, картинки и видео, drafter DFlash 2.",
+            "en": "Meta's dense Glimmer model (30B): text, images and video, DFlash 2 drafter.",
+            "es": "Modelo denso de Meta Glimmer (30B): texto, imágenes y vídeo, drafter DFlash 2.",
+            "it": "Modello denso di Meta Glimmer (30B): testo, immagini e video, drafter DFlash 2.",
+            "ko": "Meta Glimmer 조밀 모델 (30B): 텍스트, 이미지, 비디오, DFlash 2 드래프터.",
+            "tr": "Meta Glimmer yoğun modeli (30B): metin, görüntü ve video, DFlash 2 drafter.",
+            "zh": "Meta Glimmer 密集模型（30B）：文本、图像和视频，DFlash 2 drafter。",
+        },
+        "req": REQ_1M,
+        "warn": NONE,
+    },
+    # ---- Mistral 5 Nano (MoE 95B, ~7B активных; MXFP4; MTP-драфтер; vision)
+    {
+        "repo": "jesdga/Mistral-5-Nano-Basalt",
+        "file": "Mistral-5-Nano-Preview-MXFP4.basalt",
+        "bytes": 59214119810,
+        "family": "mistral5", "base": "mistral5", "kind": "original",
+        "desc": {
+            "ru": "MoE-модель Mistral 5 Nano (95B, ~7B активных): текст и картинки, MTP-драфтер.",
+            "en": "Mistral 5 Nano MoE model (95B, ~7B active): text and images, MTP drafter.",
+            "es": "Modelo MoE Mistral 5 Nano (95B, ~7B activos): texto e imágenes, drafter MTP.",
+            "it": "Modello MoE Mistral 5 Nano (95B, ~7B attivi): testo e immagini, drafter MTP.",
+            "ko": "Mistral 5 Nano MoE 모델 (95B, 활성 ~7B): 텍스트와 이미지, MTP 드래프터.",
+            "tr": "Mistral 5 Nano MoE modeli (95B, ~7B etkin): metin ve görüntüler, MTP drafter.",
+            "zh": "Mistral 5 Nano MoE 模型（95B，~7B 激活）：文本和图片，MTP drafter。",
+        },
+        "req": REQ_1M_IMG,
+        "warn": NONE,
+    },
+    # ---- DeepSeek V4.1 Flash 1214 STQ (4 уровня; у младшего версия v2)
+    {
+        "repo": "florian862-art/DeepSeek-V4.1-Flash-1214-STQ-Basalt",
+        "file": "DeepSeek-V4.1-Flash-1214-STQ-1.750bpw-v2.basalt",
+        "bytes": 300093740257,
+        "family": "deepseek41", "base": "deepseek41", "kind": "original",
+        "desc": {
+            "ru": "Умная квантизация (STQ), входной уровень линейки DeepSeek STQ; версия v2 — качество выше, чем у v1.",
+            "en": "Smart quantization (STQ), the entry tier of the DeepSeek STQ line; v2 — higher quality than v1.",
+            "es": "Cuantización inteligente (STQ), el nivel de entrada de la línea DeepSeek STQ; v2 — mayor calidad que v1.",
+            "it": "Cuantizzazione intelligente (STQ), il livello d'ingresso della linea DeepSeek STQ; v2 — qualità superiore a v1.",
+            "ko": "STQ 양자화, DeepSeek STQ 라인업 엔트리 레벨; v2 — v1보다 높은 품질.",
+            "tr": "STQ kuantalaması, DeepSeek STQ serisinin giriş seviyesi; v2 — v1'den yüksek kalite.",
+            "zh": "智能量化（STQ），DeepSeek STQ 系列入门级；v2——质量高于 v1。",
+        },
+        "req": REQ_1M_IMG,
+        "warn": NONE,
+    },
+    {
+        "repo": "florian862-art/DeepSeek-V4.1-Flash-1214-STQ-Basalt",
+        "file": "DeepSeek-V4.1-Flash-1214-STQ-2.250bpw.basalt",
+        "bytes": 334067602651,
+        "family": "deepseek41", "base": "deepseek41", "kind": "original",
+        "desc": {
+            "ru": "Умная квантизация (STQ), средний уровень линейки DeepSeek STQ.",
+            "en": "Smart quantization (STQ), the middle tier of the DeepSeek STQ line.",
+            "es": "Cuantización inteligente (STQ), el nivel medio de la línea DeepSeek STQ.",
+            "it": "Cuantizzazione intelligente (STQ), il livello medio della linea DeepSeek STQ.",
+            "ko": "STQ 양자화, DeepSeek STQ 라인업 중급 레벨.",
+            "tr": "STQ kuantalaması, DeepSeek STQ serisinin orta seviyesi.",
+            "zh": "智能量化（STQ），DeepSeek STQ 系列中等水平。",
+        },
+        "req": REQ_1M_IMG,
+        "warn": NONE,
+    },
+    {
+        "repo": "florian862-art/DeepSeek-V4.1-Flash-1214-STQ-Basalt",
+        "file": "DeepSeek-V4.1-Flash-1214-STQ-2.750bpw.basalt",
+        "bytes": 368041465051,
+        "family": "deepseek41", "base": "deepseek41", "kind": "original",
+        "desc": {
+            "ru": "Умная квантизация (STQ), уровень выше среднего линейки DeepSeek STQ.",
+            "en": "Smart quantization (STQ), the upper-middle tier of the DeepSeek STQ line.",
+            "es": "Cuantización inteligente (STQ), el nivel medio-alto de la línea DeepSeek STQ.",
+            "it": "Cuantizzazione intelligente (STQ), il livello medio-alto della linea DeepSeek STQ.",
+            "ko": "STQ 양자화, DeepSeek STQ 라인업 상급 레벨.",
+            "tr": "STQ kuantalaması, DeepSeek STQ serisinin orta-üst seviyesi.",
+            "zh": "智能量化（STQ），DeepSeek STQ 系列中上水平。",
+        },
+        "req": REQ_1M_IMG,
+        "warn": NONE,
+    },
+    {
+        "repo": "florian862-art/DeepSeek-V4.1-Flash-1214-STQ-Basalt",
+        "file": "DeepSeek-V4.1-Flash-1214-STQ-3.250bpw.basalt",
+        "bytes": 402015327451,
+        "family": "deepseek41", "base": "deepseek41", "kind": "original",
+        "desc": {
+            "ru": "Умная квантизация (STQ), флагман линейки DeepSeek STQ — качество выше, чем у младших квантов.",
+            "en": "Smart quantization (STQ), the flagship of the DeepSeek STQ line — higher quality than the lower quants.",
+            "es": "Cuantización inteligente (STQ), el insignia de la línea DeepSeek STQ — calidad superior a los cuantizados inferiores.",
+            "it": "Cuantizzazione intelligente (STQ), il fiore all'occhiello della linea DeepSeek STQ — qualità superiore alle quantizzazioni inferiori.",
+            "ko": "STQ 양자화, DeepSeek STQ 라인업 플래스그십 — 하위 양자화보다 높은 품질.",
+            "tr": "STQ kuantalaması, DeepSeek STQ serisinin amiral gemisi — alt kuantamalardan yüksek kalite.",
+            "zh": "智能量化（STQ），DeepSeek STQ 系列旗舰——质量高于较低量化。",
+        },
+        "req": REQ_1M_IMG,
+        "warn": NONE,
+    },
+    # ---- Muse Glimmer 1.5 30B STQ PAIR1 (плотные; 4 уровня Attn)
+    {
+        "repo": "florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt",
+        "file": "Muse-Glimmer-1.5-30B-STQ-2.00bpw-Attn2.50.basalt",
+        "bytes": 11735059552,
+        "family": "museglimmer", "base": "museglimmer", "kind": "original",
+        "desc": {
+            "ru": "Плотная модель Meta Glimmer (30B), STQ-квантизация, входной уровень линейки.",
+            "en": "Meta's dense Glimmer model (30B), STQ quantization, the entry tier of the line.",
+            "es": "Modelo denso de Meta Glimmer (30B), cuantización STQ, el nivel de entrada de la línea.",
+            "it": "Modello denso di Meta Glimmer (30B), quantizzazione STQ, il livello d'ingresso della linea.",
+            "ko": "Meta Glimmer 조밀 모델 (30B), STQ 양자화, 라인업 엔트리 레벨.",
+            "tr": "Meta Glimmer yoğun modeli (30B), STQ kuantalaması, serinin giriş seviyesi.",
+            "zh": "Meta Glimmer 密集模型（30B），STQ 量化，系列入门级。",
+        },
+        "req": REQ_1M,
+        "warn": NONE,
+    },
+    {
+        "repo": "florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt",
+        "file": "Muse-Glimmer-1.5-30B-STQ-2.50bpw-Attn3.00.basalt",
+        "bytes": 13305826627,
+        "family": "museglimmer", "base": "museglimmer", "kind": "original",
+        "desc": {
+            "ru": "Плотная модель Meta Glimmer (30B), STQ-квантизация — уровень для карт 12 ГБ.",
+            "en": "Meta's dense Glimmer model (30B), STQ quantization — the tier for 12 GB cards.",
+            "es": "Modelo denso de Meta Glimmer (30B), cuantización STQ — el nivel para tarjetas de 12 GB.",
+            "it": "Modello denso di Meta Glimmer (30B), quantizzazione STQ — il livello per schede da 12 GB.",
+            "ko": "Meta Glimmer 조밀 모델 (30B), STQ 양자화 — 12 GB 카드 레벨.",
+            "tr": "Meta Glimmer yoğun modeli (30B), STQ kuantalaması — 12 GB kartlar seviyesi.",
+            "zh": "Meta Glimmer 密集模型（30B），STQ 量化——12 GB 显卡级别。",
+        },
+        "req": REQ_1M,
+        "warn": NONE,
+    },
+    {
+        "repo": "florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt",
+        "file": "Muse-Glimmer-1.5-30B-STQ-3.00bpw-Attn3.50.basalt",
+        "bytes": 14878690804,
+        "family": "museglimmer", "base": "museglimmer", "kind": "original",
+        "desc": {
+            "ru": "Плотная модель Meta Glimmer (30B), STQ-квантизация — оптимальный уровень для карт 16 ГБ.",
+            "en": "Meta's dense Glimmer model (30B), STQ quantization — the optimal tier for 16 GB cards.",
+            "es": "Modelo denso de Meta Glimmer (30B), cuantización STQ — el nivel óptimo para tarjetas de 16 GB.",
+            "it": "Modello denso di Meta Glimmer (30B), quantizzazione STQ — il livello ottimale per schede da 16 GB.",
+            "ko": "Meta Glimmer 조밀 모델 (30B), STQ 양자화 — 16 GB 카드에 최적의 레벨.",
+            "tr": "Meta Glimmer yoğun modeli (30B), STQ kuantalaması — 16 GB kartlar için optimal seviye.",
+            "zh": "Meta Glimmer 密集模型（30B），STQ 量化——16 GB 显卡的最优级别。",
+        },
+        "req": REQ_1M,
+        "warn": NONE,
+    },
+    {
+        "repo": "florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt",
+        "file": "Muse-Glimmer-1.5-30B-STQ-3.50bpw-Attn4.00.basalt",
+        "bytes": 16449457670,
+        "family": "museglimmer", "base": "museglimmer", "kind": "original",
+        "desc": {
+            "ru": "Плотная модель Meta Glimmer (30B), STQ-квантизация: флагман — качество выше NVFP4 при меньшем файле.",
+            "en": "Meta's dense Glimmer model (30B), STQ quantization: the flagship — higher quality than NVFP4 with a smaller file.",
+            "es": "Modelo denso de Meta Glimmer (30B), cuantización STQ: el insignia — calidad superior a NVFP4 con un archivo más pequeño.",
+            "it": "Modello denso di Meta Glimmer (30B), quantizzazione STQ: il fiore all'occhiello — qualità superiore a NVFP4 con un file più piccolo.",
+            "ko": "Meta Glimmer 조밀 모델 (30B), STQ 양자화: 플래스그십 — NVFP4보다 높은 품질, 더 작은 파일.",
+            "tr": "Meta Glimmer yoğun modeli (30B), STQ kuantalaması: amiral gemisi — NVFP4'ten yüksek kalite, daha küçük dosya.",
+            "zh": "Meta Glimmer 密集模型（30B），STQ 量化：旗舰——质量高于 NVFP4，文件更小。",
+        },
+        "req": REQ_1M,
+        "warn": NONE,
+    },
 ]
 
 FAMILY_RU = {
@@ -561,6 +764,8 @@ FAMILY_RU = {
     "inkling2": "Inkling 2 Mini",
     "ernie55": "ERNIE 5.5 Flash",
     "gemma4": "Gemma 4",
+    "museglimmer": "Muse Glimmer 1.5",
+    "mistral5": "Mistral 5 Nano",
 }
 
 
@@ -581,6 +786,12 @@ def mem_for(entry: dict, lang: str) -> dict:
 
 
 def build_catalog(lang: str, base_entries: list) -> list:
+    # base уже может содержать NEW_ENTRIES с предыдущего запуска генератора —
+    # фильтруем по имени на диске, чтобы повторный запуск не задвоил записи
+    # (идемпотентность: генератор читает catalog-ru.json как базу и дописывает
+    # NEW_ENTRIES сверху).
+    new_disk = {n.get("save_as") or n["file"] for n in NEW_ENTRIES}
+    base_entries = [e for e in base_entries if e["file"] not in new_disk]
     out = []
     for e in base_entries:
         ov = OVERRIDES.get(e["file"], {})

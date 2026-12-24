@@ -33,5 +33,5 @@ What happened and where (panel, download, install, update, tray...)?
 
 ## Логи и скриншоты / Logs and screenshots
 
-Логи и настройки: `~/.local/share/basalt-manager` (Windows — `%LOCALAPPDATA%\basalt-manager`).
-Logs and settings: `~/.local/share/basalt-manager` (Windows — `%LOCALAPPDATA%\basalt-manager`).
+Логи и настройки: `~/.local/share/basalt-manager` (Windows — `%LOCALAPPDATA%\Basalt\state`).
+Logs and settings: `~/.local/share/basalt-manager` (Windows — `%LOCALAPPDATA%\Basalt\state`).

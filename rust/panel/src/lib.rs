@@ -42,6 +42,7 @@ pub mod shortcut;
 pub mod state;
 pub mod tray;
 pub mod update;
+mod util; // общие мелкие помощники (now_f и т.п.) — не публичный API
 pub mod versions;
 pub mod window;
 // Win32 FFI (реестр/память/процессы/диск) — только Windows-цель (партия W2)

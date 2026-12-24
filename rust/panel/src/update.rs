@@ -16,11 +16,13 @@
 //! `BASALT_GH_BASE` — база GitHub API, `BASALT_RAW_BASE` — база raw-файлов.
 
 use crate::{dl, fork, paths, proc, payload, server, settings, sha, state, versions};
+use crate::paths::current_paths;
+use crate::util::now_f;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 /// Файлы, которые меняются с каждым патчем форка: по их хэшам определяем,
 /// какой сборкой установлено дерево (бинарник и changelog номера патча не
@@ -44,19 +46,6 @@ const DISTINGUISHING: &str = "tools/model_file.py";
 
 /// Срок жизни кэша детекции и проверки релизов (Python: DETECT_TTL, 6 часов).
 const DETECT_TTL: f64 = 6.0 * 3600.0;
-
-fn now_f() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
-}
-
-fn current_paths() -> paths::Paths {
-    let root = paths::state_dir();
-    let st = settings::load(&root.join("settings.json"));
-    paths::Paths::new(&st)
-}
 
 // -------------------------------------------------------------  состояние UPD
 
@@ -85,7 +74,7 @@ pub struct UpdState {
     pub notify: Option<Value>,
 }
 
-pub fn upd_lock(app: &state::App) -> std::sync::MutexGuard<'_, UpdState> {
+pub(crate) fn upd_lock(app: &state::App) -> std::sync::MutexGuard<'_, UpdState> {
     app.upd.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -107,7 +96,7 @@ fn read_num(s: &str, mut pos: usize) -> Option<(u64, usize)> {
 /// Python: `_tag_base` — «v0.7.3-ada.5» -> (0, 7, 3) — базовая версия без
 /// патча. Префикс v/V снимается ОДИН раз (как `[vV]?` в регулярке Python):
 /// «vv0.7.3» базy не даёт.
-pub fn tag_base(tag: &str) -> Option<[u64; 3]> {
+pub(crate) fn tag_base(tag: &str) -> Option<[u64; 3]> {
     let t = tag.strip_prefix(['v', 'V']).unwrap_or(tag);
     let (a, mut p) = read_num(t, 0)?;
     if t.as_bytes().get(p) != Some(&b'.') {
@@ -129,7 +118,7 @@ pub fn tag_base(tag: &str) -> Option<[u64; 3]> {
 /// различаем, но в кортеж его не добавляем: сравнивать версии между форками
 /// нельзя, а внутри форка суффикс одинаковый, поэтому номер патча — четвёртый
 /// элемент. Префиксы v/V срезаются все (Python: lstrip("vV")).
-pub fn tag_tuple(tag: &str) -> Option<(u64, u64, u64, u64)> {
+pub(crate) fn tag_tuple(tag: &str) -> Option<(u64, u64, u64, u64)> {
     let t = tag.trim_start_matches(['v', 'V']);
     let (a, mut p) = read_num(t, 0)?;
     if t.as_bytes().get(p) != Some(&b'.') {
@@ -152,7 +141,9 @@ pub fn tag_tuple(tag: &str) -> Option<(u64, u64, u64, u64)> {
     let lower = rest[q..].to_ascii_lowercase();
     let mut patch = 0u64;
     for name in ["ada", "ampere", "blackwell"] {
-        if lower.len() >= name.len() && lower[..name.len()] == *name {
+        // сравнение по байтам: срез lower[..name.len()] паниковал бы на
+        // не-char-boundary, если тег содержит многобайтные символы
+        if lower.len() >= name.len() && &lower.as_bytes()[..name.len()] == name.as_bytes() {
             let mut r = q + name.len();
             if r < rb.len() && (rb[r] == b'-' || rb[r] == b'.') {
                 r += 1;
@@ -187,7 +178,7 @@ fn raw_base() -> String {
 
 /// Python: `releases_api` — URL GitHub API релизов конкретного форка.
 /// Общий с versions.rs (список релизов для хранилища версий).
-pub fn releases_api(repo: &str, suffix: &str) -> String {
+pub(crate) fn releases_api(repo: &str, suffix: &str) -> String {
     format!("{}/repos/{}/releases{}", gh_base(), repo, suffix)
 }
 
@@ -197,19 +188,25 @@ fn raw_url(repo: &str, tag: &str, marker: &str) -> String {
     format!("{}/{repo}/{tag}/{marker}", raw_base())
 }
 
-/// Python: `_gh_json` — запрос к GitHub API (заголовки UA и Accept, таймаут 15 с).
-/// Общий с versions.rs (список релизов для хранилища версий).
-pub fn gh_json(url: &str) -> Result<Value, String> {
+/// GET к GitHub API: общие заголовки (UA и Accept) и таймаут 15 с.
+/// Общий для gh_json (обновления движка и версии) и manager.rs — там коды
+/// HTTP отображаются в понятные человеку сообщения (лимит, закрытый репозиторий).
+pub(crate) fn gh_get(url: &str) -> Result<ureq::Response, ureq::Error> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(15))
         .build();
-    let resp = agent
+    agent
         .get(url)
         .set("User-Agent", &format!("basalt-manager/{}", state::MANAGER_VERSION))
         .set("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| dl::py_like_err(&e))?;
+}
+
+/// Python: `_gh_json` — запрос к GitHub API (заголовки UA и Accept, таймаут 15 с).
+/// Общий с versions.rs (список релизов для хранилища версий).
+pub(crate) fn gh_json(url: &str) -> Result<Value, String> {
+    let resp = gh_get(url).map_err(|e| dl::py_like_err(&e))?;
     let body = resp
         .into_string()
         .map_err(|e| format!("<urlopen error {e}>"))?;
@@ -264,7 +261,7 @@ fn remote_sha(repo: &str, tag: &str, marker: &str) -> Option<String> {
 ///
 /// Теги берём только из репозитория форка этой видеокарты: маркеры соседнего
 /// форка совпадут с локальными только «случайно», и дерево получили бы чужое.
-pub fn detect_installed_tag(latest: Option<&str>, repo: Option<&str>) -> Option<String> {
+pub(crate) fn detect_installed_tag(latest: Option<&str>, repo: Option<&str>) -> Option<String> {
     let repo = match repo.filter(|r| !r.is_empty()) {
         Some(r) => r.to_string(),
         None => {
@@ -358,9 +355,8 @@ fn current_fork(p: &paths::Paths, st: &Value) -> Option<String> {
 /// Python: `_remember_installed` — фиксирует, какое дерево сейчас в папке
 /// движка: тег, форк и способ вывода («manager» — ставили сами, запись не
 /// перепроверяем детекцией). Вызывается из установки/переключения версии
-/// (партия 5c).
-#[allow(dead_code)]
-pub fn remember_installed(app: &state::App, tag: &str) {
+/// (партия 5c) и из versions::activate_worker.
+pub(crate) fn remember_installed(app: &state::App, tag: &str) {
     let p = current_paths();
     let st = settings::load(&p.settings);
     let cur = current_fork(&p, &st);
@@ -381,7 +377,7 @@ pub fn remember_installed(app: &state::App, tag: &str) {
 /// после обновления менеджером и результат детекции (TTL 6 часов), чтобы не
 /// дёргать GitHub на каждый опрос. Запись другого форка (поменяли карту) не
 /// используется — дерево переопределяем.
-pub fn resolve_installed(latest: Option<&str>, force: bool) -> (Option<String>, bool) {
+pub(crate) fn resolve_installed(latest: Option<&str>, force: bool) -> (Option<String>, bool) {
     let p = current_paths();
     let st = settings::load(&p.settings);
     let info = paths::read_json(&p.installed);
@@ -570,7 +566,7 @@ pub fn gh_check(app: &state::App, force: bool) -> Value {
 /// любой свежий релиз считаем доступным — это «установка», а не «обновление»;
 /// кнопка на карточке становится «Установить движок». Тот же ответ и при смене
 /// видеокарты: нужен движок другого форка, и кнопка ведёт именно на него.
-pub fn update_available(app: &state::App, p: &paths::Paths) -> bool {
+pub(crate) fn update_available(app: &state::App, p: &paths::Paths) -> bool {
     let (latest, inst, unknown, need_switch) = {
         let u = upd_lock(app);
         (
@@ -673,7 +669,7 @@ pub fn update_state(app: &state::App, gf: &Value, st: &Value) -> Value {
 
 /// Полная копия UPD для ответа маршрута (Python: `dict(UPD)`) + available.
 /// Отличается от снимка наличием `asset` и отсутствием `auto_check`.
-pub fn route_upd(app: &state::App) -> Value {
+pub(crate) fn route_upd(app: &state::App) -> Value {
     let p = current_paths();
     let mut v = {
         let u = upd_lock(app);
@@ -916,6 +912,10 @@ fn update_worker(app: &Arc<state::App>, name: &str, url: &str, total: i64, lates
         Ok(())
     })();
     if let Err(e) = res {
+        // закачка/распаковка не случились — недокачанный файл не нужен:
+        // убираем, чтобы не занимать место в update_dir и не «видеть» его
+        // при следующем заходе
+        let _ = fs::remove_file(p.update_dir.join(name));
         let mut u = upd_lock(app);
         u.active = false;
         u.error = Some(e);

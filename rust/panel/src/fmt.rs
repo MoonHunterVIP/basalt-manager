@@ -34,6 +34,19 @@ pub fn round1(x: f64) -> f64 {
     (x * 10.0).round() / 10.0
 }
 
+/// Имя файла, безопасное для склейки с папкой: только последняя компонента
+/// пути (разделители и «..» отбрасываются). Для имён, приходящих из запросов
+/// (удаление модели, добавление пака в каталог): они складываются с папкой
+/// моделей и не должны уводить её за пределы. Пустое/«..» — None.
+pub(crate) fn safe_file_name(s: &str) -> Option<String> {
+    let t = s.trim();
+    let name = std::path::Path::new(t).file_name().and_then(|n| n.to_str())?;
+    if name.is_empty() || name == ".." {
+        return None;
+    }
+    Some(name.to_string())
+}
+
 /// Число в JSON: NaN и бесконечность `json.dumps` печатает как `NaN`/`Infinity`,
 /// `serde_json` на них роняет сериализацию. Деления в снимке накрыты этим.
 pub fn num(x: f64) -> serde_json::Value {

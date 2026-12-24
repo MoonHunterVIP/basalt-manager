@@ -154,13 +154,27 @@ struct SystemTimeW {
     millis: u16,
 }
 
+/// FILETIME для перевода Unix-секунд в местное время на Windows.
+#[cfg(windows)]
+#[repr(C)]
+struct FileTimeW {
+    low: u32,
+    high: u32,
+}
+
 #[cfg(windows)]
 unsafe extern "system" {
-    fn GetLocalTime(lp_system_time: *mut SystemTimeW);
+    fn FileTimeToSystemTime(lp_file_time: *const FileTimeW, lp_system_time: *mut SystemTimeW) -> i32;
+    fn SystemTimeToTzSpecificLocalTime(
+        lp_time_zone: *const core::ffi::c_void,
+        lp_universal_time: *const SystemTimeW,
+        lp_local_time: *mut SystemTimeW,
+    ) -> i32;
 }
 
 /// Местная дата «YYYY-MM-DD HH:MM:SS» — как `time.strftime` в Python.
-/// Unix: localtime_r; Windows: GetLocalTime (поля уже локальные,secs не нужен).
+/// Unix: localtime_r; Windows: FILETIME → UTC SYSTEMTIME → местное время
+/// через системную зону (с учётом летнего времени).
 fn local_time_str(secs: i64) -> String {
     #[cfg(unix)]
     {
@@ -182,15 +196,24 @@ fn local_time_str(secs: i64) -> String {
     }
     #[cfg(windows)]
     {
-        let _ = secs;
-        let mut st = SystemTimeW {
-            year: 0, month: 0, day_of_week: 0, day: 0,
-            hour: 0, minute: 0, second: 0, millis: 0,
+        // 100-нс интервалы с 1601-01-01; отрицательные (до 1601) не встречаются
+        let ticks = ((secs as i128 + 11_644_473_600i128) * 10_000_000i128).max(0) as u64;
+        let ft = FileTimeW {
+            low: ticks as u32,
+            high: (ticks >> 32) as u32,
         };
-        unsafe { GetLocalTime(&mut st) };
+        let mut utc: SystemTimeW = unsafe { std::mem::zeroed() };
+        let mut local: SystemTimeW = unsafe { std::mem::zeroed() };
+        let ok = unsafe {
+            FileTimeToSystemTime(&ft, &mut utc) != 0
+                && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) != 0
+        };
+        if !ok {
+            return String::new();
+        }
         format!(
             "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
-            st.year, st.month, st.day, st.hour, st.minute, st.second
+            local.year, local.month, local.day, local.hour, local.minute, local.second
         )
     }
 }
@@ -674,7 +697,7 @@ pub fn stop_server(app: &state::App, p: &paths::Paths, term_wait: u64, kill_wait
 }
 
 /// Python: `restart_server`.
-pub fn restart_server(app: &state::App, p: &paths::Paths) -> (bool, String) {
+pub(crate) fn restart_server(app: &state::App, p: &paths::Paths) -> (bool, String) {
     let _ = stop_server(app, p, 20, 5);
     start_server(app, p)
 }

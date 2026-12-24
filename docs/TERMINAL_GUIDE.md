@@ -29,7 +29,7 @@ a plain message with the closest match.
 
 The one-line command installs the terminal and asks whether to add it to your `PATH` —
 if you say no, run it by its full path (`~/.local/bin/basalt` on Linux,
-`%LOCALAPPDATA%\Basalt Manager\bin\basalt.exe` on Windows). The desktop panel is
+`%LOCALAPPDATA%\Basalt\manager\bin\basalt.exe` on Windows). The desktop panel is
 installed separately (with the system installer). Full details — in
 [INSTALL.md](INSTALL.md#terminal-basalt).
 

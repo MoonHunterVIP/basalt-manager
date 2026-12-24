@@ -426,7 +426,9 @@ fn resolve(
             .max(0) as u64
     };
 
+    // «auto» — как у модели/настроек сервера: значение не навязываем
     let ctx = match a.value("context").or_else(|| pv("context").and_then(|v| v.as_str())) {
+        Some(s) if s.eq_ignore_ascii_case("auto") => None,
         Some(s) => match plan::parse_context(s) {
             Ok(v) => Some(v),
             Err(e) => return Err((2, e)),
@@ -436,13 +438,23 @@ fn resolve(
     let kv = a
         .value("kv")
         .or_else(|| pv("kv").and_then(|v| v.as_str()))
+        .filter(|s| !s.eq_ignore_ascii_case("auto"))
         .map(str::to_string);
     if let Some(k) = &kv {
         if let Err(e) = plan::check_kv(k) {
             return Err((2, e));
         }
     }
-    let vision = match a.value("vision").or_else(|| pv("vision").and_then(|v| v.as_str())) {
+    // vision: старый мастер сохранял в пресет bool — принимаем обе формы
+    let vision = match a
+        .value("vision")
+        .or_else(|| pv("vision").and_then(|v| match v {
+            Value::Bool(true) => Some("on"),
+            Value::Bool(false) => Some("off"),
+            Value::String(s) => Some(s.as_str()),
+            _ => None,
+        }))
+    {
         Some(s) => match plan::parse_vision(s) {
             Ok(v) => Some(v),
             Err(e) => return Err((2, e)),
@@ -866,7 +878,7 @@ fn print_plan(env: &Env, l: &Launch, output: &str) -> i32 {
         if fits {
             tr(lang, "помещается в память этого ПК", "fits this PC's memory")
         } else {
-            tr(lang, "не помещается — эксперты будут читаться с SSD", "does not fit — experts will be read from SSD")
+            tr(lang, "поместится на диск, но работать будет очень медленно — эксперты с SSD", "fits on disk but runs very slow — experts will be read from SSD")
         },
         format!(
             "{} {}",

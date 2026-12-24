@@ -17,27 +17,16 @@
 //! переключение (актиизация) — под-партия 5c.
 
 use crate::{fork, paths, payload, proc, server, settings, state, update};
+use crate::paths::current_paths;
+use crate::util::now_f;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
 
 /// Python: VER_KEEP — сколько архивов нужного форка храним.
 const VER_KEEP: usize = 3;
-
-fn now_f() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
-}
-
-fn current_paths() -> paths::Paths {
-    let root = paths::state_dir();
-    let st = settings::load(&root.join("settings.json"));
-    paths::Paths::new(&st)
-}
 
 // -------------------------------------------------------------  состояние VER
 
@@ -57,12 +46,12 @@ pub struct VerState {
     pub message: Option<String>,
 }
 
-pub fn ver_lock(app: &state::App) -> std::sync::MutexGuard<'_, VerState> {
+pub(crate) fn ver_lock(app: &state::App) -> std::sync::MutexGuard<'_, VerState> {
     app.ver.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Раздел снимка `versions`: что лежит на диске и ход текущей операции.
-pub fn store_snapshot(app: &state::App, p: &paths::Paths, gf: &Value) -> Value {
+pub(crate) fn store_snapshot(app: &state::App, p: &paths::Paths, gf: &Value) -> Value {
     let store = store_list(p, gf);
     let v = ver_lock(app);
     let op = json!({"active": v.active, "op": v.op, "tag": v.tag, "phase": v.phase,
@@ -75,7 +64,7 @@ pub fn store_snapshot(app: &state::App, p: &paths::Paths, gf: &Value) -> Value {
 
 /// Python: `_safe_tag` — тег как безопасное имя каталога (TAG_RE: первая
 /// буква/цифра, дальше [A-Za-z0-9._+-], весь тег целиком).
-pub fn safe_tag(tag: &str) -> Option<String> {
+pub(crate) fn safe_tag(tag: &str) -> Option<String> {
     let t = tag.trim();
     let b = t.as_bytes();
     if b.is_empty() || !b[0].is_ascii_alphanumeric() {
@@ -92,7 +81,7 @@ pub fn safe_tag(tag: &str) -> Option<String> {
 }
 
 /// Python: `version_dir` — папка версии в хранилище: VERSIONS_DIR/<форк>/<тег>.
-pub fn version_dir(p: &paths::Paths, tag: &str) -> PathBuf {
+pub(crate) fn version_dir(p: &paths::Paths, tag: &str) -> PathBuf {
     let f = fork::fork_by_tag(tag).unwrap_or("unknown");
     p.versions_dir.join(f).join(tag)
 }
@@ -100,7 +89,7 @@ pub fn version_dir(p: &paths::Paths, tag: &str) -> PathBuf {
 /// Python: `store_fork` — архивы какого форка показываем и чистим: тот, что
 /// нужен видеокарте этого ПК; если карта не опознана — тот, что лежит в папке
 /// движка.
-pub fn store_fork(gf: &Value) -> Option<String> {
+pub(crate) fn store_fork(gf: &Value) -> Option<String> {
     let pick = |key: &str| gf.get(key).and_then(|v| v.as_str()).filter(|s| !s.is_empty());
     pick("fork").or_else(|| pick("installed")).map(|s| s.to_string())
 }
@@ -166,7 +155,7 @@ fn fork_store_dir(p: &paths::Paths, gf: &Value) -> Option<PathBuf> {
 }
 
 /// Python: `_release_file` — архив версии в хранилище или None.
-pub fn release_file(p: &paths::Paths, tag: &str) -> Option<PathBuf> {
+pub(crate) fn release_file(p: &paths::Paths, tag: &str) -> Option<PathBuf> {
     release_file_at(&version_dir(p, tag))
 }
 
@@ -194,7 +183,7 @@ fn dir_tag(d: &Path) -> String {
 
 /// Python: `versions_store_list` — версии на диске для UI: тег, размер архива,
 /// дата, признак активной. Показываем только форк этой видеокарты.
-pub fn store_list(p: &paths::Paths, gf: &Value) -> Vec<Value> {
+pub(crate) fn store_list(p: &paths::Paths, gf: &Value) -> Vec<Value> {
     let Some(base) = fork_store_dir(p, gf) else {
         return Vec::new();
     };
@@ -236,7 +225,7 @@ pub fn store_list(p: &paths::Paths, gf: &Value) -> Vec<Value> {
 /// скачанная/обновлённая): они занимают слоты первыми, иначе получается
 /// абсурд — только что скачанная старая версия удалялась бы сразу.
 /// Возвращает список удалённых тегов.
-pub fn prune_store(p: &paths::Paths, gf: &Value, protect: &[String]) -> Vec<String> {
+pub(crate) fn prune_store(p: &paths::Paths, gf: &Value, protect: &[String]) -> Vec<String> {
     let Some(base) = fork_store_dir(p, gf) else {
         return Vec::new();
     };
@@ -328,10 +317,7 @@ pub fn available(p: &paths::Paths, gf: &Value, force: bool) -> Result<Vec<Value>
     }
     let rels = update::gh_json(&update::releases_api(&repo, "?per_page=30"))?;
     // Python: .zip на Windows, .tar.gz на Linux
-    #[cfg(windows)]
-    let want = format!("-{}{}", fork::arch_tag(), ".zip");
-    #[cfg(unix)]
-    let want = format!("-{}{}", fork::arch_tag(), ".tar.gz");
+    let want = format!("-{}{}", fork::arch_tag(), fork::archive_suffix());
     let mut tags: Vec<Value> = Vec::new();
     for r in rels.as_array().map(|a| a.iter()).into_iter().flatten() {
         let tag = r.get("tag_name").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -382,7 +368,7 @@ pub fn startup_warm() {
 /// Python: `tag_fork_error` — причина, по которой версией tag нельзя управлять
 /// на этом ПК (None — можно). Хранилище версий переживает смену видеокарты,
 /// и карточка иначе предложила бы откатиться на архив чужого форка.
-pub fn tag_fork_error(gf: &Value, tag: &str) -> Option<String> {
+pub(crate) fn tag_fork_error(gf: &Value, tag: &str) -> Option<String> {
     let can_install = gf.get("can_install").and_then(|v| v.as_bool()).unwrap_or(false);
     if !can_install {
         let msg = gf.get("message").and_then(|v| v.as_str()).unwrap_or("");
@@ -412,7 +398,7 @@ pub fn tag_fork_error(gf: &Value, tag: &str) -> Option<String> {
 /// Python: `delete_version` — удаляет архив версии из хранилища. Движок при
 /// этом продолжает работать (его файлы лежат в папке движка) — пропадает
 /// только откат к этой версии.
-pub fn delete_version(app: &state::App, tag: &str) -> (bool, String) {
+pub(crate) fn delete_version(app: &state::App, tag: &str) -> (bool, String) {
     let Some(tag) = safe_tag(tag) else {
         return (false, "Некорректное имя версии".into());
     };
@@ -438,7 +424,7 @@ pub fn delete_version(app: &state::App, tag: &str) -> (bool, String) {
 
 /// Python: `delete_all_versions` — удаляет все архивы версий из хранилища.
 /// Движок и модели не затрагиваются.
-pub fn delete_all_versions(app: &state::App, gf: &Value) -> (bool, String) {
+pub(crate) fn delete_all_versions(app: &state::App, gf: &Value) -> (bool, String) {
     {
         let v = ver_lock(app);
         if v.active {
@@ -458,7 +444,7 @@ pub fn delete_all_versions(app: &state::App, gf: &Value) -> (bool, String) {
 
 /// Python: `_store_version` — перекладывает скачанный архив в хранилище
 /// версий (VERSIONS_DIR/<форк>/<тег>/release.tar.gz|zip).
-pub fn store_version(tag: &str, src: &Path) -> std::io::Result<()> {
+pub(crate) fn store_version(tag: &str, src: &Path) -> std::io::Result<()> {
     let p = current_paths();
     let d = version_dir(&p, tag);
     fs::create_dir_all(&d)?;
@@ -493,7 +479,7 @@ fn server_running(p: &paths::Paths) -> bool {
 /// Python: `start_activate` — откат движка к версии из хранилища: подмена
 /// нагрузки, при изменении зависимостей — синхронизация окружения. Сервер
 /// должен быть остановлен.
-pub fn start_activate(app: &Arc<state::App>, tag: &str) -> (bool, String) {
+pub(crate) fn start_activate(app: &Arc<state::App>, tag: &str) -> (bool, String) {
     let Some(tag) = safe_tag(tag) else {
         return (false, "Некорректное имя версии".into());
     };
@@ -620,7 +606,7 @@ fn activate_worker(app: &Arc<state::App>, tag: &str, rel: &Path) {
 /// архива ещё нет на диске — сначала скачивает его из репозитория форка этой
 /// карты, затем подменяет нагрузку. Сервер должен быть остановлен. Модели и
 /// локальное окружение не затрагиваются.
-pub fn start_version_switch(app: &Arc<state::App>, tag: &str) -> (bool, String) {
+pub(crate) fn start_version_switch(app: &Arc<state::App>, tag: &str) -> (bool, String) {
     let Some(tag) = safe_tag(tag) else {
         return (false, "Некорректное имя версии".into());
     };
@@ -654,10 +640,7 @@ pub fn start_version_switch(app: &Arc<state::App>, tag: &str) -> (bool, String) 
         }
     };
     // Python: .zip на Windows, .tar.gz на Linux
-    #[cfg(windows)]
-    let want = format!("-{}{}", fork::arch_tag(), ".zip");
-    #[cfg(unix)]
-    let want = format!("-{}{}", fork::arch_tag(), ".tar.gz");
+    let want = format!("-{}{}", fork::arch_tag(), fork::archive_suffix());
     let rel = match update::gh_json(&update::releases_api(&repo, &format!("/tags/{tag}"))) {
         Ok(r) => r,
         Err(e) => return (false, format!("GitHub недоступен: {e}")),

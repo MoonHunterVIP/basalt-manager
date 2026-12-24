@@ -24,14 +24,24 @@ the right engine build and hooks up a model.
 ### Windows
 
 **Installer (recommended).** Run `Basalt-Manager-1.1-Windows-Setup.exe` — it copies the
-program into `%LOCALAPPDATA%\Basalt Manager`, creates a Start-menu shortcut and offers
+program into `%LOCALAPPDATA%\Basalt\manager`, creates a Start-menu shortcut and offers
 autostart. Launch `BasaltManager.exe` from the Start menu.
 
 **Portable.** `Basalt-Manager-1.1-Windows-Portable.zip` — an archive with the portable
 file and `WebView2Loader.dll`; nothing is installed, run it from anywhere.
 
-The program lives in `%LOCALAPPDATA%\Basalt Manager`; its state (settings, logs) — in
-`%LOCALAPPDATA%\basalt-manager`.
+On Windows everything lives under one `%LOCALAPPDATA%\Basalt` folder: the program in
+`manager`, the engine in `engine`, models in `models`, and state (settings, logs, caches)
+in `state`.
+
+> **Upgrading from the old Windows layout (no automatic migration).** Previous builds kept
+> state in `%LOCALAPPDATA%\basalt-manager` and the engine directly in
+> `%LOCALAPPDATA%\Basalt`. Those folders are left untouched and are not migrated. Models
+> already live in `%LOCALAPPDATA%\Basalt\models`, so they stay visible; install the engine
+> again with the first-run wizard (or move the old engine files by hand into
+> `%LOCALAPPDATA%\Basalt\engine`), and delete the obsolete `%LOCALAPPDATA%\basalt-manager`
+> and old engine files in the `Basalt` root manually when no longer needed. Linux paths
+> are unchanged.
 
 ### Linux
 
@@ -93,7 +103,7 @@ irm -TimeoutSec 120 https://github.com/MoonHunterVIP/basalt-manager/releases/lat
 ```
 
 The installer downloads the terminal, checks its SHA-256 against the release manifest and
-puts it in `~/.local/bin` (Linux) or `%LOCALAPPDATA%\Basalt Manager\bin` (Windows). It
+puts it in `~/.local/bin` (Linux) or `%LOCALAPPDATA%\Basalt\manager\bin` (Windows). It
 asks whether to add that directory to your PATH — if you say no, run the terminal by its
 full path. A foreign program named `basalt` is moved aside, never deleted. On Windows,
 open a new terminal afterwards. Then:
@@ -124,20 +134,23 @@ for Windows and the kits (AppImage, tar.gz, installer) — in the
 ## Uninstall
 
 **Panel.** `./basalt-manager-panel --uninstall` removes the installed copy and keeps the
-engine and models. Flags to remove more:
+engine and models. Logs are always deleted (they are purely service files); settings,
+models and engine are removed only when you confirm the question or pass a flag:
 
 | Flag | Also removes |
 | --- | --- |
-| `--purge` | settings and logs |
+| `--purge` | settings |
 | `--models` | the models folder |
 | `--engine` | the engine folder with all its contents (+ vision cache in %TEMP%) |
-| `--full` | everything cleanly (settings, logs, models, engine), no questions |
+| `--full` | settings, models and engine cleanly, no questions |
 
 Client application configs are never touched. On Windows you can also use
-«Apps → Basalt Manager → Uninstall» — it asks about the settings, models and engine.
+«Apps → Basalt Manager → Uninstall» — it asks three questions: settings, models and engine;
+logs are deleted automatically, and the root `%LOCALAPPDATA%\Basalt` folder is removed only
+when all three answers are yes (the program folder itself is always removed).
 
 **Terminal.** Delete the `basalt` binary (`~/.local/bin/basalt` on Linux,
-`%LOCALAPPDATA%\Basalt Manager\bin\basalt.exe` on Windows) and, if you added it, the
+`%LOCALAPPDATA%\Basalt\manager\bin\basalt.exe` on Windows) and, if you added it, the
 PATH line in `~/.bashrc` / `~/.profile` (Linux) or in the user PATH (Windows).
 
 ## Installation problems

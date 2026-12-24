@@ -16,6 +16,7 @@ pub fn help(lang: &str) -> String {
     let t = |ru: &str, en: &str| -> String { tr(lang, ru, en).to_string() };
     format!(
         "usage: basalt models list [--installed|--catalog] [--search S] [--output human|json]\n\
+         \x20     basalt models update [--add] [--output human|json]\n\
          \x20     basalt models inspect NAME [--output human|json]\n\
          \x20     basalt models remove NAME [--yes]\n\
          \n\
@@ -23,6 +24,7 @@ pub fn help(lang: &str) -> String {
          {f}{inst}\n\
          {f}{cat}\n\
          {f}{search}\n\
+         {f}{upd}\n\
          {f}{out}\n",
         f = "  ",
         list = t("list             показать модели (по умолчанию — установленные)",
@@ -33,6 +35,10 @@ pub fn help(lang: &str) -> String {
                 "--catalog        the Hugging Face catalog: packs, sizes, memory, fit"),
         search = t("--search S       поиск по имени или описанию (каталог)",
                    "--search S       name or description search (catalog)"),
+        upd = t("update           проверить каталог и community-репозитории; --add — добавить\n\
+                \x20                найденные новые паки в каталог",
+                "update           check the catalog and community repos; --add — add the new\n\
+                \x20                packs found to the catalog"),
         out = t("--output FORMAT  human (по умолчанию) или json",
                 "--output FORMAT  human (default) or json"),
     )
@@ -45,10 +51,10 @@ pub fn run(env: &Env, argv: &[String]) -> i32 {
         return 0;
     }
     let sub = match a.first() {
-        Some(s) if s == "list" || s == "inspect" || s == "remove" => s,
+        Some(s) if s == "list" || s == "inspect" || s == "remove" || s == "update" => s,
         Some(other) => {
             out::err(&format!(
-                "basalt models: неизвестная команда «{other}» — list, inspect или remove"
+                "basalt models: неизвестная команда «{other}» — list, inspect, remove или update"
             ));
             return 2;
         }
@@ -61,6 +67,7 @@ pub fn run(env: &Env, argv: &[String]) -> i32 {
     }
     match sub {
         "list" => list(env, &a, output),
+        "update" => update(env, &a, output),
         "inspect" => match a.pos().get(1) {
             Some(name) => inspect(env, name, output),
             None => {
@@ -183,12 +190,20 @@ fn installed_rows(env: &Env) -> Vec<Vec<String>> {
 }
 
 /// Каталог: пак, семья, размер, память пака, помещается ли, имя для download.
+///
+/// Порядок — как в каталоге панели: сначала группы семейств (в порядке
+/// появления в каталоге), внутри группы — по возрастанию памяти пака
+/// (VRAM+RAM): от «влезет в 12 ГБ» к «влезет в 64 ГБ». Паки без данных о
+/// памяти — в конец своей группы. Сортировка устойчивая: при равной памяти
+/// сохраняется порядок каталога.
 fn catalog_rows(env: &Env, search: Option<&str>) -> Vec<Vec<String>> {
     let lang = env.lang.as_str();
     let mem = hw_totals();
     let mut entries = config::catalog_entries();
     entries.extend(config::added_entries());
-    let mut rows = Vec::new();
+    // индекс семьи = порядок первого появления (для группировки без алфавита)
+    let mut fam_idx: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut collected: Vec<(usize, u64, Vec<String>)> = Vec::new();
     for e in &entries {
         let file = e
             .get("save_as")
@@ -207,6 +222,14 @@ fn catalog_rows(env: &Env, search: Option<&str>) -> Vec<Vec<String>> {
             .and_then(|v| v.as_str())
             .or_else(|| e.get("base").and_then(|v| v.as_str()))
             .unwrap_or("—");
+        let fi = match fam_idx.get(family) {
+            Some(&i) => i,
+            None => {
+                let i = fam_idx.len();
+                fam_idx.insert(family.to_string(), i);
+                i
+            }
+        };
         let bytes = e.get("bytes").and_then(|v| v.as_i64()).unwrap_or(0).max(0) as u64;
         // готовое mem_bytes есть в catalog-*.json; в alias-by-file.json его
         // может не быть — считаем тем же расчётом, что и каталог панели
@@ -216,21 +239,32 @@ fn catalog_rows(env: &Env, search: Option<&str>) -> Vec<Vec<String>> {
         };
         let fits = if mem_b == 0 {
             "—"
-        } else if mem_b <= mem {
-            tr(lang, "да", "yes")
         } else {
-            tr(lang, "нет (SSD)", "no (SSD)")
+            // три градации, как в мастере и в панели: с запасом (≤85% памяти),
+            // впритык (часть экспертов с SSD — медленнее), очень медленно
+            // (большинство экспертов с SSD)
+            let cap = (mem as f64 * 0.85) as u64;
+            if mem_b <= cap {
+                tr(lang, "да", "yes")
+            } else if mem_b <= mem {
+                tr(lang, "впритык — медленнее", "tight — slower")
+            } else {
+                tr(lang, "медленно (SSD)", "slow (SSD)")
+            }
         };
-        rows.push(vec![
+        let row = vec![
             file.to_string(),
             family.to_string(),
             out::human_bytes(bytes),
             if mem_b == 0 { "—".into() } else { out::human_bytes(mem_b) },
             fits.to_string(),
             format!("basalt download {file}"),
-        ]);
+        ];
+        // u64::MAX — «память неизвестна» уходит в конец группы
+        collected.push((fi, if mem_b == 0 { u64::MAX } else { mem_b }, row));
     }
-    rows
+    collected.sort_by_key(|(fi, m, _)| (*fi, *m));
+    collected.into_iter().map(|(_, _, row)| row).collect()
 }
 
 /// Сколько байт памяти есть у этого ПК: ОЗУ + видеопамять (та же плашка
@@ -239,6 +273,176 @@ fn hw_totals() -> u64 {
     let (ram, _) = basalt_manager_panel::hw::read_meminfo();
     let gpu = basalt_manager_panel::hw::gpu_info();
     ram + gpu.mem_total.unwrap_or(0)
+}
+
+/// `basalt models update [--add]` — проверка каталога и community-
+/// репозиториев Hugging Face (та же работа, что кнопка «Обновить модели» в
+/// панели: те же репозитории, то же состояние, тот же catalog_add). Показывает
+/// обновления и исчезновения паков каталога и НОВЫЕ community-паки; `--add`
+/// — добавить все найденные новые паки в каталог (иначе — только показать).
+fn update(env: &Env, a: &args::Args, output: &str) -> i32 {
+    let lang = env.lang.as_str();
+    let want_add = a.has("add");
+    let (started_ok, msg) = dl::models_update_start(&env.app);
+    if !started_ok {
+        out::err(&msg); // проверка уже идёт
+        return 1;
+    }
+    if output != "json" {
+        out::msg(&msg); // «Проверяем N репозиториев Hugging Face…»
+    }
+    // Опрос готовности: mu_worker пишет прогресс в состояние MU, update_state
+    // его отдаёт. Страховка от зависшей сети — 20 минут.
+    let started = std::time::Instant::now();
+    let st = loop {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let s = dl::update_state(&env.app, lang);
+        if output != "json" {
+            use std::io::Write;
+            let done = s.get("done").and_then(Value::as_i64).unwrap_or(0);
+            let total = s.get("total").and_then(Value::as_i64).unwrap_or(0);
+            if total > 0 {
+                let _ = write!(
+                    std::io::stdout(),
+                    "\r{} {}/{}…",
+                    tr(lang, "Проверено", "Checked"),
+                    done,
+                    total
+                );
+                let _ = std::io::stdout().flush();
+            }
+        }
+        let running = s.get("running").and_then(Value::as_bool).unwrap_or(false);
+        if !running || started.elapsed().as_secs() > 1200 {
+            break s;
+        }
+    };
+    if output != "json" {
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+        println!();
+    }
+
+    let repos_ok = st.get("repos_ok").and_then(Value::as_i64).unwrap_or(0);
+    let repos_bad = st.get("repos_bad").and_then(Value::as_i64).unwrap_or(0);
+
+    // Обновления паков каталога: статус update/reissued/gone в снимке files.
+    let mut updates: Vec<(String, String)> = Vec::new();
+    if let Some(files) = st.get("files").and_then(Value::as_object) {
+        for (name, rec) in files {
+            if let Some(status) = rec.get("status").and_then(Value::as_str) {
+                if matches!(status, "update" | "reissued" | "gone") {
+                    updates.push((name.clone(), status.to_string()));
+                }
+            }
+        }
+    }
+    updates.sort();
+
+    // Найденные новые community-паки: {база семьи: {family_name, items[]}} —
+    // дедупликация по семьям уже сделана панелью (update_state).
+    let mut discovered: Vec<(String, String, String, String)> = Vec::new();
+    if let Some(disc) = st.get("discover").and_then(Value::as_object) {
+        let mut fams: Vec<(&String, &Value)> = disc.iter().collect();
+        fams.sort_by(|a, b| a.0.cmp(b.0));
+        for (_, fam) in fams {
+            let fname = fam
+                .get("family_name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if let Some(items) = fam.get("items").and_then(Value::as_array) {
+                for it in items {
+                    discovered.push((
+                        fname.clone(),
+                        it.get("file").and_then(Value::as_str).unwrap_or("").to_string(),
+                        it.get("repo").and_then(Value::as_str).unwrap_or("").to_string(),
+                        it.get("size").and_then(Value::as_str).unwrap_or("").to_string(),
+                    ));
+                }
+            }
+        }
+    }
+
+    // --add: каждый найденный пак — через catalog_add (тот же путь, что
+    // кнопка «Добавить» в панели: размер, семья, save_as, запись в каталог).
+    let mut added: Vec<Value> = Vec::new();
+    if want_add {
+        for (family, file, repo, _size) in &discovered {
+            let (ok, msg) = dl::catalog_add(&env.app, &env.p, repo, file);
+            if output != "json" {
+                out::msg(&format!("{} {file} ({}): {msg}", if ok { "✓" } else { "✗" }, family));
+            }
+            added.push(json!({"repo": repo, "file": file, "ok": ok, "message": msg}));
+        }
+    }
+
+    if output == "json" {
+        out::json(&json!({
+            "ok": true,
+            "repos_ok": repos_ok,
+            "repos_bad": repos_bad,
+            "updates": updates.iter().map(|(f, s)| json!({"file": f, "status": s}))
+                .collect::<Vec<_>>(),
+            "discovered": discovered.iter().map(|(fam, file, repo, size)| json!({
+                "family": fam, "file": file, "repo": repo, "size": size
+            })).collect::<Vec<_>>(),
+            "added": added,
+        }));
+        return 0;
+    }
+
+    out::msg(&format!(
+        "{}: {} — {} ({}).",
+        tr(lang, "Проверка репозиториев", "Repositories checked"),
+        repos_ok + repos_bad,
+        tr(lang, "ошибок", "failed"),
+        repos_bad,
+        // repos_ok показываем только когда ошибки есть — иначе число и так явно
+    ));
+    if let Some(err) = st.get("error").and_then(Value::as_str) {
+        out::msg(&format!("{}: {err}", tr(lang, "Ошибка", "Error")));
+    }
+
+    if updates.is_empty() {
+        out::msg(tr(lang,
+            "Обновлений паков каталога нет.",
+            "No catalog pack updates."));
+    } else {
+        out::msg(tr(lang, "Обновления паков каталога:", "Catalog pack updates:"));
+        for (file, status) in &updates {
+            let label = match status.as_str() {
+                "update" => tr(lang, "изменился на Hugging Face", "changed on Hugging Face"),
+                "reissued" => tr(lang, "переиздан на Hugging Face", "reissued on Hugging Face"),
+                _ => tr(lang, "пропал с Hugging Face", "gone from Hugging Face"),
+            };
+            out::msg(&format!("  {file} — {label}"));
+        }
+    }
+
+    if discovered.is_empty() {
+        out::msg(tr(lang,
+            "Новых community-паков не найдено.",
+            "No new community packs found."));
+    } else {
+        out::msg(tr(lang, "Новые community-паки:", "New community packs:"));
+        let headers = if lang == "ru" {
+            ["семья", "пак", "размер", "репозиторий"]
+        } else {
+            ["family", "pack", "size", "repository"]
+        };
+        let rows: Vec<Vec<String>> = discovered
+            .iter()
+            .map(|(fam, file, repo, size)| vec![fam.clone(), file.clone(), size.clone(), repo.clone()])
+            .collect();
+        out::msg(&out::table(&headers, &rows));
+        if !want_add {
+            out::msg(tr(lang,
+                "Добавить все в каталог: `basalt models update --add`",
+                "Add them all to the catalog: `basalt models update --add`"));
+        }
+    }
+    0
 }
 
 fn inspect(env: &Env, name: &str, output: &str) -> i32 {

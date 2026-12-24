@@ -29,7 +29,7 @@ available (missing libraries/display/runtime), the panel honestly switches to th
 **Principles:**
 
 * everything lives in the home folder — no admin rights needed, the system stays clean;
-* uninstalling is deleting the folder (the engine and models are preserved on a normal uninstall);
+* uninstalling is deleting the folder (the engine and models are preserved on a normal uninstall; logs are always deleted);
 * interface in 7 languages: Russian, English, Spanish, Italian,
   Korean, Turkish, Chinese; dark and light themes;
 * privacy: the server listens only on 127.0.0.1 (local mode), the API key is
@@ -67,7 +67,7 @@ available (missing libraries/display/runtime), the panel honestly switches to th
 
 The one-line installers (`install.sh` / `install.ps1`) install only the `basalt`
 terminal: they download it, verify SHA-256 and put it user-local without admin rights
-(Linux — `~/.local/bin`; Windows — `%LOCALAPPDATA%\Basalt Manager\bin`). The desktop
+(Linux — `~/.local/bin`; Windows — `%LOCALAPPDATA%\Basalt\manager\bin`). The desktop
 panel is installed separately — with the system installer (3.1 / 3.2 below). The engine
 and models are not part of it: the panel's first-run wizard (or `basalt launch`)
 downloads them itself.
@@ -75,7 +75,7 @@ downloads them itself.
 The installer will ask whether to add the terminal to PATH: if yes, "basalt launch"
 will work from any terminal (Windows — user PATH + notification of
 open windows; Linux — a line in `~/.bashrc` or `~/.profile`); if no —
-run it by full path (`%LOCALAPPDATA%\Basalt Manager\bin\basalt.exe`
+run it by full path (`%LOCALAPPDATA%\Basalt\manager\bin\basalt.exe`
 or `~/.local/bin/basalt`). To leave PATH untouched entirely: `BASALT_NO_PATH=1`
 (on Windows: `$env:BASALT_NO_PATH='1'`); to add without asking: `BASALT_PATH=1`.
 
@@ -129,12 +129,25 @@ it with the `basalt-manager` launcher or from the applications menu.
 ### 3.2 Windows
 
 **Panel installer:** `Basalt-Manager-1.1-Windows-Setup.exe` — installs
-per-user into `%LOCALAPPDATA%\Basalt Manager` (no admin rights needed) and creates
+per-user into `%LOCALAPPDATA%\Basalt\manager` (no admin rights needed) and creates
 a shortcut in the Start menu; it offers autostart at login. This is only the panel
 (`BasaltManager.exe` + `WebView2Loader.dll`); launch via `BasaltManager.exe` from
 the Start menu. The `basalt` terminal is installed separately — with the one-line installer
 above (terminal only, with the PATH question) or from source. The desktop installer
 deliberately has no terminal and no "Add to PATH" item: the installations are separate.
+
+On Windows everything lives under one `%LOCALAPPDATA%\Basalt` folder: the panel in
+`manager`, the engine in `engine`, models in `models`, and state (settings, logs, caches,
+engine version archives) in `state`.
+
+> **Upgrading from the old Windows layout (no automatic migration).** Previous builds kept
+> settings and logs in `%LOCALAPPDATA%\basalt-manager` and the engine directly in
+> `%LOCALAPPDATA%\Basalt`. Those folders are left untouched and are not migrated. Models
+> already live in `%LOCALAPPDATA%\Basalt\models`, so they remain visible; install the engine
+> again with the first-run wizard (or move the old engine files by hand into
+> `%LOCALAPPDATA%\Basalt\engine`), and delete the obsolete `%LOCALAPPDATA%\basalt-manager`
+> folder and old engine files in the `Basalt` root manually once they are no longer needed.
+> Linux paths are unchanged.
 
 **Portable:** the ZIP `Basalt-Manager-1.1-Windows-Portable.zip` contains
 `BasaltManager-Portable.exe` + `WebView2Loader.dll` (the dll must sit next to
@@ -371,8 +384,9 @@ Updates come only from releases on GitHub (the panel repository
 
 | What | Linux | Windows |
 | --- | --- | --- |
-| Panel state (settings, logs, caches, version archives) | `~/.local/share/basalt-manager` | `%LOCALAPPDATA%\basalt-manager` |
-| Engine (builds, launch scripts) | `~/Basalt` | `%LOCALAPPDATA%\Basalt` |
+| Panel program | `~/.local/lib/basalt-manager` (installed copy) | `%LOCALAPPDATA%\Basalt\manager` |
+| Panel state (settings, logs, caches, version archives) | `~/.local/share/basalt-manager` | `%LOCALAPPDATA%\Basalt\state` |
+| Engine (builds, launch scripts) | `~/Basalt` | `%LOCALAPPDATA%\Basalt\engine` |
 | Models (default) | `~/Basalt/models` | `%LOCALAPPDATA%\Basalt\models` |
 | "For another PC" configs | `~/Downloads/basalt-clients` | `Downloads\basalt-clients` |
 
@@ -388,31 +402,35 @@ Updates come only from releases on GitHub (the panel repository
 ### Linux
 
 ```bash
-./basalt-manager-panel --uninstall              # copy in ~/.local
-./basalt-manager-panel --uninstall --purge      # + settings and logs
+./basalt-manager-panel --uninstall              # copy in ~/.local (logs are deleted anyway)
+./basalt-manager-panel --uninstall --purge      # + settings
 ./basalt-manager-panel --uninstall --models     # + the models folder
 ./basalt-manager-panel --uninstall --engine     # + the engine folder (+ vision cache in $TMPDIR)
 ./basalt-manager-panel --uninstall --full       # everything, no questions
 ```
 
-The engine and models are preserved (unless the corresponding flag is given). The AppImage and
+The engine and models are preserved (unless the corresponding flag is given); logs
+(`*.log` in the state directory) are always deleted without asking. The AppImage and
 tar.gz are removed simply by deleting the file/folder.
 
 ### Windows
 
 * **Normally:** "Settings → Apps → Basalt Manager → Uninstall". The uninstaller
   shuts down the running panel and its server (otherwise their exe is locked and the folder would remain),
-  removes the program, shortcut, and autostart, then asks three questions: "Also remove
-  the program's settings and logs?", "Remove the models folder (installed
-  .basalt)?", and "Remove the Basalt engine (the engine folder)?". The engine
-  (`%LOCALAPPDATA%\Basalt`) is removed only if you answer "Yes" to the third question;
-  along with it, the vision cache in `%TEMP%` (`basalt-vision-*`) is cleaned up. The actual
-  engine and models folders are taken from `settings.json` (`engine_dir` / `models_dir`),
-  without the keys — the default values are used.
+  removes the program, shortcut, and autostart, then asks three questions: "Also delete
+  the program's settings?", "Delete the models folder (installed .basalt)?", and
+  "Delete the Basalt engine (its folder)?". Logs (`*.log` in the state folder) are deleted
+  automatically without a question. The settings folder, models and engine are deleted only
+  where you answer "Yes" (or pass the matching flag); along with the engine, the vision cache
+  in `%TEMP%` (`basalt-vision-*`) is cleaned up. The actual engine and models folders are
+  taken from `settings.json` (`engine_dir` / `models_dir`), without the keys — the defaults
+  `%LOCALAPPDATA%\Basalt\engine` and `%LOCALAPPDATA%\Basalt\models` are used. The root
+  `%LOCALAPPDATA%\Basalt` folder is removed only when all three questions were answered
+  "Yes" (the program subfolder `manager` is always removed by the uninstaller).
 * **Via the program:** `BasaltManager.exe --uninstall` — the same questions;
   `--purge` / `--models` / `--engine` — quietly remove the corresponding one (flags
-  can be combined); `--full` — remove everything cleanly (settings, logs, models,
-  engine, vision cache) without questions.
+  can be combined); `--full` — remove settings, models, engine and vision cache
+  without questions (logs are always deleted).
 
 Client application configs are not affected when the panel is removed in any
 mode. Client configs (including the automatically created

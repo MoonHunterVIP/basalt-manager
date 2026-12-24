@@ -14,7 +14,7 @@ pub fn is_lang(lang: &str) -> bool {
 }
 
 /// Python: `_LANG_OVERRIDE` → `ui_lang` → «ru».
-pub fn current_lang(settings: &serde_json::Value, override_lang: Option<&str>) -> String {
+pub(crate) fn current_lang(settings: &serde_json::Value, override_lang: Option<&str>) -> String {
     if let Some(l) = override_lang {
         if is_lang(l) {
             return l.to_string();
@@ -84,7 +84,7 @@ pub fn net_settings(settings: &serde_json::Value, key_file: &Path) -> Net {
 }
 
 /// Python: `server_port()` — порт из конфига сервера, его читает сам движок.
-pub fn server_port(config: &serde_json::Value) -> u16 {
+pub(crate) fn server_port(config: &serde_json::Value) -> u16 {
     let n = config
         .get("server")
         .and_then(|s| s.get("port"))

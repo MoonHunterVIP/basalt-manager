@@ -146,7 +146,7 @@ fn fn_token(low: &[u8]) -> bool {
 /// Пак назван в честь базовой модели (оригинал), а не файнтюном/производным
 /// (Swift-…, Huihui-…, QFN-…): при дедупликации оригинал выше.
 /// Python: `_pack_is_original`.
-pub fn pack_is_original(file: &str, base: &str) -> bool {
+pub(crate) fn pack_is_original(file: &str, base: &str) -> bool {
     let low = file.to_lowercase();
     let prefixes = ORIGINAL_PREFIXES
         .iter()
@@ -160,7 +160,7 @@ pub fn pack_is_original(file: &str, base: &str) -> bool {
 /// Альтернативы в порядке перебора Python-регулярки; скан слева направо,
 /// на каждой позиции — первая подошедшая альтернатива. Возвращает кусок
 /// ИСХОДНОГО имени (как m.group(0)).
-pub fn quant_from_name(file: &str) -> Option<String> {
+pub(crate) fn quant_from_name(file: &str) -> Option<String> {
     let b = file.as_bytes();
     let lb = file.to_lowercase();
     let lb = lb.as_bytes();
@@ -324,7 +324,7 @@ fn tpl(lang: &str) -> &'static [&'static str; 3] {
 /// (desc, req, warn) для добавленного пака: квант — из имени файла,
 /// предупреждение — только у файлов от 60 ГБ (как у больших официальных паков).
 /// Python: `_added_pack_texts`. warn — None, если файл меньше 60 ГБ.
-pub fn added_pack_texts(entry: &Value, lang: &str) -> (String, String, Option<String>) {
+pub(crate) fn added_pack_texts(entry: &Value, lang: &str) -> (String, String, Option<String>) {
     let t = tpl(lang);
     let file = entry.get("file").and_then(|v| v.as_str()).unwrap_or("");
     let quant = quant_from_name(file).unwrap_or_else(|| "—".to_string());
@@ -441,7 +441,7 @@ pub fn pack_memory(entry: &Value, lang: &str) -> Value {
 
 /// Слаг владельца репозитория для save_as при совпадении имени
 /// (Python: `re.sub(r"[^0-9A-Za-z]+", "-", repo.split("/")[0]).strip("-").lower() or "repo"`).
-pub fn repo_owner_slug(repo: &str) -> String {
+pub(crate) fn repo_owner_slug(repo: &str) -> String {
     let owner = repo.split('/').next().unwrap_or("");
     let mut out = String::new();
     let mut prev_dash = false;
@@ -464,7 +464,7 @@ pub fn repo_owner_slug(repo: &str) -> String {
 
 /// Строка каталога для добавленного пака (Python: `catalog_list` ветки
 /// `c.get("added")`): описание собирается из имени и семьи на языке панели.
-pub fn catalog_row(entry: &Value, lang: &str) -> Value {
+pub(crate) fn catalog_row(entry: &Value, lang: &str) -> Value {
     let (desc, req, warn) = added_pack_texts(entry, lang);
     let file = entry.get("file").and_then(|v| v.as_str()).unwrap_or("");
     let save_as = entry

@@ -1,6 +1,6 @@
 [package]
 name = "basalt-cli"
-version = "1.1.0"
+version = "1.2.0"
 description = "Basalt terminal — команда basalt: запуск, мониторинг, модели и клиенты сервера Basalt"
 edition = "2021"
 rust-version = "1.77"
@@ -16,4 +16,14 @@ path = "src/main.rs"
 basalt-manager-panel = { path = "../panel" }
 serde_json = { version = "1", default-features = false, features = ["std", "preserve_order"] }
 # TUI-монитор (сырой режим, клавиши, alternate screen) — Windows и Linux.
+#
+# ВНИМАНИЕ (Windows/GNU): в Cargo.lock parking_lot прибит к 0.12.4 и
+# parking_lot_core к 0.9.11. С core 0.9.12 перешли на windows-link
+# (raw-dylib): на x86_64-pc-windows-gnu rustc тогда зовёт dlltool, а ему
+# нужен ассемблер, которого rust-mingw не поставляет (rust-lang/rust#103939)
+# — сборка падает с «error calling dlltool» / «CreateProcess». Старая ветка
+# (windows-targets 0.52) использует готовые import-библиотеки и заводится без
+# dlltool. После `cargo update` проверь: если сборка сломалась — верни пины:
+#   cargo update -p parking_lot --precise 0.12.4
+#   cargo update -p parking_lot_core --precise 0.9.11
 crossterm = "0.28"

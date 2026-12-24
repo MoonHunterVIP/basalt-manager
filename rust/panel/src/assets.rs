@@ -85,19 +85,19 @@ pub fn catalog(lang: &str) -> &'static str {
 
 /// Полный словарь «файл на диске -> запись каталога» (Python: `CATALOG_BY_FILE`):
 /// нужны байты паков для проверки «докачан ли файл» (партия 3).
-pub fn by_file_raw() -> &'static str {
+pub(crate) fn by_file_raw() -> &'static str {
     ALIAS_BY_FILE
 }
 
 /// Значок панели (SVG).
-pub fn icon() -> &'static [u8] {
+pub(crate) fn icon() -> &'static [u8] {
     ICON_SVG
 }
 
 /// Принимает ли браузер gzip (`Accept-Encoding`), — страница лежит уже
 /// сжатой, см. `build.rs`. Язык так не выбираем: в Python он берётся из
 /// `?lang=` и настроек, и мы держим ту же логику.
-pub fn accepts_gzip(accept_encoding: Option<&str>) -> bool {
+pub(crate) fn accepts_gzip(accept_encoding: Option<&str>) -> bool {
     accept_encoding
         .unwrap_or("")
         .split(',')
@@ -132,7 +132,9 @@ mod tests {
 
     #[test]
     fn неизвестный_язык_это_русский() {
-        assert!(std::ptr::eq(page("kk").0, PAGE_RU), "kk должен отдавать русский");
+        // Сравниваем содержимое, а не адрес: const-срезы PAGE_RU компилятор
+        // вправе продублировать в каждой точке использования.
+        assert_eq!(page("kk").0, PAGE_RU, "kk должен отдавать русский");
         assert_eq!(catalog("de"), CATALOG_RU);
     }
 

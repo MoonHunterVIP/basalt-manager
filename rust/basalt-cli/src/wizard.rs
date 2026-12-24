@@ -75,11 +75,15 @@ impl Wiz {
             confirm: false,
             dl_file: String::new(),
             prow: 0,
-            ctx: 4,
-            kv: 4,
+            // контекст и KV по умолчанию — «как у модели» (последний индекс):
+            // берутся значения конфига сервера, мастер не навязывает размер,
+            // который может не влезть
+            ctx: CTX.len(),
+            kv: KV.len(),
             vis: true,
             full: true,
-            lan: false,
+            // доступ отражает текущее состояние настроек (не всегда «local»)
+            lan: env.net().mode == "lan",
             schoice: 0,
             name: String::new(),
             editing: false,
@@ -274,8 +278,22 @@ impl Wiz {
             }
             2 => {
                 let rows = [
-                    (t("Контекст", "Context"), format!("{}", fmt_ctx(CTX[self.ctx]))),
-                    (t("KV-кэш", "KV cache"), KV[self.kv].to_string()),
+                    (
+                        t("Контекст", "Context"),
+                        if self.ctx < CTX.len() {
+                            fmt_ctx(CTX[self.ctx])
+                        } else {
+                            t("как у модели", "the model's own")
+                        },
+                    ),
+                    (
+                        t("KV-кэш", "KV cache"),
+                        if self.kv < KV.len() {
+                            KV[self.kv].to_string()
+                        } else {
+                            t("как у модели", "the model's own")
+                        },
+                    ),
                     (t("Видение", "Pictures"), if self.vis { t("да", "yes") } else { t("нет", "no") }),
                     (t("Ресурсы", "Resources"), if self.full { t("макс. производительность", "full performance") } else { t("оставить место другим", "leave room for others") }),
                     (t("Доступ", "Access"), if self.lan { t("домашняя сеть", "home network") } else { t("только этот ПК", "this PC only") }),
@@ -305,12 +323,22 @@ impl Wiz {
                 l.push(format!("{}: {}  {MUTED}{}{RESET}", t("имя пресета", "preset name"), nm, t("e — изменить", "e to edit")));
                 l.push(String::new());
                 if let Some(it) = self.items.get(self.sel) {
+                    let ctx_s = if self.ctx < CTX.len() {
+                        fmt_ctx(CTX[self.ctx])
+                    } else {
+                        t("как у модели", "the model's own")
+                    };
+                    let kv_s = if self.kv < KV.len() {
+                        KV[self.kv].to_string()
+                    } else {
+                        t("как у модели", "the model's own")
+                    };
                     l.push(format!(
                         "{}: {} · {} · {}{} · {}",
                         t("модель", "model"),
                         it.file,
-                        fmt_ctx(CTX[self.ctx]),
-                        KV[self.kv],
+                        ctx_s,
+                        kv_s,
                         if self.vis { " · vision" } else { "" },
                         if self.full { t("full", "full") } else { t("reserve", "reserve") },
                     ));
@@ -604,8 +632,8 @@ fn key(env: &Env, w: &mut Wiz, code: KeyCode) {
             KeyCode::Left | KeyCode::Right => {
                 let d = if code == KeyCode::Right { 1 } else { -1 };
                 match w.prow {
-                    0 => w.ctx = (w.ctx as i64 + d).clamp(0, 5) as usize,
-                    1 => w.kv = (w.kv as i64 + d).clamp(0, 6) as usize,
+                    0 => w.ctx = (w.ctx as i64 + d).clamp(0, CTX.len() as i64 - 1) as usize,
+                    1 => w.kv = (w.kv as i64 + d).clamp(0, KV.len() as i64 - 1) as usize,
                     2 => w.vis = !w.vis,
                     3 => w.full = !w.full,
                     _ => w.lan = !w.lan,
@@ -710,8 +738,30 @@ fn apply(env: &Env, w: &mut Wiz) {
             w.step = 5;
             return;
         }
+    } else if env.net().mode == "lan" {
+        // пользователь выключил сетевой доступ в мастере — возвращаем режим
+        // на «только этот ПК» (иначе экран показывает одно, а сервер продолжает
+        // слушать сеть). Ключ сохраняем: на localhost он не вредит.
+        let net = env.net();
+        let body = json!({"mode": "local", "port": net.port as i64});
+        let v = config::net_action(&env.app, &env.p, &body);
+        if v.get("ok").and_then(|x| x.as_bool()) != Some(true) {
+            w.msg = v.get("message").and_then(|m| m.as_str()).unwrap_or("настройки сети не применены").to_string();
+            w.err = true;
+            w.step = 5;
+            return;
+        }
     }
-    let body = plan::launch_body(&it.file, Some(CTX[w.ctx]), Some(KV[w.kv]), Some(w.vis), &hr, None);
+    let body = plan::launch_body(
+        &it.file,
+        // индекс «auto» (последний) — контекст/KV не проставляем жёстко,
+        // берутся значения конфига сервера («как у модели»)
+        if w.ctx < CTX.len() { Some(CTX[w.ctx]) } else { None },
+        if w.kv < KV.len() { Some(KV[w.kv]) } else { None },
+        Some(w.vis),
+        &hr,
+        None,
+    );
     let (ok, msg) = config::launch_config(&env.app, &env.p, &body);
     if !ok {
         w.msg = msg;
@@ -723,11 +773,15 @@ fn apply(env: &Env, w: &mut Wiz) {
         let name = if w.name.is_empty() { preset_name(&it.file) } else { w.name.clone() };
         let params = json!({
             "file": it.file,
-            "context": fmt_ctx(CTX[w.ctx]),
-            "kv": KV[w.kv],
-            "vision": w.vis,
+            // «auto» — как у модели (launch-программа его понимает); vision —
+            // строкой: бул-old-мастер сохранял bool, и resolve (читающий
+            // строку) тихо терял настройку
+            "context": if w.ctx < CTX.len() { fmt_ctx(CTX[w.ctx]) } else { "auto".to_string() },
+            "kv": if w.kv < KV.len() { KV[w.kv] } else { "auto" },
+            "vision": if w.vis { "on" } else { "off" },
             "vram": if w.full { "full" } else { "reserve" },
             "access": if w.lan { "lan" } else { "local" },
+            "port": env.net().port as i64,
         });
         match presets::save(env, &name, &params) {
             Ok(path) => {

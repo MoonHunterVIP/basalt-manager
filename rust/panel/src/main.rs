@@ -256,7 +256,13 @@ fn run() -> i32 {
     let marker = paths::read_json(&root.join("manager.json"));
     let legacy = marker.get("api").is_none(); // экземпляр без /api/ping
     if marker.get("app").and_then(|v| v.as_str()) == Some("basalt-manager2") {
-        let old_port = marker.get("port").and_then(|v| v.as_i64()).unwrap_or(0) as u16;
+        // порт из маркера — только в диапазоне TCP (битый маркер не должен
+        // превращать -1 в 65535 переполнением as u16)
+        let old_port = marker
+            .get("port")
+            .and_then(|v| v.as_i64())
+            .filter(|p| (1..=65535).contains(p))
+            .unwrap_or(0) as u16;
         if old_port != 0 && manager_alive(old_port, legacy) {
             return activate_existing(&args, old_port, Some(&marker));
         }
@@ -296,6 +302,13 @@ fn run() -> i32 {
     );
 
     let app = Arc::new(state::App::new(lang_override));
+    // при запуске — синхронизация конфига с папкой моделей (на событиях её
+    // и так делали: закачка, запуск, сеть), затем автоперегенерация уже
+    // записанных конфигов клиентов (настройка «client_auto», по умолчанию
+    // включена). Так чинятся конфиги, записанные старыми версиями менеджера:
+    // например, OpenCode видел у модели 8K контекста вместо её предела.
+    let _ = config::sync_basalt_config(&app, &p);
+    let _ = clients::auto_refresh(&p);
     // фоновый поток снимков /api/state: кэш свежий с первой секунды, поэтому
     // опросы интерфейса отвечают мгновенно, а первый рендер после открытия
     // панели не ждёт nvidia-smi и проверок здоровья движка

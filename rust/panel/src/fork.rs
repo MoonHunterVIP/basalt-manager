@@ -67,13 +67,13 @@ pub fn fork_name(key: Option<&str>) -> String {
         })
 }
 
-pub fn fork_repo(key: Option<&str>) -> Option<String> {
+pub(crate) fn fork_repo(key: Option<&str>) -> Option<String> {
     fork(key).map(|f| f.repo.to_string())
 }
 
 /// «8.9», «sm_89», «compute_120», «89_» -> «8.9» / «12.0». Числа без точки
 /// трактуются как в CUDA: последняя цифра — минорный разряд.
-pub fn cc_norm(cc: &str) -> Option<String> {
+pub(crate) fn cc_norm(cc: &str) -> Option<String> {
     let s: String = cc.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
     if s.trim_matches('.').is_empty() {
         return None;
@@ -103,7 +103,7 @@ pub fn cc_norm(cc: &str) -> Option<String> {
     None
 }
 
-pub fn fork_by_cc(cc: Option<&str>) -> Option<&'static str> {
+pub(crate) fn fork_by_cc(cc: Option<&str>) -> Option<&'static str> {
     let cc = cc.and_then(cc_norm)?;
     ENGINE_FORKS.iter().find(|f| f.cc.contains(&cc.as_str())).map(|f| f.key)
 }
@@ -116,7 +116,7 @@ pub fn fork_by_cc(cc: Option<&str>) -> Option<&'static str> {
 /// регистру и разбивается на буквенно-цифровые токены, `\s*` между словами —
 /// это соседние токены, `\b` — границы токена. Совпадение с Python проверяет
 /// тест `совпадение_с_python` на таблице имён.
-pub fn fork_by_name(name: &str) -> Option<&'static str> {
+pub(crate) fn fork_by_name(name: &str) -> Option<&'static str> {
     let toks = split_tokens(&name.to_uppercase());
     if toks.is_empty() {
         return None;
@@ -223,7 +223,7 @@ fn is_4(t: &str) -> bool {
 }
 
 /// Форк по тегу релиза: v0.7.2-ampere.1 -> ampere, v0.8.0 -> blackwell.
-pub fn fork_by_tag(tag: &str) -> Option<&'static str> {
+pub(crate) fn fork_by_tag(tag: &str) -> Option<&'static str> {
     let t = tag.to_lowercase();
     if t.contains("ampere") {
         return Some("ampere");
@@ -243,11 +243,17 @@ pub fn fork_by_tag(tag: &str) -> Option<&'static str> {
 }
 
 /// Архитектура для имени архива релиза.
-pub fn arch_tag() -> &'static str {
+pub(crate) fn arch_tag() -> &'static str {
     match std::env::consts::ARCH {
         "aarch64" => "arm64",
         _ => "x64",
     }
+}
+
+/// Суффикс архива релиза под платформу (Python: .zip на Windows, .tar.gz на
+/// Linux) — общий для списков релизов движка и переключения версий.
+pub(crate) fn archive_suffix() -> &'static str {
+    if cfg!(windows) { ".zip" } else { ".tar.gz" }
 }
 
 // -------------------------------------------------------------  бинарник
@@ -259,7 +265,7 @@ fn bin_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
 }
 
 /// nvcc пишет «-arch sm_89» в секцию .comment; ищем по частям, как Python.
-pub fn binary_arch(path: &Path) -> Option<String> {
+pub(crate) fn binary_arch(path: &Path) -> Option<String> {
     let md = fs::metadata(path).ok()?;
     let key = format!(
         "{}|{}|{}",
@@ -337,7 +343,7 @@ fn find_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-pub fn binary_cc(p: &paths::Paths) -> Option<String> {
+pub(crate) fn binary_cc(p: &paths::Paths) -> Option<String> {
     for name in ["basalt", "basalt.exe"] {
         if let Some(arch) = binary_arch(&p.bin.join(name)) {
             return cc_norm(&arch);
@@ -351,7 +357,7 @@ pub fn engine_installed(p: &paths::Paths) -> bool {
 }
 
 /// Какому форку принадлежит дерево в папке движка.
-pub fn tree_fork(p: &paths::Paths) -> Option<&'static str> {
+pub(crate) fn tree_fork(p: &paths::Paths) -> Option<&'static str> {
     if let Some(cc) = binary_cc(p) {
         return fork_by_cc(Some(&cc));
     }
@@ -364,7 +370,7 @@ pub fn tree_fork(p: &paths::Paths) -> Option<&'static str> {
     None
 }
 
-pub fn installed_fork(p: &paths::Paths, settings: &Value) -> Option<String> {
+pub(crate) fn installed_fork(p: &paths::Paths, settings: &Value) -> Option<String> {
     if let Some(tf) = tree_fork(p) {
         return Some(tf.to_string());
     }
@@ -386,7 +392,7 @@ fn read_installed_tag(p: &paths::Paths) -> String {
 }
 
 /// Версия из docs/changelog установленного дерева (максимальный тег-файл).
-pub fn installed_version(p: &paths::Paths) -> Option<String> {
+pub(crate) fn installed_version(p: &paths::Paths) -> Option<String> {
     let dir = p.engine.join("docs").join("changelog");
     let rd = fs::read_dir(&dir).ok()?;
     let mut best: Option<[u32; 3]> = None;
@@ -469,7 +475,7 @@ fn run(cmd: &Path, args: &[&str]) -> String {
 }
 
 /// Список карт в том же порядке, что нумерует их движок.
-pub fn nvidia_gpus() -> Vec<GpuRow> {
+pub(crate) fn nvidia_gpus() -> Vec<GpuRow> {
     if let Some((name, cc, mem, _drv)) = gpu_probe_env() {
         return vec![GpuRow {
             name: Some(name),
@@ -500,7 +506,7 @@ pub fn nvidia_gpus() -> Vec<GpuRow> {
     out
 }
 
-pub fn gpu_driver() -> Option<String> {
+pub(crate) fn gpu_driver() -> Option<String> {
     if let Some(p) = gpu_probe_env() {
         return Some(p.3);
     }
@@ -511,7 +517,7 @@ pub fn gpu_driver() -> Option<String> {
 
 /// Версию не удалось разобрать — считаем пригодной: лучше не мешать, чем
 /// ложно запретить запуск.
-pub fn driver_too_old(drv: Option<&str>) -> bool {
+pub(crate) fn driver_too_old(drv: Option<&str>) -> bool {
     let s = drv.unwrap_or("").trim_start();
     let digits: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
     match digits.parse::<i64>() {
@@ -528,7 +534,7 @@ fn sm(cc: Option<&str>) -> String {
 }
 
 /// (короткий статус, готовый текст для панели) — тексты те же, что в Python.
-pub fn fork_state_msg(
+pub(crate) fn fork_state_msg(
     state: &str,
     gpus: &[GpuRow],
     inst: Option<&str>,
@@ -761,7 +767,7 @@ pub fn fork_gate(p: &paths::Paths, st: &Value, what: &str, action: &str) -> (boo
 }
 
 /// Ключ предупреждения о видеокарте/форке или None, если предупреждать не о чём.
-pub fn fork_notice_key(gf: &Value) -> Option<String> {
+pub(crate) fn fork_notice_key(gf: &Value) -> Option<String> {
     let state = gf.get("state").and_then(|v| v.as_str()).unwrap_or("");
     if state == "ok" {
         return None;
@@ -770,7 +776,7 @@ pub fn fork_notice_key(gf: &Value) -> Option<String> {
     Some(format!("{}|{}|{}|{}", state, part("gpu"), part("cc"), part("installed")))
 }
 
-pub fn fork_notice_skipped(gf: &Value, st: &Value) -> bool {
+pub(crate) fn fork_notice_skipped(gf: &Value, st: &Value) -> bool {
     match fork_notice_key(gf) {
         Some(key) => st.get("fork_notice_skip").and_then(|v| v.as_str()).unwrap_or("") == key,
         None => false,
@@ -780,7 +786,7 @@ pub fn fork_notice_skipped(gf: &Value, st: &Value) -> bool {
 /// Запоминает (или снимает) осознанно закрытое предупреждение о форке —
 /// кнопка «Пропустить» и проверка заново. На запуск не влияет: он заблокирован
 /// самой сверкой, баннер лишь перестаёт перекрывать экран.
-pub fn set_notice_skip(p: &paths::Paths, gf: &Value, skip: bool) {
+pub(crate) fn set_notice_skip(p: &paths::Paths, gf: &Value, skip: bool) {
     let key = match (skip, fork_notice_key(gf)) {
         (true, Some(key)) => key,
         _ => String::new(),

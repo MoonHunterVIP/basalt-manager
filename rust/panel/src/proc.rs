@@ -51,14 +51,14 @@ extern "C" {
 /// убивает процесс; спрашиваем ОС через OpenProcess + GetExitCodeProcess
 /// (Python: `_win_pid_alive`) — партия W2.
 #[cfg(unix)]
-pub fn pid_alive(pid: i32) -> bool {
+pub(crate) fn pid_alive(pid: i32) -> bool {
     pid > 0 && unsafe { kill(pid, 0) } == 0
 }
 
 /// Жив ли процесс (Windows: OpenProcess + GetExitCodeProcess == STILL_ACTIVE,
 /// Python: `_win_pid_alive` — kill(pid, 0) там убивает процесс).
 #[cfg(windows)]
-pub fn pid_alive(pid: i32) -> bool {
+pub(crate) fn pid_alive(pid: i32) -> bool {
     crate::win::pid_alive(pid)
 }
 
@@ -66,19 +66,19 @@ pub fn pid_alive(pid: i32) -> bool {
 /// считает процесс живым, и без waitpid остановка висела бы до таймаута.
 /// На Windows зомби нет (процессы закрываются сами) — no-op.
 #[cfg(unix)]
-pub fn reap(pid: i32) {
+pub(crate) fn reap(pid: i32) {
     let mut status = 0i32;
     // WNOHANG = 1; чужой ребёнок возвращает ошибку — это нормально
     unsafe { waitpid(pid, &mut status, 1) };
 }
 
 #[cfg(windows)]
-pub fn reap(_pid: i32) {}
+pub(crate) fn reap(_pid: i32) {}
 
 /// Одиночный посыл сигнала процессу (без проверок — они в `server::safe_kill`).
 /// Только Unix: на Windows сигналов нет, остановка — taskkill /F /T (партия W2).
 #[cfg(unix)]
-pub fn send_signal(pid: i32, sig: i32) -> bool {
+pub(crate) fn send_signal(pid: i32, sig: i32) -> bool {
     pid > 0 && unsafe { kill(pid, sig) } == 0
 }
 
@@ -108,7 +108,7 @@ fn cmdline(pid: i32) -> String {
 /// Unix — обход /proc; Windows — powershell Get-CimInstance Win32_Process
 /// (Python: `_server_cmdline_pids` ветки IS_WIN; PowerShell может отсутствовать —
 /// тогда пусто, как Python при исключении).
-pub fn server_cmdline_pids(p: &paths::Paths) -> Vec<i32> {
+pub(crate) fn server_cmdline_pids(p: &paths::Paths) -> Vec<i32> {
     let me = std::process::id() as i32;
     let basalt_s = p.engine.to_string_lossy().to_string();
     let mut wraps: Vec<i32> = Vec::new();
@@ -179,7 +179,7 @@ pub fn server_cmdline_pids(p: &paths::Paths) -> Vec<i32> {
 /// ""; stdout декодируется с заменой, как errors="replace"). Для выводов,
 /// которые гарантированно малы (nvidia-smi, typeperf — сотни байт): буфер
 /// пайпа не переполнится, пока процесс жив.
-pub fn run_stdout(program: &str, args: &[&str], timeout: Duration) -> String {
+pub(crate) fn run_stdout(program: &str, args: &[&str], timeout: Duration) -> String {
     let mut child = match cmd(program)
         .args(args)
         .stdin(Stdio::null())
@@ -239,6 +239,20 @@ pub fn server_pid(p: &paths::Paths) -> Option<i32> {
     }
     let _ = fs::remove_file(&p.pidfile);
     adopted_server_pids(p).into_iter().next()
+}
+
+/// PID сервера для меню трея (оно строится в message-лупе): свой pidfile —
+/// быстрое чтение; внешний — из кэша, БЕЗ синхронного обновления. Обновление
+/// кэша запускает powershell (до 10 с) — в лупе трея его делать нельзя (ПКМ
+/// замер бы на это время). Кэш держит тёплым воркер снимков состояния: он
+/// зовёт server_pid() на каждой сборке (~раз в 2 с). До первого снимка
+/// внешний-сервер может не показаться — на следующем клике покажется.
+pub(crate) fn server_pid_cached(p: &paths::Paths) -> Option<i32> {
+    if let Some(pid) = pidfile_pid(&p.pidfile) {
+        return Some(pid);
+    }
+    let c = adopt_cache().lock().unwrap_or_else(|e| e.into_inner());
+    c.1.iter().copied().find(|pid| pid_alive(*pid))
 }
 
 // ------------------------------------------------------------------  HTTP
@@ -392,6 +406,8 @@ fn metrics_cache() -> &'static Mutex<(f64, Option<Value>)> {
 
 /// Прямой read-only запрос /metrics; при ошибке — None (кэш 1.5 с).
 pub fn engine_metrics(p: &paths::Paths, st: &Value) -> Option<Value> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static FETCHING: AtomicBool = AtomicBool::new(false);
     let now = hw::now_s();
     {
         let c = metrics_cache().lock().unwrap_or_else(|e| e.into_inner());
@@ -399,6 +415,12 @@ pub fn engine_metrics(p: &paths::Paths, st: &Value) -> Option<Value> {
             return c.1.clone();
         }
     }
+    // singleflight: параллельный запрос не дублирует HTTP — берёт устаревший кэш
+    if FETCHING.swap(true, Ordering::SeqCst) {
+        let c = metrics_cache().lock().unwrap_or_else(|e| e.into_inner());
+        return c.1.clone();
+    }
+    let _g = hw::FetchGuard(&FETCHING);
     let net = settings::net_settings(st, &p.key);
     let url = format!("http://127.0.0.1:{}/metrics", net.port);
     let bearer = if net.key.is_empty() { None } else { Some(net.key.as_str()) };
@@ -418,7 +440,9 @@ fn eng_cache() -> &'static Mutex<(f64, Option<i64>)> {
 }
 
 /// Сколько VRAM (MiB) занимает процесс сервера; кэш 30 секунд.
-pub fn gpu_engine_mib(p: &paths::Paths) -> Option<i64> {
+pub(crate) fn gpu_engine_mib(p: &paths::Paths) -> Option<i64> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static FETCHING: AtomicBool = AtomicBool::new(false);
     let now = hw::now_s();
     {
         let c = eng_cache().lock().unwrap_or_else(|e| e.into_inner());
@@ -426,33 +450,46 @@ pub fn gpu_engine_mib(p: &paths::Paths) -> Option<i64> {
             return c.1;
         }
     }
+    // singleflight: параллельный вызов не дублирует nvidia-smi — берёт старый кэш
+    if FETCHING.swap(true, Ordering::SeqCst) {
+        let c = eng_cache().lock().unwrap_or_else(|e| e.into_inner());
+        return c.1;
+    }
+    let _g = hw::FetchGuard(&FETCHING);
     let mut val = None;
-    if let Some(exe) = nvidia_smi() {
-        let out = cmd(&exe)
-            .args(["--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"])
-            .output();
-        if let Ok(o) = out {
-            let txt = String::from_utf8_lossy(&o.stdout);
-            let mut rows: Vec<(i32, i64)> = Vec::new();
-            for line in txt.trim().lines() {
-                let parts: Vec<&str> = line.split(',').map(|s| s.trim()).collect();
-                if parts.len() >= 2 && !parts[0].is_empty() && parts[0].bytes().all(|b| b.is_ascii_digit()) {
-                    if let (Ok(pid), Ok(mib)) = (parts[0].parse::<i32>(), parts[1].parse::<f64>()) {
-                        rows.push((pid, mib as i64));
-                    }
+    // Поиск nvidia-smi — общий с hw.rs (Windows: стандартные пути + PATH через
+    // ';'; Linux: PATH через ':'). Прежняя ветка резала PATH через ':' на всех
+    // платформах и на Windows не находила утилиту — VRAM движка не показывалась.
+    if let Some(exe) = hw::nvidia_smi() {
+        // Таймаут обязателен: зависший драйвер может вечно держать nvidia-smi,
+        // а gpu_engine_mib вызывается из воркера снимков состояния
+        let txt = run_stdout(
+            &exe.to_string_lossy(),
+            &[
+                "--query-compute-apps=pid,used_memory",
+                "--format=csv,noheader,nounits",
+            ],
+            Duration::from_secs(5),
+        );
+        let mut rows: Vec<(i32, i64)> = Vec::new();
+        for line in txt.trim().lines() {
+            let parts: Vec<&str> = line.split(',').map(|s| s.trim()).collect();
+            if parts.len() >= 2 && !parts[0].is_empty() && parts[0].bytes().all(|b| b.is_ascii_digit()) {
+                if let (Ok(pid), Ok(mib)) = (parts[0].parse::<i32>(), parts[1].parse::<f64>()) {
+                    rows.push((pid, mib as i64));
                 }
             }
-            if !rows.is_empty() {
-                let mut mine: Vec<i32> = adopted_server_pids(p);
-                if let Some(m) = pidfile_pid(&p.pidfile) {
-                    if !mine.contains(&m) {
-                        mine.push(m);
-                    }
+        }
+        if !rows.is_empty() {
+            let mut mine: Vec<i32> = adopted_server_pids(p);
+            if let Some(m) = pidfile_pid(&p.pidfile) {
+                if !mine.contains(&m) {
+                    mine.push(m);
                 }
-                val = rows.iter().find(|(pid, _)| mine.contains(pid)).map(|(_, m)| *m);
-                if val.is_none() && rows.len() == 1 {
-                    val = Some(rows[0].1);
-                }
+            }
+            val = rows.iter().find(|(pid, _)| mine.contains(pid)).map(|(_, m)| *m);
+            if val.is_none() && rows.len() == 1 {
+                val = Some(rows[0].1);
             }
         }
     }
@@ -460,13 +497,5 @@ pub fn gpu_engine_mib(p: &paths::Paths) -> Option<i64> {
     c.0 = hw::now_s();
     c.1 = val;
     val
-}
-
-
-/// Поиск nvidia-smi — общий с hw.rs (Windows: стандартные пути + PATH через
-/// ';'; Linux: PATH через ':'). Прежняя ветка резала PATH через ':' на всех
-/// платформах и на Windows не находила утилиту — VRAM движка не показывалась.
-fn nvidia_smi() -> Option<std::path::PathBuf> {
-    hw::nvidia_smi()
 }
 

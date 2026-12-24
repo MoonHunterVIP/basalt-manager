@@ -12,7 +12,7 @@
 //! общие конфиги (Zed, OpenCode, Cline, Crush, OpenClaw, OpenClaude) — из них
 //! убирается лишь блок Basalt, чужие настройки остаются.
 
-use crate::{hw, models, paths, settings, state};
+use crate::{config, hw, models, paths, settings, state};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::fs;
@@ -76,7 +76,7 @@ const CLIENTS_README: &str = "Конфиги клиентов Basalt — сге�
 
 /// Python: `downloads_dir` — папка «Загрузки» (учитываем локализованное имя
 /// на русском Linux); если нет ни одной — создаём Downloads.
-pub fn downloads_dir() -> PathBuf {
+pub(crate) fn downloads_dir() -> PathBuf {
     for name in ["Downloads", "Загрузки"] {
         let p = paths::home().join(name);
         if p.is_dir() {
@@ -90,7 +90,7 @@ pub fn downloads_dir() -> PathBuf {
 
 /// Python: `_clients_dir` — ~/Загрузки/basalt-clients: папка конфигов
 /// «для другого ПК» + README.
-pub fn clients_dir() -> PathBuf {
+pub(crate) fn clients_dir() -> PathBuf {
     let d = downloads_dir().join("basalt-clients");
     let _ = fs::create_dir_all(&d);
     d
@@ -232,6 +232,14 @@ fn read_settings_target(st: &Value) -> String {
 /// Python: `_client_models` — (alias, контекст) ВСЕХ моделей из
 /// basalt_config.json: в конфиги клиентов попадают все скачанные модели,
 /// поэтому переключение модели в приложении не требует перегенерации.
+///
+/// Контекст: значение `max-context` из конфига сервера (то, что реально
+/// будет крутить движок), но не выше физического предела модели из .basalt
+/// (движок конфиг выше предела отвергает при старте). Если в записи нет
+/// осмысленного max-context — берём физический предел пакета, и только если
+/// его не удалось прочитать — 8192 (дефолт движка). Раньше здесь всегда
+/// fallback'ился 8192: клиенты (OpenCode и другие) видели у модели 8K
+/// вместо её настоящего потолка.
 fn client_models(p: &paths::Paths) -> Vec<(String, i64)> {
     let cfg = paths::read_json(&p.config);
     let mut out: Vec<(String, i64)> = Vec::new();
@@ -247,12 +255,23 @@ fn client_models(p: &paths::Paths) -> Vec<(String, i64)> {
             Some(a) if !a.is_empty() => a.to_string(),
             _ => models::model_alias(model),
         };
-        // Python: int(m.get("max-context", 8192) or 8192) — 0 и пусто — тоже 8192
-        let ctx = match obj.get("max-context") {
-            None => 8192,
-            Some(Value::Number(n)) => n.as_i64().filter(|x| *x != 0).unwrap_or(8192),
-            Some(Value::String(s)) => s.trim().parse::<i64>().ok().filter(|x| *x != 0).unwrap_or(8192),
-            Some(_) => 8192,
+        // физический предел модели из заголовка .basalt (кэш по size+mtime)
+        let phys = std::path::Path::new(model)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty())
+            .map(|n| config::model_probe_cached(&p.models.join(n)).get("max_context").and_then(|v| v.as_i64()))
+            .flatten();
+        let ctx_cfg = match obj.get("max-context") {
+            Some(Value::Number(n)) => n.as_i64().filter(|x| *x > 0),
+            Some(Value::String(s)) => s.trim().parse::<i64>().ok().filter(|x| *x > 0),
+            _ => None,
+        };
+        let ctx = match (ctx_cfg, phys) {
+            (Some(c), Some(mmax)) => c.min(mmax),
+            (Some(c), None) => c,
+            (None, Some(mmax)) => mmax,
+            (None, None) => 8192,
         };
         if !alias.is_empty() && (out.is_empty() || out.last().unwrap().0 != alias) {
             out.push((alias, ctx));
@@ -272,16 +291,33 @@ fn models_note(mes: &[(String, i64)]) -> String {
     }
 }
 
-/// Python: `_opencode_provider` — запись providers.basalt для конфига
-/// OpenCode (opencode.ai/docs/config).
+/// Запись providers.basalt для конфига OpenCode (opencode.ai/docs/config).
+///
+/// Список моделей и их контекст записываются ЯВНО: OpenCode не подгружает
+/// модели сам — для openai-compatible-провайдера нужен явный блок `models`
+/// (поля `discovery` в схеме OpenCode нет, с ним провайдер остаётся пустым и
+/// в списке не появляется ни одной модели). Контекст каждой модели — из
+/// basalt_config.json (`max-context`, см. client_models); при смене контекста
+/// на сервере конфиг перегенерируется менеджером (client_auto) или кнопкой
+/// «Записать».
+/// Предел вывода одной модели для OpenCode: четверть контекста, не меньше
+/// 1024 и не больше 32768 токенов. `limit.output` OpenCode считает потолком
+/// ответа и компакции: значение больше контекста (как было с 32768 при
+/// контексте 8192) ломает авто-компакцию — её запрос ужимается в остаток
+/// контекста и обрывается по `finish_reason=length`.
+fn opencode_output_limit(ctx: i64) -> i64 {
+    let quarter = (ctx / 4).clamp(1024, 32768);
+    quarter.min(ctx.saturating_sub(1).max(1))
+}
+
 fn opencode_provider(base: &str, mes: &[(String, i64)], key: &str, label: &str) -> Value {
-    let mut models_obj = Map::new();
+    let mut models = Map::new();
     for (alias, ctx) in mes {
-        models_obj.insert(
+        models.insert(
             alias.clone(),
             json!({
                 "name": format!("{alias} ({label})"),
-                "limit": {"context": ctx, "output": ctx.min(&32768)},
+                "limit": {"context": ctx, "output": opencode_output_limit(*ctx)},
                 "capabilities": {"tools": true},
             }),
         );
@@ -295,7 +331,7 @@ fn opencode_provider(base: &str, mes: &[(String, i64)], key: &str, label: &str) 
             "headerTimeout": 600000,
             "chunkTimeout": false,
         },
-        "models": models_obj,
+        "models": models,
     })
 }
 
@@ -315,6 +351,23 @@ fn write_opencode_local(base: &str, mes: &[(String, i64)], key: &str, label: &st
             .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             .filter(|v| v.is_object());
         if let Some(mut old) = old {
+            // Если наш блок уже совпадает с тем, что собираемся писать — файл
+            // НЕ трогаем. Каждая перезапись — это «config.updated»-reload для
+            // OpenCode, а во время reload у живой сессии есть риск потерять
+            // лимиты модели (context падает в дефолт 8192 → бюджет авто-
+            // компакции OpenCode ≈ ctx/8 = 1024 токена → «Compaction summary
+            // reached the output token limit»). Нет изменений — нет reload.
+            let same = old
+                .get("providers")
+                .and_then(|v| v.get("basalt"))
+                .map(|cur| cur == &provider)
+                .unwrap_or(false);
+            if same {
+                return (
+                    true,
+                    format!("{pt_s} — уже актуален, файл не перезаписан (без reload для OpenCode)"),
+                );
+            }
             let obj = old.as_object_mut().unwrap();
             // Python: {**prov, "basalt": provider} — чужие ключи сохраняются,
             // наш добавляется в конец (или заменяется на месте)
@@ -325,7 +378,7 @@ fn write_opencode_local(base: &str, mes: &[(String, i64)], key: &str, label: &st
             prov_new.insert("basalt".to_string(), provider);
             obj.insert("providers".to_string(), json!(prov_new));
             let _ = paths::write_json(&pt, &old);
-            return (true, format!("Записан {pt_s} (глобальный конфиг; модели: {})", names.join(", ")));
+            return (true, format!("Записан {pt_s} (глобальный конфиг; модели записаны в конфиг: {})", names.join(", ")));
         }
         let p2 = clients_dir().join("opencode-basalt.json");
     let p2_s = p2.display().to_string();
@@ -345,7 +398,7 @@ fn write_opencode_local(base: &str, mes: &[(String, i64)], key: &str, label: &st
         let _ = fs::create_dir_all(parent);
     }
     let _ = paths::write_json(&pt, &data);
-    (true, format!("Записан {pt_s} (глобальный конфиг; модели: {})", names.join(", ")))
+    (true, format!("Записан {pt_s} (глобальный конфиг; модели записаны в конфиг: {})", names.join(", ")))
 }
 
 // -------------------------------------------------------------  генерация
@@ -427,6 +480,71 @@ pub fn write(app: &str, target: Option<&str>, p: &paths::Paths) -> (bool, String
     }
 }
 
+/// Предпросмотр того, что будет записано в конфиг клиента — НИЧЕГО не пишет
+/// (в отличие от `write`). Для карточки «Конфиги клиентов»: адрес, наличие
+/// ключа, список моделей с контекстом (у OpenCode — ещё и предел вывода).
+/// Пользователь видит результат до нажатия «Записать».
+pub(crate) fn preview(app_name: &str, target: Option<&str>, p: &paths::Paths) -> Value {
+    let st = settings::load(&p.settings);
+    let app = app_name.trim().to_lowercase();
+    if !CLIENTS.iter().any(|(k, _)| *k == app) {
+        return json!({"ok": false, "message": "Неизвестное приложение"});
+    }
+    let tgt = {
+        let raw = target.filter(|t| !t.is_empty());
+        let t = match raw {
+            Some(t) => t.to_lowercase(),
+            None => read_settings_target(&st),
+        };
+        if t == "local" || t == "remote" {
+            t
+        } else {
+            "local".to_string()
+        }
+    };
+    let ns = settings::net_settings(&st, &p.key);
+    let host = if tgt == "remote" {
+        if ns.mode != "lan" {
+            return json!({
+                "ok": false,
+                "message": "Сервер слушает только этот ПК — включите «Домашняя сеть» в карточке API и повторите"
+            });
+        }
+        match hw::lan_ip() {
+            None => {
+                return json!({
+                    "ok": false,
+                    "message": "Не удалось определить IP этого ПК — проверьте сетевые подключения"
+                })
+            }
+            Some(ip) => ip,
+        }
+    } else {
+        state::NET_HOST_LOCAL.to_string()
+    };
+    let mes = client_models(p);
+    if mes.is_empty() {
+        return json!({
+            "ok": false,
+            "message": "В конфиге сервера нет моделей — сначала скачайте модель (раздел «Модели»)"
+        });
+    }
+    json!({
+        "ok": true,
+        "app": app,
+        "target": tgt,
+        "base_url": format!("http://{host}:{}", ns.port),
+        "key_set": !ns.key.is_empty(),
+        "models": mes.iter().map(|(alias, ctx)| {
+            let mut m = json!({"alias": alias, "context": ctx});
+            if app == "opencode" {
+                m["output"] = json!(opencode_output_limit(*ctx));
+            }
+            m
+        }).collect::<Vec<_>>(),
+    })
+}
+
 /// Автоперегенерация конфигов клиентов — настройка «client_auto» (ПК, где
 /// запущен сервер). Вызывается на события, меняющие состояние сервера:
 /// закачка модели, сохранение параметров запуска, смена сети, перенос
@@ -439,7 +557,9 @@ pub fn write(app: &str, target: Option<&str>, p: &paths::Paths) -> (bool, String
 /// новых папок. Возвращает число обновлённых конфигов.
 pub fn auto_refresh(p: &paths::Paths) -> usize {
     let st = settings::load(&p.settings);
-    if !st.get("client_auto").and_then(|v| v.as_bool()).unwrap_or(false) {
+    // по умолчанию включено (как и в снимке состояния): выключить можно
+    // тумблером «Автоперегенерация конфигов» в карточке API
+    if !st.get("client_auto").and_then(|v| v.as_bool()).unwrap_or(true) {
         return 0;
     }
     let target = read_settings_target(&st);
@@ -1174,7 +1294,7 @@ fn basalt_block_present(app: &str, p: &Path) -> bool {
 
 /// Python: `_has_basalt_block` — то же, что `_basalt_block_present`, но с
 /// кэшем по метке файла.
-pub fn has_basalt_block(app: &str, p: &Path) -> bool {
+pub(crate) fn has_basalt_block(app: &str, p: &Path) -> bool {
     let stamp = match p.metadata() {
         Ok(m) => {
             let ns = m
@@ -1209,7 +1329,7 @@ pub fn has_basalt_block(app: &str, p: &Path) -> bool {
 
 /// Python: `_forget_client` — сбросить кэш-признак после того, как менеджер
 /// сам тронул конфиг.
-pub fn forget_client(p: &Path) {
+pub(crate) fn forget_client(p: &Path) {
     block_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -1435,12 +1555,50 @@ mod tests {
     }
 
     #[test]
+    fn лимиты_opencode_не_больше_контекста() {
+        assert_eq!(opencode_output_limit(8192), 2048);
+        assert_eq!(opencode_output_limit(32768), 8192);
+        assert_eq!(opencode_output_limit(131072), 32768);
+        assert_eq!(opencode_output_limit(524288), 32768);
+        assert_eq!(opencode_output_limit(2048), 1024);
+        let mes = vec![("qwen4".to_string(), 524288), ("gemma4".to_string(), 8192)];
+        let prov = opencode_provider("http://127.0.0.1:8080", &mes, "k", "Basalt, local");
+        assert_eq!(prov["models"]["qwen4"]["limit"]["context"], 524288);
+        assert_eq!(prov["models"]["qwen4"]["limit"]["output"], 32768);
+        assert_eq!(prov["models"]["gemma4"]["limit"]["context"], 8192);
+        assert_eq!(prov["models"]["gemma4"]["limit"]["output"], 2048);
+    }
+
+    #[test]
     fn авто_перегенерация_только_записанных() {
-        // Песочница HOME (тесты идут на Linux): настоящие конфиги ПК не трогаем.
+        // Песочница для ДОМАШНЕЙ папки: на Windows paths::home() читает
+        // USERPROFILE, а не HOME, поэтому подменяем обе переменные (плюс
+        // состояние и DSH_HOME) и держим общий замок тестов, которые их
+        // читают, — иначе параллельный тест config мог бы увидеть чужой
+        // client_auto и записать фикстуру в настоящий конфиг пользователя.
+        let _lock = paths::TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        struct EnvRestore(Vec<(String, Option<std::ffi::OsString>)>);
+        impl Drop for EnvRestore {
+            fn drop(&mut self) {
+                for (k, v) in self.0.drain(..) {
+                    match v {
+                        Some(v) => std::env::set_var(k, v),
+                        None => std::env::remove_var(k),
+                    }
+                }
+            }
+        }
+        let mut env = EnvRestore(Vec::new());
         let tmp = std::env::temp_dir().join(format!("basalt-auto-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
+        for k in ["HOME", "USERPROFILE", "DSH_HOME", "BASALT_MANAGER_STATE_DIR"] {
+            env.0.push((k.to_string(), std::env::var_os(k)));
+        }
         std::env::set_var("HOME", &tmp);
+        std::env::set_var("USERPROFILE", &tmp);
         std::env::set_var("DSH_HOME", ""); // dsh_home(): пусто → ~/.dsh в песочнице
         // state_dir(): явный каталог состояния — детерминизм независимо от
         // XDG_DATA_HOME окружения CI
@@ -1464,7 +1622,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&oc).unwrap(), r#"{"providers":{}}"#);
 
         // 2. включено, но нашего блока нет — конфиг не тронут, файлы не созданы
-        paths::write_json(&p.settings, &serde_json::json!({"client_auto": true}));
+        let _ = paths::write_json(&p.settings, &serde_json::json!({"client_auto": true}));
         assert_eq!(auto_refresh(&p), 0);
         assert_eq!(std::fs::read_to_string(&oc).unwrap(), r#"{"providers":{}}"#);
         assert!(!tmp.join(".aider.conf.yml").exists(), "aider не создан");
@@ -1481,16 +1639,35 @@ mod tests {
         assert!(after.contains("basalt-testkey0000"), "ключ обновлён: {after}");
         assert!(!after.contains("basalt-oldkey0000"), "старый ключ вытеснен");
 
+        // 3b. То же самое содержимое — файл НЕ перезаписывается (нет reload
+        //     для OpenCode): write() доносит это сообщением; смена файла ключа
+        //     — перезапись; снова то же содержимое — снова пропуск.
+        let (ok1, msg1) = write("opencode", Some("local"), &p);
+        assert!(ok1 && msg1.contains("не перезаписан"), "skip не сработал: {msg1}");
+        std::fs::write(&p.key, "basalt-testkey0001").unwrap();
+        let (ok2, msg2) = write("opencode", Some("local"), &p);
+        assert!(ok2 && msg2.contains("Записан"), "не записалось: {msg2}");
+        let after2 = std::fs::read_to_string(&oc).unwrap();
+        assert!(after2.contains("basalt-testkey0001"), "ключ2 обновлён: {after2}");
+        let (ok3, msg3) = write("opencode", Some("local"), &p);
+        assert!(ok3 && msg3.contains("не перезаписан"), "skip после записи не сработал: {msg3}");
+
+        // 3c. write_json атомарен: временных .tmp файлов в каталоге не осталось
+        let leftovers: Vec<String> = std::fs::read_dir(oc.parent().unwrap())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "остались временные файлы: {leftovers:?}");
+
         // 4. remote без папки basalt-clients — ноль, папка не создаётся
-        paths::write_json(&p.settings, &serde_json::json!({"client_auto": true, "client-target": "remote"}));
+        let _ = paths::write_json(&p.settings, &serde_json::json!({"client_auto": true, "client-target": "remote"}));
         assert_eq!(auto_refresh(&p), 0);
         for name in ["Downloads", "Загрузки"] {
             assert!(!tmp.join(name).join("basalt-clients").exists(), "{name}/basalt-clients не создан");
         }
-
-        std::env::remove_var("HOME");
-        std::env::remove_var("DSH_HOME");
-        std::env::remove_var("BASALT_MANAGER_STATE_DIR");
+        drop(env);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }
