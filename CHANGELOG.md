@@ -48,6 +48,15 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **The server now starts the model selected in the launch card.** `basalt serve` preloads the
+  FIRST entry of `basalt_config.json` (serve/server.py: `router.preload(first)`), while the
+  manager kept the config order untouched — choosing Qwen4 started Qwen3.8. The saved entry is
+  now moved to the front, and with a running server the card hot-swaps the model via the
+  engine's documented `POST /v1/load` (no restart) — `/api/switch`.
+- **New «Unload» button (all seven locales).** `POST /v1/unload` takes the model out of
+  VRAM/RAM and leaves the server alive — instead of «Stop»/«Restart», which killed the whole
+  process. «Stop server» moved to a secondary control; `stop_server` now asks the engine to
+  unload the model before terminating it.
 - **OpenCode auto-compaction failing with «Compaction summary reached the output token
   limit»** — two root causes. (1) The manager wrote `limit.output: 32768` regardless
   of `limit.context`: a model with an 8K context was asked for up to 32K output
