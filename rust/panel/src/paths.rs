@@ -291,18 +291,29 @@ pub(crate) fn write_json(path: &Path, data: &serde_json::Value) -> std::io::Resu
     let text = serde_json::to_string_pretty(data)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     let bytes = format!("{text}\n").into_bytes();
+    // Уникальное имя temp: PID + атомарный счётчик. Только PID мало: два
+    // параллельных писателя одного процесса (два POST → два sync) пишут в ОДИН
+    // tmp, байты переплетаются — и rename опубликует битый JSON, ровно тот класс,
+    // от которого защищает атомарность.
+    static TMP_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp_name = format!(
-        ".{}.{}.tmp",
+        ".{}.{}.{}.tmp",
         path.file_name().unwrap_or_default().to_string_lossy(),
-        std::process::id()
+        std::process::id(),
+        seq
     );
     let tmp = path.with_file_name(tmp_name);
-    std::fs::write(&tmp, &bytes)?;
+    if std::fs::write(&tmp, &bytes).is_err() {
+        // temp не записался (права/диск) — деградируем до прямой записи, как и на
+        // провале rename: потеря записи хуже, чем неатомарность в крайнем случае.
+        return std::fs::write(path, &bytes);
+    }
     match std::fs::rename(&tmp, path) {
         Ok(()) => Ok(()),
         Err(e) => {
             let _ = std::fs::remove_file(&tmp);
-            std::fs::write(path, bytes).map_err(|_| e)
+            std::fs::write(path, &bytes).map_err(|_| e)
         }
     }
 }

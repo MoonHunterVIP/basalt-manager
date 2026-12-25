@@ -606,8 +606,8 @@ fn default_max_context(p: &paths::Paths, name: &str, reserve_mib: i64) -> i64 {
 /// Существующие записи сохраняются (алиас, контекст, kv — правки пользователя),
 /// новые файлы добавляются в конец; порядок записей стабилен (понятия
 /// «основной модели» больше нет). Возвращает алиас первой записи (или None,
-/// если моделей не осталось).
-pub fn sync_basalt_config(app: &state::App, p: &paths::Paths) -> Option<String> {
+/// если моделей не осталось); Err — конфиг записать не удалось.
+pub fn sync_basalt_config(app: &state::App, p: &paths::Paths) -> Result<Option<String>, String> {
     let st = settings::load(&p.settings);
     let old = paths::read_json(&p.config);
 
@@ -740,16 +740,23 @@ pub fn sync_basalt_config(app: &state::App, p: &paths::Paths) -> Option<String> 
         .get("engine")
         .cloned()
         .unwrap_or_else(|| json!({"vram-reserve-mib": 1024}));
-    let _ = paths::write_json(
-        &p.config,
-        &json!({"version": 2, "models": entries, "engine": engine_sec, "server": srv}),
-    );
-
-    entries
+    let first_alias = entries
         .first()
         .and_then(|e| e.get("alias"))
         .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
+        .map(|s| s.to_string());
+    let new = json!({"version": 2, "models": entries, "engine": engine_sec, "server": srv});
+
+    // Нет изменений — не пишем: каждая запись трогает mtime и зря будит
+    // наблюдающее за файлом (та же идея, что skip-if-unchanged у opencode.json
+    // в clients.rs). Сравнение по значению — равенство Value от порядка
+    // ключей не зависит.
+    if new != old {
+        paths::write_json(&p.config, &new)
+            .map_err(|e| format!("не удалось записать конфиг сервера: {e}"))?;
+    }
+
+    Ok(first_alias)
 }
 
 // -------------------------------------------------------------  карточка «Запуск»
@@ -770,7 +777,17 @@ fn int_of(v: Option<&Value>) -> Option<i64> {
 /// сообщение. Параметры сохраняются для ВЫБРАННОЙ модели; порядок моделей в
 /// конфиге не меняется (понятия «основной модели» больше нет).
 pub fn launch_config(app: &state::App, p: &paths::Paths, body: &Value) -> (bool, String) {
-    let file = body.get("file").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let file_raw = body.get("file").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    // Имя приходит из тела запроса — санитизируем так же, как delete_model:
+    // «../» не должен выводить нас за пределы папки моделей (finding M2)
+    let file = if file_raw.is_empty() {
+        String::new()
+    } else {
+        match fmt::safe_file_name(&file_raw) {
+            Some(n) => n,
+            None => return (false, "Некорректное имя модели".into()),
+        }
+    };
     if !file.is_empty() {
         if !p.models.join(&file).exists() {
             return (false, format!("Модель {file} не найдена в папке моделей"));
@@ -786,7 +803,7 @@ pub fn launch_config(app: &state::App, p: &paths::Paths, body: &Value) -> (bool,
                 ),
             );
         }
-        sync_basalt_config(app, p);
+        let _ = sync_basalt_config(app, p);
     }
     let cfg = paths::read_json(&p.config);
     let list = cfg.get("models").and_then(|v| v.as_array()).cloned().unwrap_or_default();
@@ -1059,8 +1076,17 @@ pub fn delete_model(app: &state::App, p: &paths::Paths, name: &str) -> (bool, St
     } else {
         format!("Удалён {name} ({})", fmt::human(size as i64, "ru"))
     };
-    if sync_basalt_config(app, p).is_some() {
-        msg.push_str(". Конфиг сервера и конфиги клиентов обновлены под оставшиеся модели");
+    match sync_basalt_config(app, p) {
+        Ok(Some(_)) => {
+            // Как и все остальные мутации (dl.rs, paths.rs, карточки): sync + auto_refresh
+            // парой. Без auto_refresh сообщение врёт («конфиги клиентов обновлены»), а
+            // удалённая модель останется в opencode.json и других записанных конфигах
+            // до следующего события.
+            let _ = crate::clients::auto_refresh(p);
+            msg.push_str(". Конфиг сервера и конфиги клиентов обновлены под оставшиеся модели");
+        }
+        Ok(None) => {}
+        Err(e) => msg.push_str(&format!(". ВНИМАНИЕ: {e} — файл модели уже удалён с диска")),
     }
     (true, msg)
 }

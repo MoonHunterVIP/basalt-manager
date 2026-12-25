@@ -127,7 +127,13 @@ fn parse_args() -> Args {
             "--port" => match value() {
                 Some(v) => {
                     a.port = match v.trim().parse::<u16>() {
-                        Ok(p) => p,
+                        // 0 не принимается: bind со случайным портом и «:0» в
+                        // маркере и URL (фильтр маркера 1..=65535 — см. ниже)
+                        Ok(p) if p > 0 => p,
+                        Ok(_) => {
+                            eprintln!("аргумент --port: нужно число 1..=65535, получено {v:?}");
+                            std::process::exit(2);
+                        }
                         Err(_) => {
                             eprintln!("аргумент --port: нужно целое число, получено {v:?}");
                             std::process::exit(2);

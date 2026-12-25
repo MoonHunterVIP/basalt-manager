@@ -41,9 +41,10 @@ pub fn save(path: &Path, patch: &[(&str, serde_json::Value)]) -> serde_json::Val
     for (k, v) in patch {
         obj.insert((*k).to_string(), v.clone());
     }
-    if let Ok(text) = serde_json::to_string_pretty(&raw) {
-        let _ = std::fs::write(path, format!("{text}\n").into_bytes());
-    }
+    // Атомарная запись (как save_paths): settings.json пишут из разных мест
+    // (POST-тумблер и GET /?lang=) — fs::write оставлял окно «получителю»
+    // прочитать недописанный файл и откатиться к дефолтам.
+    let _ = paths::write_json(path, &raw);
     raw
 }
 

@@ -298,7 +298,15 @@ fn host_ok(headers: &[(String, String)], port: u16) -> bool {
 fn origin_ok(headers: &[(String, String)], port: u16) -> bool {
     match header(headers, "origin") {
         None => true,
-        Some(o) => o.trim().eq_ignore_ascii_case(&format!("http://127.0.0.1:{port}")),
+        // Оба варианта нашего адреса — как в host_ok: браузер, открытый через
+        // http://localhost:PORT, шлёт Origin: http://localhost:PORT на same-origin
+        // POST, и при отказе каждая кнопка панели получала 403. Безопасность та же:
+        // чужой Origin (evil.com или localhost с чужим портом) не совпадёт ни с чем.
+        Some(o) => {
+            let o = o.trim();
+            o.eq_ignore_ascii_case(&format!("http://127.0.0.1:{port}"))
+                || o.eq_ignore_ascii_case(&format!("http://localhost:{port}"))
+        }
     }
 }
 

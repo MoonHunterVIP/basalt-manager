@@ -377,12 +377,17 @@ fn write_opencode_local(base: &str, mes: &[(String, i64)], key: &str, label: &st
             };
             prov_new.insert("basalt".to_string(), provider);
             obj.insert("providers".to_string(), json!(prov_new));
-            let _ = paths::write_json(&pt, &old);
+            // Честный результат: «Записан» только если действительно записали
+            if let Err(e) = paths::write_json(&pt, &old) {
+                return (false, format!("Не удалось записать {pt_s}: {e}"));
+            }
             return (true, format!("Записан {pt_s} (глобальный конфиг; модели записаны в конфиг: {})", names.join(", ")));
         }
         let p2 = clients_dir().join("opencode-basalt.json");
-    let p2_s = p2.display().to_string();
-        let _ = paths::write_json(&p2, &json!({"providers": {"basalt": provider}}));
+        let p2_s = p2.display().to_string();
+        if let Err(e) = paths::write_json(&p2, &json!({"providers": {"basalt": provider}})) {
+            return (false, format!("Не удалось записать сниппет {p2_s}: {e}"));
+        }
         return (
             true,
             format!(
@@ -397,7 +402,10 @@ fn write_opencode_local(base: &str, mes: &[(String, i64)], key: &str, label: &st
     if let Some(parent) = pt.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let _ = paths::write_json(&pt, &data);
+    // Честный результат: «Записан» только если действительно записали
+    if let Err(e) = paths::write_json(&pt, &data) {
+        return (false, format!("Не удалось записать {pt_s}: {e}"));
+    }
     (true, format!("Записан {pt_s} (глобальный конфиг; модели записаны в конфиг: {})", names.join(", ")))
 }
 
