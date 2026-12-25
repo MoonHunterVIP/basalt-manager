@@ -1080,13 +1080,21 @@ function plural(n, one, few, many) {
   if (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) return few;
   return many;
 }
+const MSG_OFFLINE = "yöneticiden bağlantı yok";
 async function api(path, body) {
-  const r = await fetch(path, {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(body || {}),
-  });
-  return r.json();
+  try {
+    const r = await fetch(path, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body || {}),
+    });
+    return await r.json();
+  } catch (e) {
+    /* сеть легла или ответ не JSON: раньше промис бросал и обработчик молча
+       умирал (кнопка выглядела сломанной); теперь это штатный результат —
+       обработчик покажет свой тост (аудит 1.2, F1) */
+    return {ok: false, message: MSG_OFFLINE};
+  }
 }
 function toast(kind, text) {
   const t = document.createElement("div");
@@ -1554,7 +1562,7 @@ function renderLaunch(s) {
     modelSel = (inst.some(m => m.name === s.launch.file) && s.launch.file)
       || (inst[0] && inst[0].name) || null;
   $("#q-model").innerHTML = inst.length
-    ? inst.map(m => `<option value="${esc(m.name)}" ${m.name === modelSel ? "selected" : ""}>${esc(m.name)} · ${m.human}</option>`).join("")
+    ? inst.map(m => `<option value="${esc(m.name)}" ${m.name === modelSel ? "selected" : ""}>${esc(m.name)} · ${esc(m.human)}</option>`).join("")
     : '<option value="">— modeller yok —</option>';
   const sel = inst.find(m => m.name === modelSel);
   $("#launch-size").textContent = sel ? sel.human : "—";
@@ -1666,7 +1674,7 @@ function renderInst(s) {
     <div class="mrow">
       <div class="mrow-l">
         <div class="fname">${esc(m.name)} ${m.running ? '<span class="pill acc" style="padding:1px 9px;font-size:10.5px">çalışıyor</span>' : ""}</div>
-        <div class="fmeta"><span class="mut small">${m.human}</span>${m.ok === false && m.reason ? `<span class="mut small" style="color:var(--warn)"> · ${esc(m.reason)}</span>` : ""}</div>
+        <div class="fmeta"><span class="mut small">${esc(m.human)}</span>${m.ok === false && m.reason ? `<span class="mut small" style="color:var(--warn)"> · ${esc(m.reason)}</span>` : ""}</div>
       </div>
       <div class="mrow-r">${m.ok === false && m.can_dl ? `<button class="btn tiny primary" data-dl="${esc(m.name)}" title="${esc(m.reason || "")}">Devam</button>` : ""}<button class="btn tiny danger" data-del="${esc(m.name)}" ${m.running ? "disabled title=\"çalışan model silinemez — önce sunucuyu durdurun\"" : ""}>Sil</button></div>
     </div>`).join("")
@@ -1705,7 +1713,7 @@ function muRender(s) {
    файл панель сама не трогает: перекачивать можно только удалив старый. */
 function muNote(r) {
   if (r.status === "update")
-    return `<div class="cwarn">⚠ ${MU_UPD.replace("{r}", r.remote || "—")}</div>`;
+    return `<div class="cwarn">⚠ ${MU_UPD.replace("{r}", esc(r.remote || "—"))}</div>`;
   if (r.status === "reissued") return `<div class="cwarn">⚠ ${MU_REISS}</div>`;
   if (r.status === "gone") return `<div class="cwarn">⚠ ${MU_GONE}</div>`;
   return "";
@@ -1837,7 +1845,7 @@ function renderCatalog(s) {
       <span class="chk">${have.has(it.file) ? CHK_HAVE_IC : CHK_RING_IC}</span>
       <div><div class="name">${esc(it.file)}</div>
         <div class="repo mono">${esc(it.repo)}</div></div>
-      <div class="size">${it.human}<div class="size-l">diskte</div></div>
+      <div class="size">${esc(it.human)}<div class="size-l">diskte</div></div>
       <div class="mem" title="${esc(it.mem.note)}"><div>${esc(it.mem.total)}</div><div class="mem-l">VRAM+RAM</div></div>
       <div class="desc"><div>${esc(line1)}</div>${line2 ? `<div class="creq">${esc(line2)}</div>` : ""}${fit ? `<div style="margin-top:4px">${fit}</div>` : ""}${muNote(upd[it.file] || {})}</div>
       <div class="ops">${dlr
@@ -1966,12 +1974,12 @@ function renderClients(s) {
       </div>
       <div class="path mono">${esc(c.where)} ${c.written ? '<span class="pill ok" style="padding:1px 9px;font-size:10.5px">kuruldu</span>' : ""}</div>
       <div class="ops">
-        <button class="btn tiny" data-cc-prev="${c.id}">Önizleme</button>
-        <button class="btn tiny" data-cc="${c.id}" data-target="local">Bu bilgisayar</button>
-        <button class="btn tiny" data-cc="${c.id}" data-target="remote">Başka bilgisayar</button>
-        ${c.written ? `<button class="btn tiny danger" data-cc-del="${c.id}">Sil</button>` : ""}
+        <button class="btn tiny" data-cc-prev="${esc(c.id)}">Önizleme</button>
+        <button class="btn tiny" data-cc="${esc(c.id)}" data-target="local">Bu bilgisayar</button>
+        <button class="btn tiny" data-cc="${esc(c.id)}" data-target="remote">Başka bilgisayar</button>
+        ${c.written ? `<button class="btn tiny danger" data-cc-del="${esc(c.id)}">Sil</button>` : ""}
       </div>
-      <div class="cc-prev" id="ccp-${c.id}" hidden></div>
+      <div class="cc-prev" id="ccp-${esc(c.id)}" hidden></div>
     </div>`).join("");
     /* перерисовка не сворачивает открытый предпросмотр: из кэша */
     for (const id in ccPrevCache) {
@@ -2625,7 +2633,7 @@ function pubKeyGen() {
   keyVal = "basalt-" + hex;
   keyOn = true; netDirty = true;
   $("#pub-dlg-key").innerHTML = '<div class="dlg-keybox"><div class="mut small">Anahtar, ağ ayarlarıyla birlikte kaydedilir:</div>'
-    + '<div class="dlg-keyrow"><input id="pub-key-val" readonly value="' + keyVal + '">'
+    + '<div class="dlg-keyrow"><input id="pub-key-val" readonly value="' + esc(keyVal) + '">'
     + '<button class="btn tiny" id="pub-key-copy">Kopyala</button></div></div>';
   $("#pub-key-copy").addEventListener("click", () => {
     if (navigator.clipboard) {
@@ -2648,9 +2656,9 @@ function pubDlgCancel() {
 }
 async function pubApply(mode) {
   if (busyAct) return;
-  /* порт валидируем до отправки: пустое поле/мусор раньше молча
-     отправляли 0 */
-  if (netPort < 1024 || netPort > 65535) { toast("err", PORT_ERR); return; }
+  /* порт валидируем до отправки (H1); при выключении («local») порт не
+     нужен: бэкенд трактует 0 как «не задано» — не блокируем выключение (F4) */
+  if (mode === "lan" && (netPort < 1024 || netPort > 65535)) { toast("err", PORT_ERR); return; }
   busyAct = true;
   const ok = $("#pub-dlg-ok");
   ok.disabled = true;
