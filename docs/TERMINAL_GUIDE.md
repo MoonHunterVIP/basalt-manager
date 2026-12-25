@@ -31,7 +31,7 @@ is already running, `basalt` without flags jumps to the monitor instead of askin
 | Rule | Detail |
 | --- | --- |
 | Help | `basalt --help`, or `basalt <command> --help` for one command |
-| Language | `--lang ru|en`; or the `ui_lang` setting; terminal help exists in Russian and English |
+| Language | `--lang ru\|en`; or the `ui_lang` setting; terminal help exists in Russian and English |
 | Version | `basalt --version` |
 | Machine output | most commands accept `--output json` — stable fields for scripts |
 | Unknown flag or model | a plain message with the closest match, nothing runs |
@@ -75,9 +75,9 @@ basalt launch [--plan] [--model NAME | --family F] [--model-path PATH]
 | `--model-path PATH` | a file that already lies in the models folder |
 | `--context SIZE` | `32k…1m` shorthand or a token count (default: the model's own) |
 | `--kv FORMAT` | `fp16, f32, int8, fp8, nvfp4, k8v4, k8v5` (default `nvfp4`) |
-| `--vision on|off` | image understanding (default: as the model supports it) |
-| `--vram full|reserve` | headroom: maximum performance, or leave room for other programs (default `full`) |
-| `--access local|lan` | this PC only, or the home network (LAN requires an API key) |
+| `--vision on\|off` | image understanding (default: as the model supports it) |
+| `--vram full\|reserve` | headroom: maximum performance, or leave room for other programs (default `full`) |
+| `--access local\|lan` | this PC only, or the home network (LAN requires an API key) |
 | `--port N` | server port (default from settings, 8080) |
 | `--new-key` / `--no-api-key` / `--api-key KEY` / `--api-key-env NAME` | key: generate / disable / set / take from an environment variable |
 | `--preset NAME` | launch a saved preset (command-line flags win over preset values) |
@@ -114,8 +114,8 @@ basalt serve [--file MODEL] [--context SIZE] [--kv FORMAT] [--vision on|off]
 | `--file MODEL` (or `--model`) | `.basalt` file from the models folder |
 | `--context SIZE` | `32k…1m` or a token count (default: the model's own) |
 | `--kv FORMAT` | `fp16, f32, int8, fp8, nvfp4, k8v4, k8v5` (default `nvfp4`) |
-| `--vision on|off` | image understanding |
-| `--vram full|reserve` | headroom mode |
+| `--vision on\|off` | image understanding |
+| `--vram full\|reserve` | headroom mode |
 | `--port N` | server port (default from settings, 8080) |
 | `--data-dir DIR` | take engine, models and settings from another folder |
 | `--plan` | show the start plan, change nothing |
