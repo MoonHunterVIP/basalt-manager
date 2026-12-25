@@ -58,6 +58,36 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   it → `finish_reason=length`). Fixed by the atomic writes and the unchanged-content
   skip (see Changed). Some reloads were triggered by unrelated file activity — an
   OpenCode bug, documented for an upstream report.
+- **`basalt doctor` / `basalt update` no longer say «engine not installed» while the engine
+  tree is on disk.** The sidecar tag (`installed-version.json`) could be lost when the 1.2
+  layout moved; the version is now taken from the installed tree's `docs/changelog` and the
+  tag is re-created automatically on next terminal start.
+- **`basalt launch --access lan` now turns the API key on** even without an explicit `--key`
+  flag — previously it could expose LAN without a key, although the help says a key is required.
+- **Wizard: ←/→ can return to the «as the model» context/KV default** (off-by-one in the clamp
+  hid the default choice).
+- **Honest exit codes:** `basalt update` prints the GitHub error and exits 1 instead of
+  claiming «up to date» when the check failed; `basalt models update` exits 1 when some
+  repositories were unreachable or the check timed out. `models --installed/--catalog` no
+  longer swallow the next word; `connect` now rejects unknown flags.
+- **Monitor help says six views (keys 1–6)** — «engine» has been part of «overview» all along.
+- **No double workers:** engine update, rollback and version-switch now claim the busy flag
+  inside the same lock as their precondition check, download start likewise — a double-click
+  can no longer run two engine-swap workers or two writers of one model file.
+- **No hangs:** `nvidia-smi` in the fork gate runs with a hard timeout (a stuck driver used to
+  freeze the state worker forever), and the environment installer's child output (uv) is drained
+  in reader threads (uv logs bigger than the 64 KB pipe buffer used to stall until timeout).
+- **Storage cleanup deletes only the current fork's archives** (as documented; the counted
+  number now matches). GitHub asset names and version tags are sanitized before path joins;
+  marker hashes are computed streaming instead of loading hundreds of MB into RAM.
+- **Panel HTTP hardening (all seven languages):** a failed request no longer dies silently —
+  every action gets an «no connection to the manager» message; server-provided strings are
+  HTML-escaped in the catalog, client list and key dialog; switching public access off is no
+  longer blocked by an empty port field (the port is validated only when enabling LAN).
+  `basalt_config.json` tolerates a UTF-8 BOM left by Windows editors.
+- **Uninstall hygiene:** only shortcuts named «Basalt Manager» are removed (foreign «Basalt…»
+  links stay); scheduled-cleanup `.bat` files delete themselves from %TEMP%; the manager
+  updater no longer mistakes the Terminal build for the panel installer.
 
 ## [1.1] — 2026-12-22
 
@@ -118,5 +148,6 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   window (GTK + WebKit / WebView2) or browser, tray and autostart, seven interface
   languages. A single Rust binary with no system dependencies.
 
+[1.2]: https://github.com/MoonHunterVIP/basalt-manager/releases/tag/v1.2
 [1.1]: https://github.com/MoonHunterVIP/basalt-manager/releases/tag/v1.1
 [1.0]: https://github.com/MoonHunterVIP/basalt-manager/releases/tag/v1.0

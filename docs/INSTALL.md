@@ -23,11 +23,11 @@ the right engine build and hooks up a model.
 
 ### Windows
 
-**Installer (recommended).** Run `Basalt-Manager-1.1-Windows-Setup.exe` — it copies the
+**Installer (recommended).** Run `Basalt-Manager-1.2-Windows-Setup.exe` — it copies the
 program into `%LOCALAPPDATA%\Basalt\manager`, creates a Start-menu shortcut and offers
 autostart. Launch `BasaltManager.exe` from the Start menu.
 
-**Portable.** `Basalt-Manager-1.1-Windows-Portable.zip` — an archive with the portable
+**Portable.** `Basalt-Manager-1.2-Windows-Portable.zip` — an archive with the portable
 file and `WebView2Loader.dll`; nothing is installed, run it from anywhere.
 
 On Windows everything lives under one `%LOCALAPPDATA%\Basalt` folder: the program in
@@ -49,22 +49,22 @@ in `state`.
 needed — works on a clean system and on immutable ones (Bazzite, Silverblue):
 
 ```bash
-chmod +x Basalt-Manager-1.1-Linux-x86_64.AppImage
-./Basalt-Manager-1.1-Linux-x86_64.AppImage
+chmod +x Basalt-Manager-1.2-Linux-x86_64.AppImage
+./Basalt-Manager-1.2-Linux-x86_64.AppImage
 ```
 
 AppImage mounts its content via FUSE. If FUSE is unavailable in the image (a message
 about `libfuse` / `failed to mount`), run without mounting:
 
 ```bash
-APPIMAGE_EXTRACT_AND_RUN=1 ./Basalt-Manager-1.1-Linux-x86_64.AppImage
+APPIMAGE_EXTRACT_AND_RUN=1 ./Basalt-Manager-1.2-Linux-x86_64.AppImage
 ```
 
 **Method 2 — portable tar.gz.** Unpack and run the binary:
 
 ```bash
-tar xzf Basalt-Manager-1.1-Linux-x86_64.tar.gz
-cd Basalt-Manager-1.1-Linux-x86_64
+tar xzf Basalt-Manager-1.2-Linux-x86_64.tar.gz
+cd Basalt-Manager-1.2-Linux-x86_64
 ./basalt-manager-panel            # panel at http://127.0.0.1:8090
 ```
 

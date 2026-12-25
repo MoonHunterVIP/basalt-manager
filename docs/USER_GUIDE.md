@@ -1,6 +1,6 @@
 # Basalt Manager — User Guide
 
-Version 1.1. This is the complete guide to working with the Basalt Manager panel:
+Version 1.2. This is the complete guide to working with the Basalt Manager panel:
 installation, all interface sections, model and engine management, clients,
 updates, and troubleshooting. A quick overview and installation methods are in
 the [README](../README.md).
@@ -96,21 +96,21 @@ irm -TimeoutSec 120 https://github.com/MoonHunterVIP/basalt-manager/releases/lat
 **AppImage (recommended).** One file, nothing is installed:
 
 ```bash
-chmod +x Basalt-Manager-1.1-Linux-x86_64.AppImage
-./Basalt-Manager-1.1-Linux-x86_64.AppImage
+chmod +x Basalt-Manager-1.2-Linux-x86_64.AppImage
+./Basalt-Manager-1.2-Linux-x86_64.AppImage
 ```
 
 If FUSE is unavailable (a message about `libfuse` / `failed to mount`):
 
 ```bash
-APPIMAGE_EXTRACT_AND_RUN=1 ./Basalt-Manager-1.1-Linux-x86_64.AppImage
+APPIMAGE_EXTRACT_AND_RUN=1 ./Basalt-Manager-1.2-Linux-x86_64.AppImage
 ```
 
 **Portable tar.gz.** Unpack and run:
 
 ```bash
-tar xzf Basalt-Manager-1.1-Linux-x86_64.tar.gz
-cd Basalt-Manager-1.1-Linux-x86_64
+tar xzf Basalt-Manager-1.2-Linux-x86_64.tar.gz
+cd Basalt-Manager-1.2-Linux-x86_64
 ./basalt-manager-panel
 ```
 
@@ -128,7 +128,7 @@ it with the `basalt-manager` launcher or from the applications menu.
 
 ### 3.2 Windows
 
-**Panel installer:** `Basalt-Manager-1.1-Windows-Setup.exe` — installs
+**Panel installer:** `Basalt-Manager-1.2-Windows-Setup.exe` — installs
 per-user into `%LOCALAPPDATA%\Basalt\manager` (no admin rights needed) and creates
 a shortcut in the Start menu; it offers autostart at login. This is only the panel
 (`BasaltManager.exe` + `WebView2Loader.dll`); launch via `BasaltManager.exe` from
@@ -149,7 +149,7 @@ engine version archives) in `state`.
 > folder and old engine files in the `Basalt` root manually once they are no longer needed.
 > Linux paths are unchanged.
 
-**Portable:** the ZIP `Basalt-Manager-1.1-Windows-Portable.zip` contains
+**Portable:** the ZIP `Basalt-Manager-1.2-Windows-Portable.zip` contains
 `BasaltManager-Portable.exe` + `WebView2Loader.dll` (the dll must sit next to
 the exe) — unpack it into any folder and run the exe.
 
@@ -443,7 +443,7 @@ is removed by a button on the client card ("Settings" → "Applications").
 | --- | --- |
 | The panel opened in the browser instead of a window | Normal if the native stack is missing: Linux — no GTK/WebKit or display; Windows — no WebView2 Runtime. Install WebView2 ("Settings → Apps") or the distribution's GTK/WebKit libraries |
 | Port occupied | If 8090 is occupied by another instance of the manager — the running panel will open. If by another program — specify your own port: `--port 8095` |
-| AppImage does not mount | `APPIMAGE_EXTRACT_AND_RUN=1 ./Basalt-Manager-1.1-Linux-x86_64.AppImage` |
+| AppImage does not mount | `APPIMAGE_EXTRACT_AND_RUN=1 ./Basalt-Manager-1.2-Linux-x86_64.AppImage` |
 | Portable exe does not start ("WebView2Loader.dll missing") | The dll must sit next to the exe (it is included in the ZIP bundle) |
 | Model "broken" / does not start | The "Check" button on the "Models" tab: size and `BASALTMF` header; on a mismatch — re-download |
 | The engine does not start after a card change | The folder contains a build for a different architecture — install the engine for your card |

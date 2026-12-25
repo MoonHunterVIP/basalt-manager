@@ -17,7 +17,8 @@
 #   BasaltManager-Portable.exe — portable-версия (один exe, без установки;
 #                               нужен WebView2Loader.dll рядом);
 #   BasaltManager-Setup.exe    — установщик Inno Setup;
-#   BasaltManager-<версия>-Windows.zip — оба файла + WebView2Loader.dll.
+#   Basalt-Manager-$V-Windows-Portable.zip — оба exe + WebView2Loader.dll
+#                               (имя релизного ассета берётся из MANAGER_VERSION).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="$ROOT/installer/dist"
@@ -40,7 +41,7 @@ RUSTFLAGS="-C link-arg=$ICON_O" cargo build --release -j 2 -p basalt-manager-pan
 
 # 3. Артефакты Windows (корень dist/ — как у Linux-комплектов):
 #    * BasaltManager-Portable.exe — portable exe (входит в portable-zip
-#      вместе с WebView2Loader.dll; состояние — %LOCALAPPDATA%\basalt-manager
+#      вместе с WebView2Loader.dll; состояние — %LOCALAPPDATA%\Basalt\state
 #      при первом запуске);
 #    * BasaltManager.exe — staging для iscc (в установщике имя установленного
 #      exe — BasaltManager.exe, решение 14.3 #1).

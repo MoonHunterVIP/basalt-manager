@@ -1,6 +1,6 @@
 # Basalt Manager — Developer Guide
 
-Version 1.1. This is the complete guide to the structure and development of the
+Version 1.2. This is the complete guide to the structure and development of the
 Basalt Manager panel: architecture, modules, build, tests, release bundles, and rules.
 User documentation is in the [user guide](USER_GUIDE.md)
 and the [README](../README.md).

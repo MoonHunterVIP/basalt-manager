@@ -8,7 +8,7 @@
 启动服务器并实时展示状态——在独立窗口或浏览器中运行。单个二进制文件，无系统
 依赖。**
 
-![Version](https://img.shields.io/badge/version-1.1-orange)
+![Version](https://img.shields.io/badge/version-1.2-orange)
 ![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20Windows-lightgrey)
 ![Rust](https://img.shields.io/badge/Rust-single%20binary-blue)
 ![GPU](https://img.shields.io/badge/GPU-RTX%203000%20%C2%B7%204000%20%C2%B7%205000-green)
@@ -135,7 +135,7 @@
 运行适配你系统的安装程序。首次运行向导会检测你的 GPU、安装匹配的引擎构建并
 连接模型。面板是单个二进制文件——无需系统 Python。
 
-<sub>文件：`Basalt-Manager-1.1-Windows-Setup.exe` · `Basalt-Manager-1.1-Linux-x86_64.AppImage` · `Basalt-Manager-1.1-Linux-x86_64.tar.gz`</sub>
+<sub>文件：`Basalt-Manager-1.2-Windows-Setup.exe` · `Basalt-Manager-1.2-Linux-x86_64.AppImage` · `Basalt-Manager-1.2-Linux-x86_64.tar.gz`</sub>
 
 [完整安装指南](docs/INSTALL.md)——AppImage、便携 tar.gz、系统副本、卸载。
 

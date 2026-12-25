@@ -100,6 +100,7 @@ jobs:
         run: |
           VERSION=$(sed -n 's/pub const MANAGER_VERSION: &str = "\([^"]*\)";/\1/p' rust/panel/src/state.rs | head -1)
           [ -n "$VERSION" ] || { echo 'MANAGER_VERSION не найден в state.rs'; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           mkdir -p dist
           cp rust/target/release/basalt "dist/Basalt-Manager-$VERSION-Terminal-linux-x86_64"
           chmod +x "dist/Basalt-Manager-$VERSION-Terminal-linux-x86_64"
@@ -126,6 +127,7 @@ jobs:
         run: |
           VERSION=$(sed -n 's/pub const MANAGER_VERSION: &str = "\([^"]*\)";/\1/p' rust/panel/src/state.rs | head -1)
           [ -n "$VERSION" ] || { echo 'MANAGER_VERSION не найден в state.rs'; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           cd artifacts
           wzip=$(find Basalt-Manager-Windows -name "*-Windows-Portable.zip" | head -1)
           wterm=$(find Basalt-Manager-Windows -name "*-Terminal-windows-x86_64.exe" | head -1)
@@ -149,6 +151,6 @@ jobs:
         with:
           files: artifacts/**/*
           body_path: CHANGELOG.md
-          name: Basalt Manager 1.1
+          name: "Basalt Manager ${{ env.VERSION }}"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

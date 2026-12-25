@@ -1,4 +1,4 @@
-﻿# Basalt Manager — one-line installer for Windows (PowerShell 5.1+): ONLY the `basalt` terminal.
+# Basalt Manager — one-line installer for Windows (PowerShell 5.1+): ONLY the `basalt` terminal.
 #
 #     irm -TimeoutSec 120 https://github.com/MoonHunterVIP/basalt-manager/releases/latest/download/install.ps1 | iex
 #
@@ -152,6 +152,21 @@ try {
     }
     catch { Die "не удалось положить файлы в $bin ($($_.Exception.Message)). Закройте терминал Basalt и повторите." }
     Write-Host "  Терминал: $bin\basalt.exe"
+
+    # ---- чужой basalt в PATH (паритет с install.sh:88-98): если basalt.exe из
+    # папки, которая стоит в PATH раньше нашей, оболочка по-прежнему запустит
+    # старый бинарь — честно предупреждаем (не молча кладём свой рядом).
+    try {
+        $minePath = Join-Path $bin 'basalt.exe'
+        $other = Get-Command basalt.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.Source -and ($_.Source -ine $minePath) } |
+            Select-Object -First 1
+        if ($other) {
+            Write-Host "  Замечание: в PATH уже есть другой «basalt»: $($other.Source)"
+            Write-Host "        Наш терминал — в $bin. Чтобы «basalt» запускал именно его,"
+            Write-Host "        уберите старый файл или поднимите нашу папку выше в PATH."
+        }
+    } catch { }
 
     # ---- PATH: ask whether to add the terminal to the user PATH (as Strata does:
     # Windows — user PATH + notify new terminals).

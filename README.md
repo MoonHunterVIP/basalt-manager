@@ -21,7 +21,7 @@
 
 <p align="center">
   <a href="https://github.com/MoonHunterVIP/basalt-manager/releases/latest"><img src="https://img.shields.io/github/v/release/MoonHunterVIP/basalt-manager?label=download&color=0ab887" alt="Download Basalt Manager"></a>
-  <img src="https://img.shields.io/badge/version-1.1-orange" alt="Version 1.1">
+  <img src="https://img.shields.io/badge/version-1.2-orange" alt="Version 1.2">
   <img src="https://img.shields.io/badge/platforms-Linux%20%C2%B7%20Windows-lightgrey" alt="Platforms: Linux and Windows">
   <img src="https://img.shields.io/badge/Rust-single%20binary-blue" alt="Rust, single binary">
   <img src="https://img.shields.io/badge/GPU-RTX%203000%20%C2%B7%204000%20%C2%B7%205000-green" alt="GPU: RTX 3000 / 4000 / 5000">
@@ -195,7 +195,7 @@ Run the installer for your system. The first-run wizard detects your GPU, instal
 matching engine build and hooks up a model. The panel is one binary file — no system
 Python needed.
 
-<sub>Files: `Basalt-Manager-1.1-Windows-Setup.exe` · `Basalt-Manager-1.1-Linux-x86_64.AppImage` · `Basalt-Manager-1.1-Linux-x86_64.tar.gz`</sub>
+<sub>Files: `Basalt-Manager-1.2-Windows-Setup.exe` · `Basalt-Manager-1.2-Linux-x86_64.AppImage` · `Basalt-Manager-1.2-Linux-x86_64.tar.gz`</sub>
 
 [Full install guide](docs/INSTALL.md) — AppImage, portable tar.gz, a system copy, uninstall.
 

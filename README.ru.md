@@ -9,7 +9,7 @@
 происходит — в собственном окне или в браузере. Один бинарный файл, без
 системных зависимостей.**
 
-![Version](https://img.shields.io/badge/version-1.1-orange)
+![Version](https://img.shields.io/badge/version-1.2-orange)
 ![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20Windows-lightgrey)
 ![Rust](https://img.shields.io/badge/Rust-single%20binary-blue)
 ![GPU](https://img.shields.io/badge/GPU-RTX%203000%20%C2%B7%204000%20%C2%B7%205000-green)
@@ -156,7 +156,7 @@
 видеокарту, установит подходящую сборку движка и подключит модель. Панель —
 один бинарный файл, системный Python не нужен.
 
-<sub>Файлы: `Basalt-Manager-1.1-Windows-Setup.exe` · `Basalt-Manager-1.1-Linux-x86_64.AppImage` · `Basalt-Manager-1.1-Linux-x86_64.tar.gz`</sub>
+<sub>Файлы: `Basalt-Manager-1.2-Windows-Setup.exe` · `Basalt-Manager-1.2-Linux-x86_64.AppImage` · `Basalt-Manager-1.2-Linux-x86_64.tar.gz`</sub>
 
 [Полное руководство по установке](docs/INSTALL.md) — AppImage, переносимый
 tar.gz, копия в систему, удаление.
