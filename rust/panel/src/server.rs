@@ -648,11 +648,15 @@ pub fn control_model(p: &paths::Paths, file: Option<&str>, unload: bool) -> (boo
     };
     let path = if unload { "/v1/unload" } else { "/v1/load" };
     let bearer = if net.key.is_empty() { None } else { Some(net.key.as_str()) };
+    // /v1/load держит ответ до конца свопа (модель может грузиться минуты),
+    // поэтому для загрузки таймаут длинный, а его наступение — не ошибка:
+    // если сервер жив, запрос принят и прогресс виден в карточке.
+    let timeout = if unload { Duration::from_secs(10) } else { Duration::from_secs(45) };
     let resp = proc::http_post_json_auth(
         &format!("{}{}", basalt_url(p), path),
         &body,
         bearer,
-        Duration::from_secs(10),
+        timeout,
     );
     match resp {
         Some(_) if unload => (true, "Модель выгружается из памяти, сервер остаётся запущен".into()),
@@ -662,6 +666,10 @@ pub fn control_model(p: &paths::Paths, file: Option<&str>, unload: bool) -> (boo
                 Some(a) => format!("Загружаем модель {a}…"),
                 None => "Загружаем выбранную модель…".into(),
             },
+        ),
+        None if !unload && proc::health_ok(&basalt_url(p), Duration::from_secs(2), &net.key) => (
+            true,
+            "Модель загружается — прогресс показывает карточка запуска".into(),
         ),
         None => (false, "Движок не ответил на запрос управления моделью".into()),
     }
