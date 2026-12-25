@@ -507,11 +507,10 @@ select option{background:var(--panel);color:var(--tx)}
             <div class="status-line">
               <span class="pill gray" id="q-status"><i class="dot"></i>caricamento…</span>
               <span class="pill acc" id="q-load" style="display:none"><i class="dot"></i><span id="q-load-txt">caricamento modello…</span></span>
-              <span class="pill warn" id="q-restart" style="display:none"><i class="dot"></i>parametri non applicati — riavvia</span>
+              <span class="pill warn" id="q-restart" style="display:none"><i class="dot"></i>il server funziona con altri parametri</span>
             </div>
             <button class="btn" id="open-basalt" title="Interfaccia web del motore Basalt">Interfaccia Basalt ↗</button>
             <button class="btn primary" id="q-btn" style="min-width:160px">Avvia</button>
-  <button class="btn tiny" id="q-stop" style="display:none">Arresta server</button>
           </div>
         </div>
 
@@ -1588,8 +1587,12 @@ function renderLaunch(s) {
     ? opts.map(v => `<option value="${v}" ${v === ctxSel ? "selected" : ""}>${fmtCtx(v)}</option>`).join("")
     : '<option value="">—</option>';
   const hints = [];
-  if (a.recommend) hints.push(fmtCtx(a.recommend) + " — consigliato per questo hardware");
-  if (a.model_max) hints.push("massimi modelli: " + fmtCtx(a.model_max));
+  const bptNow = (a.kv_bpt_map || {})[kvSel] || a.kv_bpt;
+  if (bptNow && ctxSel) {
+    const gib = bptNow * ctxSel / 1073741824;
+    hints.push(fmtCtx(ctxSel) + " di contesto ≈ +" + (gib >= 10 ? gib.toFixed(0) : gib.toFixed(1)) + " GB per la cache KV (VRAM/RAM)");
+  }
+  if (a.model_max) hints.push("contesto massimo del modello: " + fmtCtx(a.model_max));
   $("#ctx-hint").textContent = hints.join(" · ");
 
   /* видеопамять: два положения + подсказка резерва */
@@ -1671,14 +1674,13 @@ function renderLaunch(s) {
   const dirty = s.server.running && paramsDirty();
   $("#q-restart").style.display = dirty ? "" : "none";
   const loaded = (s.models.installed || []).some(m => m.running);
-  $("#q-stop").style.display = s.server.running ? "" : "none";
   const btn = $("#q-btn");
   /* форк движка не под эту видеокарту — запуск недоступен (решает сервер) */
   btn.disabled = busyAct || !modelSel || !(s.fork && s.fork.can_start);
   if (forkSkipTip) btn.title = forkSkipTip;
   else btn.removeAttribute("title");
 btn.textContent = s.server.running
-    ? (dirty ? "Riavvia con parametri" : (loaded ? "Espelli" : "Avvia"))
+    ? (loaded ? "Espelli" : "Avvia")
     : "Avvia";
 }
 
@@ -2449,34 +2451,23 @@ $("#open-basalt").addEventListener("click", async () => {
     toast("err", "Impossibile contattare il gestore");
   } finally { busyAct = false; }
 });
-$("#q-stop").addEventListener("click", async () => {
-  if (busyAct || !S || !S.server.running) return;
-  busyAct = true; renderLaunch(S);
-  try {
-    const r = await api("/api/stop");
-    toast(r.ok ? "ok" : "err", r.message);
-  } finally {
-    busyAct = false;
-    setTimeout(poll, 300);
-  }
-});
 $("#q-btn").addEventListener("click", async () => {
   if (busyAct || !S || !modelSel) return;
   busyAct = true; renderLaunch(S);
   try {
     const loaded = (S.models.installed || []).some(m => m.running);
-    if (S.server.running && loaded && !paramsDirty()) {
-      const r = await api("/api/unload");
-      toast(r.ok ? "ok" : "err", r.message);
-    } else if (S.server.running && !loaded && !paramsDirty()) {
-      const save = await api("/api/launch", launchParams());
-      if (!save.ok) { toast("err", save.message); return; }
-      const sw = await api("/api/switch", launchParams());
-      toast(sw.ok ? "ok" : "err", sw.message);
+    if (S.server.running && loaded) {
+      /* «Выгрузить» делает всё сама: сначала модель уходит из памяти
+         (движок POST /v1/unload), затем останавливается сервер движка */
+      await api("/api/unload");
+      const stop = await api("/api/stop");
+      toast(stop.ok ? "ok" : "err", stop.message);
     } else {
       const save = await api("/api/launch", launchParams());
       if (!save.ok) { toast("err", save.message); return; }
-      const run = S.server.running ? await api("/api/restart") : await api("/api/start");
+      const run = S.server.running
+        ? await api("/api/switch", launchParams())
+        : await api("/api/start");
       toast(run.ok ? "ok" : "err", run.message);
     }
   } catch (e) {

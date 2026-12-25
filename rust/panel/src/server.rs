@@ -12,7 +12,7 @@
 //!   * сигнал никогда не уходит pid < 1, себе и init;
 //!   * ключ передаётся файлом (`--api-key-file`), а не значением в аргументах.
 
-use crate::{fork, models, paths, proc, settings, state};
+use crate::{fork, models, paths, payload, proc, settings, state};
 use serde_json::json;
 use std::fs;
 use std::io::Write;
@@ -297,6 +297,18 @@ pub fn start_server(app: &state::App, p: &paths::Paths) -> (bool, String) {
             ),
         );
     };
+
+    // зависимости окружения движка (cuBLAS в .venv) могли не встать после
+    // установки/обновления движка: тогда первый «Запустить» роняет сервер на
+    // «cuBLAS 13 did not load», а второй — уже работает, потому что за это
+    // время панель успела пересинхронизировать окружение (инцидент 25.12).
+    // «Запустить» — значит подготовить окружение синхронно, до старта
+    if !payload::env_ready(&p.engine) {
+        let (ok, note) = payload::sync_env(&p.engine);
+        if !ok {
+            return (false, format!("Не удалось подготовить окружение движка: {note}"));
+        }
+    }
 
     let config = paths::read_json(&p.config);
     let models = config.get("models").and_then(|v| v.as_array()).cloned().unwrap_or_default();
@@ -781,12 +793,6 @@ pub fn stop_server(app: &state::App, p: &paths::Paths, term_wait: u64, kill_wait
     }
     let _ = fs::remove_file(&p.pidfile);
     (true, format!("Остановлен принудительно{note}"))
-}
-
-/// Python: `restart_server`.
-pub(crate) fn restart_server(app: &state::App, p: &paths::Paths) -> (bool, String) {
-    let _ = stop_server(app, p, 20, 5);
-    start_server(app, p)
 }
 
 // -------------------------------------------------------------  выход менеджера

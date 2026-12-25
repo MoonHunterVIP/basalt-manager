@@ -426,7 +426,6 @@ fn api(app: &Arc<state::App>, path: &str, body: &Value) -> Resp {
         // ------------------------------- жизненный цикл сервера (партия 3)
         "/api/start" => lifecycle(server::start_server(app, &p)),
         "/api/stop" => lifecycle(server::stop_server(app, &p, 20, 5)),
-        "/api/restart" => lifecycle(server::restart_server(app, &p)),
         "/api/launch" => lifecycle(config::launch_config(app, &p, body)),
         // горячая смена модели без рестарта и выгрузка модели из памяти
         // (движок сам: POST /v1/load и /v1/unload, docs/api.md)

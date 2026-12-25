@@ -25,7 +25,8 @@ pub const NET_HOST_LOCAL: &str = "127.0.0.1";
 const MIB: f64 = 1_048_576.0;
 
 /// Значения контекста на карточке запуска.
-pub const CTX_STEPS: [i64; 6] = [32768, 65536, 131072, 262144, 524288, 1048576];
+pub const CTX_STEPS: [i64; 9] =
+    [8192, 32768, 65536, 131072, 204800, 262144, 393216, 524288, 1048576];
 
 /// Реестр сервера, запущенного этим экземпляром панели (Python: `_SERVER`).
 /// При выходе менеджера останавливается ТОЛЬКО он: усыновлённый внешний
@@ -146,6 +147,10 @@ pub(crate) fn ctx_advice(
         "budget_mib": budget.map(fmt::num),
         "basis": basis,
         "recommend": recommend,
+        // байт на токен KV по каждому формату — карточка считает, сколько
+        // памяти добавляет выбранный контекст («≈ +3.0 ГБ под KV-кэш»)
+        "kv_bpt": bpt,
+        "kv_bpt_map": mi.get("kv_bpt").cloned().unwrap_or(Value::Null),
     })
 }
 
@@ -670,5 +675,29 @@ pub fn engine_stats(p: &paths::Paths, st: &Value) -> Value {
         "history_prefill": or_null(g("history", "prefill_tok_s_mean"), json!([])),
         "requests": g("totals", "requests"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn шаги_контекста_и_стоимость_kv() {
+        // шаги 8K/200K/384K на месте, список по возрастанию и обрезан по
+        // лимиту модели; kv_bpt_map отдаётся карточке для «≈ +X ГБ под KV-кэш»
+        let mi = json!({"max_context": 262144, "kv_bpt": {"nvfp4": 16.8, "fp16": 112.0}});
+        let adv = ctx_advice(&mi, Some(12288), 20000, 1024, "nvfp4", 131072, false, None);
+        let opts: Vec<i64> = adv["options"].as_array().unwrap().iter().map(|v| v.as_i64().unwrap()).collect();
+        assert!(opts.contains(&8192) && opts.contains(&204800), "opts: {opts:?}");
+        assert!(!opts.contains(&393216) && !opts.contains(&524288), "за лимитом модели: {opts:?}");
+        assert!(opts.windows(2).all(|w| w[0] < w[1]), "порядок — по возрастанию");
+        assert_eq!(adv["kv_bpt_map"]["nvfp4"], json!(16.8));
+        assert_eq!(adv["kv_bpt"], json!(16.8));
+        // модель с миллионным лимитом получает и 384K, и 512K
+        let mi = json!({"max_context": 1048576, "kv_bpt": {"nvfp4": 16.8}});
+        let adv = ctx_advice(&mi, Some(12288), 20000, 1024, "nvfp4", 262144, false, None);
+        let opts: Vec<i64> = adv["options"].as_array().unwrap().iter().map(|v| v.as_i64().unwrap()).collect();
+        assert!(opts.contains(&393216) && opts.contains(&1048576), "opts: {opts:?}");
+    }
 }
 

@@ -28,7 +28,7 @@ const WARNC: &str = "\x1b[38;2;255;180;84m";
 const BAD: &str = "\x1b[38;2;255;96;96m";
 const RESET: &str = "\x1b[0m";
 
-const CTX: [i64; 6] = [32768, 65536, 131072, 262144, 524288, 1048576];
+const CTX: [i64; 9] = [8192, 32768, 65536, 131072, 204800, 262144, 393216, 524288, 1048576];
 const KV: [&str; 7] = ["fp16", "f32", "int8", "fp8", "nvfp4", "k8v4", "k8v5"];
 const PAGE: usize = 12;
 
@@ -304,6 +304,23 @@ impl Wiz {
                         "{mark} {name:<24} {ACCENT}{}{RESET}  {MUTED}←/→{RESET}",
                         val
                     ));
+                }
+                // сколько памяти добавляет выбранный контекст (KV-кэш) —
+                // та же подсказка, что в карточке «Запуск» панели
+                if let (Some(it), true) = (self.items.get(self.sel), self.ctx < CTX.len()) {
+                    let kv_key = if self.kv < KV.len() { KV[self.kv] } else { "" };
+                    let mi = config::model_probe_cached(&env.p.models.join(&it.file));
+                    if let Some(bpt) = mi.get("kv_bpt").and_then(|m| m.get(kv_key)).and_then(|v| v.as_f64()) {
+                        let gib = bpt * CTX[self.ctx] as f64 / (1024.0 * 1024.0 * 1024.0);
+                        let g = if gib >= 10.0 { format!("{gib:.0}") } else { format!("{gib:.1}") };
+                        l.push(format!(
+                            "{MUTED}{}{RESET}",
+                            t(
+                                &format!("{} контекста ≈ +{} ГБ под KV-кэш (VRAM/ОЗУ)", fmt_ctx(CTX[self.ctx]), g),
+                                &format!("{} context ≈ +{} GB for the KV cache (VRAM/RAM)", fmt_ctx(CTX[self.ctx]), g)
+                            )
+                        ));
+                    }
                 }
                 l.push(String::new());
                 l.push(t("Enter — далее к сохранению и запуску.", "Enter — continue to save and launch."));

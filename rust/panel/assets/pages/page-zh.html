@@ -507,11 +507,10 @@ select option{background:var(--panel);color:var(--tx)}
             <div class="status-line">
               <span class="pill gray" id="q-status"><i class="dot"></i>加载中…</span>
               <span class="pill acc" id="q-load" style="display:none"><i class="dot"></i><span id="q-load-txt">加载模型…</span></span>
-              <span class="pill warn" id="q-restart" style="display:none"><i class="dot"></i>参数未应用 — 请重新启动</span>
+              <span class="pill warn" id="q-restart" style="display:none"><i class="dot"></i>服务器正以其他参数运行</span>
             </div>
             <button class="btn" id="open-basalt" title="Basalt 引擎网页界面">Basalt 界面 ↗</button>
             <button class="btn primary" id="q-btn" style="min-width:160px">启动</button>
-  <button class="btn tiny" id="q-stop" style="display:none">停止服务器</button>
           </div>
         </div>
 
@@ -1588,8 +1587,12 @@ function renderLaunch(s) {
     ? opts.map(v => `<option value="${v}" ${v === ctxSel ? "selected" : ""}>${fmtCtx(v)}</option>`).join("")
     : '<option value="">—</option>';
   const hints = [];
-  if (a.recommend) hints.push(fmtCtx(a.recommend) + " — 推荐用于此硬件");
-  if (a.model_max) hints.push("最大模型数: " + fmtCtx(a.model_max));
+  const bptNow = (a.kv_bpt_map || {})[kvSel] || a.kv_bpt;
+  if (bptNow && ctxSel) {
+    const gib = bptNow * ctxSel / 1073741824;
+    hints.push(fmtCtx(ctxSel) + " 上下文约需 +" + (gib >= 10 ? gib.toFixed(0) : gib.toFixed(1)) + " GB KV 缓存（显存/内存）");
+  }
+  if (a.model_max) hints.push("模型上下文上限: " + fmtCtx(a.model_max));
   $("#ctx-hint").textContent = hints.join(" · ");
 
   /* видеопамять: два положения + подсказка резерва */
@@ -1671,14 +1674,13 @@ function renderLaunch(s) {
   const dirty = s.server.running && paramsDirty();
   $("#q-restart").style.display = dirty ? "" : "none";
   const loaded = (s.models.installed || []).some(m => m.running);
-  $("#q-stop").style.display = s.server.running ? "" : "none";
   const btn = $("#q-btn");
   /* форк движка не под эту видеокарту — запуск недоступен (решает сервер) */
   btn.disabled = busyAct || !modelSel || !(s.fork && s.fork.can_start);
   if (forkSkipTip) btn.title = forkSkipTip;
   else btn.removeAttribute("title");
 btn.textContent = s.server.running
-    ? (dirty ? "使用参数重启" : (loaded ? "卸载模型" : "启动"))
+    ? (loaded ? "卸载模型" : "启动")
     : "启动";
 }
 
@@ -2449,34 +2451,23 @@ $("#open-basalt").addEventListener("click", async () => {
     toast("err", "无法连接到管理器");
   } finally { busyAct = false; }
 });
-$("#q-stop").addEventListener("click", async () => {
-  if (busyAct || !S || !S.server.running) return;
-  busyAct = true; renderLaunch(S);
-  try {
-    const r = await api("/api/stop");
-    toast(r.ok ? "ok" : "err", r.message);
-  } finally {
-    busyAct = false;
-    setTimeout(poll, 300);
-  }
-});
 $("#q-btn").addEventListener("click", async () => {
   if (busyAct || !S || !modelSel) return;
   busyAct = true; renderLaunch(S);
   try {
     const loaded = (S.models.installed || []).some(m => m.running);
-    if (S.server.running && loaded && !paramsDirty()) {
-      const r = await api("/api/unload");
-      toast(r.ok ? "ok" : "err", r.message);
-    } else if (S.server.running && !loaded && !paramsDirty()) {
-      const save = await api("/api/launch", launchParams());
-      if (!save.ok) { toast("err", save.message); return; }
-      const sw = await api("/api/switch", launchParams());
-      toast(sw.ok ? "ok" : "err", sw.message);
+    if (S.server.running && loaded) {
+      /* «Выгрузить» делает всё сама: сначала модель уходит из памяти
+         (движок POST /v1/unload), затем останавливается сервер движка */
+      await api("/api/unload");
+      const stop = await api("/api/stop");
+      toast(stop.ok ? "ok" : "err", stop.message);
     } else {
       const save = await api("/api/launch", launchParams());
       if (!save.ok) { toast("err", save.message); return; }
-      const run = S.server.running ? await api("/api/restart") : await api("/api/start");
+      const run = S.server.running
+        ? await api("/api/switch", launchParams())
+        : await api("/api/start");
       toast(run.ok ? "ok" : "err", run.message);
     }
   } catch (e) {

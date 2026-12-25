@@ -18,6 +18,18 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **The launch card now has two states: «Start» and «Unload».** «Start» brings up the server and
+  loads the model with the card's parameters in one click. When a model is loaded the button
+  becomes «Unload», which first takes the model out of memory (engine `POST /v1/unload`) and
+  then stops the engine server — the whole lifecycle in one control. The separate
+  «Stop server» and «Restart with parameters» buttons are gone (and with them the unused
+  `/api/restart` endpoint); the status pill now reads «the server runs with other
+  parameters».
+- **More context sizes, shown with their memory cost.** The context list adds 8K, 200K and 384K
+  and is sorted smallest → largest, still trimmed to each model's real limit (panel and the
+  terminal wizard). The hint under the picker no longer just recommends a size: it now says how
+  much memory the selected size costs — «128K context ≈ +0.7 GB for the KV cache (VRAM/RAM)» —
+  and the number follows the chosen KV format (fp16 at 128K costs ≈ +2.5 GB).
 - **Per-model parameter memory in the launch card.** When the selected model changes, the card
   reloads context, KV and vision from that model's own `basalt_config.json` entry (the values it
   was last launched with), instead of keeping the previous model's pick or the generic default.
@@ -52,6 +64,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **The first «Start» now works.** After an engine install/update the dependency step could
+  still be pending, so the first start died with «cuBLAS 13 did not load» and only the second
+  attempt worked (by then the panel had re-synced the environment in the background).
+  `start_server` now checks the environment for real (cuBLAS present) and syncs it
+  synchronously before spawning the engine.
 - **The server now starts the model selected in the launch card.** `basalt serve` preloads the
   FIRST entry of `basalt_config.json` (serve/server.py: `router.preload(first)`), while the
   manager kept the config order untouched — choosing Qwen4 started Qwen3.8. The saved entry is

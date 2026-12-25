@@ -1329,7 +1329,7 @@ fn probe_cache() -> &'static Mutex<HashMap<String, (i64, i64, Value)>> {
 /// Нужен для совета контекста по КАЖДОЙ установленной модели: без кэша каждый
 /// снимок состояния (раз в секунду) читал бы заголовки всех паков. Для
 /// отсутствующего/нечитаемого файла — `{"max_context": null, "kv_bpt": {}}`.
-pub(crate) fn model_probe_cached(path: &Path) -> Value {
+pub fn model_probe_cached(path: &Path) -> Value {
     let Ok(md) = fs::metadata(path) else {
         return json!({"max_context": Value::Null, "kv_bpt": {}});
     };
