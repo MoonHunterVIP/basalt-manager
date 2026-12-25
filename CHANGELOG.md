@@ -18,6 +18,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Per-model parameter memory in the launch card.** When the selected model changes, the card
+  reloads context, KV and vision from that model's own `basalt_config.json` entry (the values it
+  was last launched with), instead of keeping the previous model's pick or the generic default.
+  Chose 256K for Qwen4 once — next time Qwen4 is selected it opens with 256K.
 - **Client configs are written safely.** Config files are now written atomically
   (temp file + rename in the same directory), so OpenCode's file watcher can no longer
   read a half-written config. And a client config is no longer rewritten when its
