@@ -392,7 +392,9 @@ fn read_installed_tag(p: &paths::Paths) -> String {
 }
 
 /// Версия из docs/changelog установленного дерева (максимальный тег-файл).
-pub(crate) fn installed_version(p: &paths::Paths) -> Option<String> {
+/// Публична: терминал (doctor/update) показывает ею движок, когда sidecar
+/// installed-version.json потерян (переезд раскладки 1.2), а дерево на месте.
+pub fn installed_version(p: &paths::Paths) -> Option<String> {
     let dir = p.engine.join("docs").join("changelog");
     let rd = fs::read_dir(&dir).ok()?;
     let mut best: Option<[u32; 3]> = None;
@@ -466,12 +468,11 @@ fn nvidia_smi_exe() -> Option<PathBuf> {
 }
 
 fn run(cmd: &Path, args: &[&str]) -> String {
-    // crate::proc::cmd — CREATE_NO_WINDOW на Windows (Python: _no_console):
-    // nvidia-smi не должен мелькать окном терминала при опросе GPU
-    match crate::proc::cmd(cmd).args(args).output() {
-        Ok(out) => String::from_utf8_lossy(&out.stdout).to_string(),
-        Err(_) => String::new(),
-    }
+    // M4: внешний процесс ВСЕГДА с таймаутом. Голый `.output()` на зависшем
+    // драйвере вешал gpu_fork (а с ним state-воркер, гейт форка и обновления)
+    // навсегда. run_stdout: CREATE_NO_WINDOW (Python: _no_console) + kill по
+    // таймауту, вывод — stdout, как и было.
+    crate::proc::run_stdout(&cmd.to_string_lossy(), args, std::time::Duration::from_secs(5))
 }
 
 /// Список карт в том же порядке, что нумерует их движок.

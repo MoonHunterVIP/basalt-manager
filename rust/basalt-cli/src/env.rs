@@ -5,7 +5,7 @@
 //! терминал можно держать одновременно: сервер, запущенный одним, виден
 //! другому (проверка по /health и командной строке процесса).
 
-use basalt_manager_panel::{paths, settings, state};
+use basalt_manager_panel::{fork, paths, settings, state, update, versions};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -29,6 +29,15 @@ impl Env {
         let p = paths::Paths::new(&st);
         p.ensure();
         let app = Arc::new(state::App::new(None));
+        // самолечение тега движка (аудит 1.2): sidecar installed-version.json
+        // мог потеряться при переезде раскладки 1.2, а дерево движка на месте —
+        // восстанавливаем тег из docs/changelog, чтобы doctor/update/панель
+        // видели одно и то же («не установлен» + «готов к запуску» — ложь)
+        if fork::engine_installed(&p) && versions::installed_tag(&p).is_none() {
+            if let Some(v) = fork::installed_version(&p) {
+                update::remember_installed(&app, &v);
+            }
+        }
         let lang = lang_override
             .map(str::to_string)
             .or_else(|| st.get("ui_lang").and_then(|v| v.as_str()).map(str::to_string))

@@ -216,14 +216,10 @@ pub fn start_download(app: &Arc<state::App>, name: &str) -> (bool, String) {
     if dest.exists() && file_size(&dest) >= total {
         return (false, "Файл уже скачан полностью".into());
     }
-    {
-        let st = dl_lock(app);
-        if let Some(row) = st.rows.iter().find(|r| r.file == name) {
-            if row.active || row.queued {
-                return (false, format!("«{name}» уже качается или ждёт своей очереди"));
-            }
-        }
-    }
+    // TOCTOU-фикс (аудит 1.2): проверка «уже качается» и захват строки — в ОДНОМ
+    // dl-лок-сечении (в start_or_queue). Отдельная проверка здесь не закрывала
+    // гонку: двойной клик успевал проскочить между проверкой и захватом
+    // (между ними ещё и сетевой pack_size), и два воркера писали один файл.
     // проверку «файл растёт» (его докачивает внешний процесс — wget и т.п.)
     // выполняет поток закачки (download_worker), а не запрос: кнопка
     // «Установить» отвечает мгновенно, без двух секунд ожидания в обработчике
@@ -239,6 +235,13 @@ fn start_or_queue(app: &Arc<state::App>, p: &paths::Paths, name: &str, entry: &V
     let total = pack_size(app, entry);
     let slots = dl_slots();
     let mut st = dl_lock(app);
+    // тот же лок, в котором ниже захватывается строка — повторный запрос
+    // (двойной клик, два окна панели) видит active/queued и получает отказ
+    if let Some(row) = st.rows.iter().find(|r| r.file == name) {
+        if row.active || row.queued {
+            return (false, format!("«{name}» уже качается или ждёт своей очереди"));
+        }
+    }
     if st.running() >= slots {
         let row = st.get_or_new(name);
         row.active = false;

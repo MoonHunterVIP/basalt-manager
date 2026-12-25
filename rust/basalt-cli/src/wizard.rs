@@ -632,8 +632,10 @@ fn key(env: &Env, w: &mut Wiz, code: KeyCode) {
             KeyCode::Left | KeyCode::Right => {
                 let d = if code == KeyCode::Right { 1 } else { -1 };
                 match w.prow {
-                    0 => w.ctx = (w.ctx as i64 + d).clamp(0, CTX.len() as i64 - 1) as usize,
-                    1 => w.kv = (w.kv as i64 + d).clamp(0, KV.len() as i64 - 1) as usize,
+                    // индекс len — сентинел «как у модели»: clamp до len включительно,
+                    // иначе к «как у модели» уже не вернуться (находка аудита 1.2)
+                    0 => w.ctx = (w.ctx as i64 + d).clamp(0, CTX.len() as i64) as usize,
+                    1 => w.kv = (w.kv as i64 + d).clamp(0, KV.len() as i64) as usize,
                     2 => w.vis = !w.vis,
                     3 => w.full = !w.full,
                     _ => w.lan = !w.lan,

@@ -232,9 +232,20 @@ fn recent_tags(repo: &str, limit: usize) -> Result<Vec<String>, String> {
 }
 
 /// Python: `_file_sha` — sha256 файла (None — файл не читается).
+/// Потоково: маркеры вроде bin/basalt-vision — сотни МБ, голый fs::read
+/// выгребал их целиком в память на каждую детекцию (аудит 1.2).
 fn file_sha(path: &Path) -> Option<String> {
-    let data = fs::read(path).ok()?;
-    Some(sha::hex(&sha::sha256(&data)))
+    let mut f = fs::File::open(path).ok()?;
+    let mut s = sha::Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = std::io::Read::read(&mut f, &mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        s.update(&buf[..n]);
+    }
+    Some(sha::hex(&s.finish()))
 }
 
 /// Python: `_remote_sha` — хэш файла-маркера из git-дерева форка (None —
@@ -356,7 +367,9 @@ fn current_fork(p: &paths::Paths, st: &Value) -> Option<String> {
 /// движка: тег, форк и способ вывода («manager» — ставили сами, запись не
 /// перепроверяем детекцией). Вызывается из установки/переключения версии
 /// (партия 5c) и из versions::activate_worker.
-pub(crate) fn remember_installed(app: &state::App, tag: &str) {
+/// Запомнить установленный тег движка (installed-version.json + форк дерева).
+/// Публично: терминал восстанавливает потеренный sidecar-тег по дереву (env.rs).
+pub fn remember_installed(app: &state::App, tag: &str) {
     let p = current_paths();
     let st = settings::load(&p.settings);
     let cur = current_fork(&p, &st);
@@ -738,19 +751,39 @@ pub fn start_update(app: &Arc<state::App>) -> (bool, String) {
     let p = current_paths();
     let st = settings::load(&p.settings);
     let (asset, latest, inst, need_switch) = {
-        let u = upd_lock(app);
+        let mut u = upd_lock(app);
         if u.active {
             return (false, "Обновление уже идёт".into());
         }
+        // Занятие флага СРАЗУ под тем же локом, где проверка (аудит 1.2): между
+        // проверкой и spawn есть сеть (fork_gate, health) — два параллельных
+        // запроса обошли бы проверку и запустили два swap-воркера движка.
+        u.active = true;
+        u.phase = Some("download".into());
+        u.got = 0;
+        u.total = 0;
+        u.error = None;
+        u.done = false;
+        u.message = None;
         (u.asset.clone(), u.latest.clone(), u.installed_tag.clone(), u.needs_switch)
+    };
+    // откат занятия на любой ранний выход до spawn
+    let release = || {
+        let mut u = upd_lock(app);
+        if u.active {
+            u.active = false;
+            u.phase = None;
+        }
     };
     let (ok, why) = fork::fork_gate(&p, &st, "install", "установка движка");
     if !ok {
+        release();
         return (false, why.unwrap_or_default());
     }
     if proc::server_pid(&p).is_some()
         || proc::health_ok(&server::basalt_url(&p), Duration::from_secs(1), "")
     {
+        release();
         return (false, "Остановите сервер Basalt перед обновлением".into());
     }
     let has_url = asset
@@ -760,6 +793,7 @@ pub fn start_update(app: &Arc<state::App>) -> (bool, String) {
         .map(|s| !s.is_empty())
         .unwrap_or(false);
     if !has_url {
+        release();
         return (false, "Сначала проверьте обновления".into());
     }
     let url = asset.as_ref().and_then(|a| a.get("url")).and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -769,19 +803,14 @@ pub fn start_update(app: &Arc<state::App>) -> (bool, String) {
     let it = inst.as_deref().and_then(tag_tuple);
     if let (Some(lt), Some(it)) = (lt, it) {
         if lt <= it && !need_switch {
+            release();
             return (false, "Уже установлена эта версия".into());
         }
     }
     // если патч неизвестен — обновление не блокируем: пользователь решает сам
     {
         let mut u = upd_lock(app);
-        u.active = true;
-        u.phase = Some("download".into());
-        u.got = 0;
         u.total = size;
-        u.error = None;
-        u.done = false;
-        u.message = None;
     }
     let app2 = Arc::clone(app);
     let latest2 = latest.clone().unwrap_or_default();
@@ -827,6 +856,9 @@ pub fn start_update(app: &Arc<state::App>) -> (bool, String) {
 /// только файлы самого архива. Старая версия остаётся откатываемой — её архив
 /// лежит в хранилище версий (храним не больше VER_KEEP штук на форк).
 fn update_worker(app: &Arc<state::App>, name: &str, url: &str, total: i64, latest: &str) {
+    // имя ассета с GitHub — только имя файла (гигиена M2): разделители и «..»
+    // в join не попадают; дальше имя используется и для записи, и для чистки
+    let name = &crate::fmt::safe_file_name(name).unwrap_or_else(|| "release-archive".to_string());
     let p = current_paths();
     let phase = |ph: &str| {
         let mut u = upd_lock(app);

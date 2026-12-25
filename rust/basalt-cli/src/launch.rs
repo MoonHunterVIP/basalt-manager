@@ -261,6 +261,11 @@ pub fn run(env: &Env, argv: &[String]) -> i32 {
                 _ => {}
             }
         }
+        // «--access lan» без явного флага ключа: включаем ключ, как обещают
+        // help («LAN требует ключ») и мастер — LAN-сервер без ключа небезопасен
+        if body["mode"] == "lan" && l.key.is_none() && net0.key.is_empty() {
+            body["key"] = json!("on");
+        }
         let v = config::net_action(&env.app, &env.p, &body);
         if v.get("ok").and_then(|x| x.as_bool()) != Some(true) {
             out::err(v.get("message").and_then(|m| m.as_str()).unwrap_or("настройки сети не применены"));

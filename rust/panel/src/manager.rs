@@ -188,6 +188,11 @@ fn pick_asset(assets: &[Value]) -> Option<Value> {
     for a in assets {
         let name = a.get("name").and_then(|v| v.as_str()).unwrap_or("");
         let low = name.to_lowercase();
+        // терминальный ассет (-Terminal-…exe) — НЕ установщик панели: без этого
+        // правила «.exe»→installer тянет его как запасной вариант (аудит 1.2)
+        if low.contains("-terminal-") {
+            continue;
+        }
         // hit = первое по порядку окончание, на которое тянется имя
         let Some((order, kind)) = kinds
             .iter()

@@ -59,6 +59,15 @@ pub fn run(env: &Env, argv: &[String]) -> i32 {
         print!("{}", help(&env.lang));
         return 0;
     }
+    // опечатка в флаге не должна тихо означать «список клиентов»
+    let unknown = a.unknown_flags(&["check", "write", "yes"]);
+    if !unknown.is_empty() {
+        out::err(&format!(
+            "basalt connect: неизвестный флаг {} — см. `basalt connect --help`",
+            unknown.join(", ")
+        ));
+        return 2;
+    }
     let output = a.value("output").unwrap_or("human");
     if output != "human" && output != "json" {
         out::err("basalt connect: --output: ожидается human или json");

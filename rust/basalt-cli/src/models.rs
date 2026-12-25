@@ -10,7 +10,9 @@ use crate::{args, env::Env, i18n::tr, out};
 use basalt_manager_panel::{community, config, dl, models};
 use serde_json::{json, Value};
 
-const VALUE_FLAGS: &[&str] = &["search", "output", "installed", "catalog"];
+// --installed/--catalog — булевы флаги (a.has), не value-флаги: иначе парсер
+// съедает следующее слово как значение и «list --installed NAME» ломается
+const VALUE_FLAGS: &[&str] = &["search", "output"];
 
 pub fn help(lang: &str) -> String {
     let t = |ru: &str, en: &str| -> String { tr(lang, ru, en).to_string() };
@@ -325,6 +327,8 @@ fn update(env: &Env, a: &args::Args, output: &str) -> i32 {
 
     let repos_ok = st.get("repos_ok").and_then(Value::as_i64).unwrap_or(0);
     let repos_bad = st.get("repos_bad").and_then(Value::as_i64).unwrap_or(0);
+    // проверка не завершилась за страховку (20 мин) — результат неполон
+    let timed_out = st.get("running").and_then(Value::as_bool).unwrap_or(false);
 
     // Обновления паков каталога: статус update/reissued/gone в снимке files.
     let mut updates: Vec<(String, String)> = Vec::new();
@@ -379,7 +383,7 @@ fn update(env: &Env, a: &args::Args, output: &str) -> i32 {
 
     if output == "json" {
         out::json(&json!({
-            "ok": true,
+            "ok": repos_bad == 0 && !timed_out,
             "repos_ok": repos_ok,
             "repos_bad": repos_bad,
             "updates": updates.iter().map(|(f, s)| json!({"file": f, "status": s}))
@@ -389,7 +393,7 @@ fn update(env: &Env, a: &args::Args, output: &str) -> i32 {
             })).collect::<Vec<_>>(),
             "added": added,
         }));
-        return 0;
+        return if repos_bad == 0 && !timed_out { 0 } else { 1 };
     }
 
     out::msg(&format!(
@@ -442,7 +446,12 @@ fn update(env: &Env, a: &args::Args, output: &str) -> i32 {
                 "Add them all to the catalog: `basalt models update --add`"));
         }
     }
-    0
+    if timed_out {
+        out::err(tr(lang,
+            "Проверка не завершилась за 20 минут — результат неполный.",
+            "The check did not finish within 20 minutes — the result is incomplete."));
+    }
+    if repos_bad > 0 || timed_out { 1 } else { 0 }
 }
 
 fn inspect(env: &Env, name: &str, output: &str) -> i32 {

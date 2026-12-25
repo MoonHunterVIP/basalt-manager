@@ -436,8 +436,20 @@ pub(crate) fn delete_all_versions(app: &state::App, gf: &Value) -> (bool, String
         return (false, "На диске нет версий".into());
     }
     let n = store_list(&p, gf).len();
-    let _ = fs::remove_dir_all(&p.versions_dir);
-    (true, format!("Из хранилища удалено версий: {n}. Движок и модели не затрагиваются."))
+    // Чистим архивы ТОГО ЖЕ форка, что показываем списком (docs модуля:
+    // «папки остальных форков не удаляем»). Голый remove_dir_all(versions_dir)
+    // сносил чужие форки и врёт в отчёте, где n считался только по своему.
+    let Some(f) = store_fork(gf) else {
+        return (false, "Форк не определён — удаление версий отменено".into());
+    };
+    let dir = p.versions_dir.join(&f);
+    if !dir.is_dir() {
+        return (false, "На диске нет версий".into());
+    }
+    let _ = fs::remove_dir_all(&dir);
+    (true, format!(
+        "Из хранилища удалено версий: {n} (форк {f}). Движок и модели не затрагиваются."
+    ))
 }
 
 // -------------------------------------------------------------  откат и переключение
@@ -445,8 +457,16 @@ pub(crate) fn delete_all_versions(app: &state::App, gf: &Value) -> (bool, String
 /// Python: `_store_version` — перекладывает скачанный архив в хранилище
 /// версий (VERSIONS_DIR/<форк>/<тег>/release.tar.gz|zip).
 pub(crate) fn store_version(tag: &str, src: &Path) -> std::io::Result<()> {
+    // тег идёт в путь — санитизация та же, что в UI-пути (402/483/610):
+    // путь сборки хранилища не должен зависеть от внешнего имени тега
+    let Some(tag) = safe_tag(tag) else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("некорректный тег версии: {tag}"),
+        ));
+    };
     let p = current_paths();
-    let d = version_dir(&p, tag);
+    let d = version_dir(&p, &tag);
     fs::create_dir_all(&d)?;
     let ext = if src.to_string_lossy().to_lowercase().ends_with(".zip") {
         ".zip"
@@ -490,33 +510,51 @@ pub(crate) fn start_activate(app: &Arc<state::App>, tag: &str) -> (bool, String)
         return (false, err);
     }
     {
-        let v = ver_lock(app);
+        let mut v = ver_lock(app);
         if v.active {
             return (false, "Операция с версиями уже идёт".into());
         }
-    }
-    let rel = match release_file(&p, &tag) {
-        Some(rel) => rel,
-        None => return (false, format!("Версия {tag} не на диске — сначала скачайте её")),
-    };
-    if server_running(&p) {
-        return (false, "Остановите сервер Basalt перед откатом".into());
-    }
-    if installed_tag(&p).as_deref() == Some(tag.as_str()) {
-        return (false, "Эта версия уже установлена".into());
-    }
-    let size = fs::metadata(&rel).map(|m| m.len() as i64).unwrap_or(0);
-    {
-        let mut v = ver_lock(app);
+        // занятие СРАЗУ под тем же локом, где проверка (аудит 1.2): между
+        // проверкой и spawn — диск и health-опрос, два запроса обошли бы проверку
         v.active = true;
         v.op = Some("activate".into());
         v.tag = Some(tag.clone());
         v.phase = Some("extract".into());
         v.got = 0;
-        v.total = size;
+        v.total = 0;
         v.error = None;
         v.done = false;
         v.message = None;
+    }
+    // откат занятия на любой ранний выход до spawn
+    let release = || {
+        let mut v = ver_lock(app);
+        if v.active {
+            v.active = false;
+            v.op = None;
+            v.tag = None;
+            v.phase = None;
+        }
+    };
+    let rel = match release_file(&p, &tag) {
+        Some(rel) => rel,
+        None => {
+            release();
+            return (false, format!("Версия {tag} не на диске — сначала скачайте её"));
+        }
+    };
+    if server_running(&p) {
+        release();
+        return (false, "Остановите сервер Basalt перед откатом".into());
+    }
+    if installed_tag(&p).as_deref() == Some(tag.as_str()) {
+        release();
+        return (false, "Эта версия уже установлена".into());
+    }
+    let size = fs::metadata(&rel).map(|m| m.len() as i64).unwrap_or(0);
+    {
+        let mut v = ver_lock(app);
+        v.total = size;
     }
     let app2 = Arc::clone(app);
     let tag2 = tag.clone();
@@ -617,21 +655,45 @@ pub(crate) fn start_version_switch(app: &Arc<state::App>, tag: &str) -> (bool, S
         return (false, err);
     }
     {
-        let v = ver_lock(app);
+        let mut v = ver_lock(app);
         if v.active {
             return (false, "Операция с версиями уже идёт".into());
         }
+        // занятие СРАЗУ под тем же локом (аудит 1.2): до spawn ещё gh_json
+        // (сеть) — второй параллельный запрос не должен проскочить проверку
+        v.active = true;
+        v.op = Some("switch".into());
+        v.tag = Some(tag.clone());
+        v.phase = Some("download".into());
+        v.got = 0;
+        v.total = 0;
+        v.error = None;
+        v.done = false;
+        v.message = None;
     }
+    // откат занятия на любой ранний выход до spawn
+    let release = || {
+        let mut v = ver_lock(app);
+        if v.active {
+            v.active = false;
+            v.op = None;
+            v.tag = None;
+            v.phase = None;
+        }
+    };
     if installed_tag(&p).as_deref() == Some(tag.as_str()) {
+        release();
         return (false, "Эта версия уже установлена".into());
     }
     if release_file(&p, &tag).is_some() {
-        // уже на диске — обычный откат
+        // уже на диске — обычный откат (start_activate заново займёт флаг сам)
+        release();
         return start_activate(app, &tag);
     }
     let repo = match fork::fork_repo(gf.get("fork").and_then(|v| v.as_str())) {
         Some(r) if !r.is_empty() => r,
         _ => {
+            release();
             let msg = gf.get("message").and_then(|v| v.as_str()).unwrap_or("");
             return (
                 false,
@@ -643,7 +705,10 @@ pub(crate) fn start_version_switch(app: &Arc<state::App>, tag: &str) -> (bool, S
     let want = format!("-{}{}", fork::arch_tag(), fork::archive_suffix());
     let rel = match update::gh_json(&update::releases_api(&repo, &format!("/tags/{tag}"))) {
         Ok(r) => r,
-        Err(e) => return (false, format!("GitHub недоступен: {e}")),
+        Err(e) => {
+            release();
+            return (false, format!("GitHub недоступен: {e}"));
+        }
     };
     let mut url: Option<String> = None;
     let mut size = 0i64;
@@ -670,22 +735,16 @@ pub(crate) fn start_version_switch(app: &Arc<state::App>, tag: &str) -> (bool, S
         }
     }
     let Some(url) = url else {
+        release();
         return (false, format!("В релизе {tag} нет архива для этой платформы"));
     };
     if server_running(&p) {
+        release();
         return (false, "Остановите сервер Basalt перед переключением версии".into());
     }
     {
         let mut v = ver_lock(app);
-        v.active = true;
-        v.op = Some("switch".into());
-        v.tag = Some(tag.clone());
-        v.phase = Some("download".into());
-        v.got = 0;
         v.total = size;
-        v.error = None;
-        v.done = false;
-        v.message = None;
     }
     let app2 = Arc::clone(app);
     let tag2 = tag.clone();

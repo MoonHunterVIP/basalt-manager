@@ -822,7 +822,10 @@ fn win_remove_shortcuts() -> Vec<String> {
                 .file_name()
                 .map(|n| n.to_string_lossy().to_lowercase())
                 .unwrap_or_default();
-            if !name.contains("basalt") {
+            // убираем только НАШИ ярлыки (shortcut.rs создаёт «Basalt Manager.lnk»;
+            // «basalt.lnk» — имя старых версий). Подстрока «basalt» сносила и
+            // чужие ярлыки («Basalt Toolkit») — находка аудита 1.2
+            if name != "basalt manager.lnk" && name != "basalt.lnk" {
                 continue;
             }
             if fs::remove_file(&lnk).is_ok() {
@@ -885,7 +888,7 @@ fn win_schedule_delete(path: &Path) {
     }
     let dir = path.display().to_string();
     let bat = format!(
-        "@echo off\r\nset /a n=0\r\n:loop\r\nrmdir /s /q \"{dir}\"\r\nif not exist \"{dir}\" goto done\r\nping 127.0.0.1 -n 3 >nul\r\nset /a n+=1\r\nif %n% lss 40 goto loop\r\n:done\r\n"
+        "@echo off\r\nset /a n=0\r\n:loop\r\nrmdir /s /q \"{dir}\"\r\nif not exist \"{dir}\" goto done\r\nping 127.0.0.1 -n 3 >nul\r\nset /a n+=1\r\nif %n% lss 40 goto loop\r\n:done\r\ndel \"%~f0\"\r\n"
     );
     // Уникальное имя .bat на каждый вызов: win_schedule_delete вызывают
     // несколько раз за запуск (программа, состояние, модели, движок). При

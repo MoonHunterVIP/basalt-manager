@@ -267,9 +267,14 @@ impl Paths {
 }
 
 /// Читаем JSON, которого может не быть: молча отдаём пустой объект, как Python.
+/// UTF-8 BOM в начале прощаем: его оставляют некоторые редакторы и PowerShell
+/// (Set-Content), а serde_json на нём спотыкается — файл при этом валиден.
 pub fn read_json(path: &Path) -> serde_json::Value {
     match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| serde_json::json!({})),
+        Ok(text) => {
+            let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+            serde_json::from_str(text).unwrap_or_else(|_| serde_json::json!({}))
+        }
         Err(_) => serde_json::json!({}),
     }
 }

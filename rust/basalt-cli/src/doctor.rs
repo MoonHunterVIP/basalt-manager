@@ -53,7 +53,11 @@ pub fn run(env: &Env, argv: &[String]) -> i32 {
     let disk = hw::disk_free(&env.p.models);
     let gf = fork::gpu_fork(&env.p, &env.st, false);
     let fork_ok = gf.get("can_start").and_then(|v| v.as_bool()).unwrap_or(false);
-    let installed_tag = versions::installed_tag(&env.p);
+    // sidecar-тег installed-version.json мог не переехать при смене раскладки
+    // (1.2): если дерево движка на месте — берём версию из docs/changelog,
+    // иначе doctor противоречит сам себе («не установлен» + «готов к запуску»)
+    let installed_tag = versions::installed_tag(&env.p)
+        .or_else(|| fork::engine_installed(&env.p).then(|| fork::installed_version(&env.p)).flatten());
     let launcher = server::basalt_url(&env.p);
     let net = env.net();
     let url = format!("http://127.0.0.1:{}", net.port);
@@ -123,17 +127,20 @@ pub fn run(env: &Env, argv: &[String]) -> i32 {
         if fork_ok {
             tr(&lang, "подходит этой видеокарте", "fits this card")
         } else {
-            gf.get("message").and_then(|x| x.as_str()).unwrap_or("не подходит — см. панель")
+            gf.get("message").and_then(|x| x.as_str()).unwrap_or_else(|| {
+                if lang == "ru" { "не подходит — см. панель" } else { "does not fit — see the panel" }
+            })
         }
     ));
     out::msg(&format!(
-        "{}: {} · {} · {} свободно",
+        "{}: {} · {} · {}: {}",
         tr(&lang, "Движок", "Engine"),
         match &installed_tag {
-            Some(t) => format!("установлен ({t})", ),
+            Some(t) => format!("{} ({t})", tr(&lang, "установлен", "installed")),
             None => tr(&lang, "не установлен — запустите панель или basalt launch", "not installed — run the panel or basalt launch").to_string(),
         },
         env.p.engine.display(),
+        tr(&lang, "свободно", "free"),
         match disk {
             Some(d) => out::human_bytes(d),
             None => "—".into(),

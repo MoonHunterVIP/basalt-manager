@@ -246,6 +246,7 @@ fn client_models(p: &paths::Paths) -> Vec<(String, i64)> {
     let Some(list) = cfg.get("models").and_then(|v| v.as_array()) else {
         return out;
     };
+    let mut seen: std::collections::HashSet<String> = Default::default();
     for m in list {
         let Some(obj) = m.as_object() else { continue };
         let model = obj.get("model").and_then(|v| v.as_str()).unwrap_or("");
@@ -273,7 +274,8 @@ fn client_models(p: &paths::Paths) -> Vec<(String, i64)> {
             (None, Some(mmax)) => mmax,
             (None, None) => 8192,
         };
-        if !alias.is_empty() && (out.is_empty() || out.last().unwrap().0 != alias) {
+        // A17: дедуп по всем записям (не только соседним): первый алиас выигрывает
+        if !alias.is_empty() && seen.insert(alias.clone()) {
             out.push((alias, ctx));
         }
     }
@@ -293,13 +295,11 @@ fn models_note(mes: &[(String, i64)]) -> String {
 
 /// Запись providers.basalt для конфига OpenCode (opencode.ai/docs/config).
 ///
-/// Список моделей и их контекст записываются ЯВНО: OpenCode не подгружает
-/// модели сам — для openai-compatible-провайдера нужен явный блок `models`
-/// (поля `discovery` в схеме OpenCode нет, с ним провайдер остаётся пустым и
-/// в списке не появляется ни одной модели). Контекст каждой модели — из
-/// basalt_config.json (`max-context`, см. client_models); при смене контекста
-/// на сервере конфиг перегенерируется менеджером (client_auto) или кнопкой
-/// «Записать».
+/// Список моделей и их контекст записываются ЯВНО: в V2-схеме OpenCode есть
+/// `discovery` (автообнаружение через /v1/models), но явный список надёжнее:
+/// контекст берётся из basalt_config.json (`max-context`, см. client_models),
+/// а не из того, что движок объявит в момент опроса; при смене контекста
+/// конфиг перегенерируется менеджером (client_auto) или кнопкой «Записать».
 /// Предел вывода одной модели для OpenCode: четверть контекста, не меньше
 /// 1024 и не больше 32768 токенов. `limit.output` OpenCode считает потолком
 /// ответа и компакции: значение больше контекста (как было с 32768 при
@@ -346,17 +346,14 @@ fn write_opencode_local(base: &str, mes: &[(String, i64)], key: &str, label: &st
     let names: Vec<&str> = mes.iter().map(|(a, _)| a.as_str()).collect();
     let provider = opencode_provider(base, mes, key, label);
     if pt.exists() {
-        let old = fs::read_to_string(&pt)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .filter(|v| v.is_object());
+        let old = read_json_object(&pt);
         if let Some(mut old) = old {
             // Если наш блок уже совпадает с тем, что собираемся писать — файл
             // НЕ трогаем. Каждая перезапись — это «config.updated»-reload для
             // OpenCode, а во время reload у живой сессии есть риск потерять
-            // лимиты модели (context падает в дефолт 8192 → бюджет авто-
-            // компакции OpenCode ≈ ctx/8 = 1024 токена → «Compaction summary
-            // reached the output token limit»). Нет изменений — нет reload.
+            // лимиты модели (context падает в дефолт 8192, окно компакции
+            // сжимается до остатка → «Compaction summary reached the output
+            // token limit», апстрим #57187/#56862). Нет изменений — нет reload.
             let same = old
                 .get("providers")
                 .and_then(|v| v.get("basalt"))
@@ -407,6 +404,41 @@ fn write_opencode_local(base: &str, mes: &[(String, i64)], key: &str, label: &st
         return (false, format!("Не удалось записать {pt_s}: {e}"));
     }
     (true, format!("Записан {pt_s} (глобальный конфиг; модели записаны в конфиг: {})", names.join(", ")))
+}
+
+/// Читает чужой JSON-конфиг как объект: нет файла/битый/не-объект — None.
+/// UTF-8 BOM в начале прощаем (его оставляют редакторы и PowerShell).
+fn read_json_object(path: &Path) -> Option<Value> {
+    let text = fs::read_to_string(path).ok()?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    serde_json::from_str::<Value>(text).ok().filter(|v| v.is_object())
+}
+
+/// A12: секция «нашей» записи в чужом JSON-конфиге: создаёт путь из объектов,
+/// а если по пути лежит не объект (испорченный/чужой конфиг) — заменяет его
+/// пустым объектом вместо паники. Возвращает мутабельную карту секции.
+fn section<'a>(obj: &'a mut Map<String, Value>, key: &str) -> &'a mut Map<String, Value> {
+    let v = obj.entry(key.to_string()).or_insert_with(|| json!({}));
+    if !v.is_object() {
+        *v = json!({});
+    }
+    v.as_object_mut().unwrap()
+}
+
+/// Запись текстового конфига, который менеджер владеет целиком (A4): если
+/// содержимое уже ровно такое — файл не перезаписывается (меньше событий
+/// reload у наблюдающих приложений). Возвращает Ok(true), если записали.
+fn write_text_if_changed(p: &Path, text: &str) -> std::io::Result<bool> {
+    if let Ok(cur) = fs::read_to_string(p) {
+        if cur == text {
+            return Ok(false);
+        }
+    }
+    if let Some(parent) = p.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    fs::write(p, text.as_bytes())?;
+    Ok(true)
 }
 
 // -------------------------------------------------------------  генерация
@@ -633,11 +665,13 @@ fn continue_branch(base: &str, mes: &[(String, i64)], key: &str, target: &str) -
         names.join(", ")
     );
     if target == "local" {
-        let d = paths::home().join(".continue");
-        let _ = fs::create_dir_all(&d);
-        let p = d.join("config.yaml");
-    let p_s = p.display().to_string();
-        let _ = fs::write(&p, text.as_bytes());
+        let p = paths::home().join(".continue").join("config.yaml");
+        let p_s = p.display().to_string();
+        match write_text_if_changed(&p, &text) {
+            Err(e) => return (false, format!("Не удалось записать {p_s}: {e}")),
+            Ok(false) => return (true, format!("{p_s} — конфиг уже актуален, файл не перезаписан")),
+            Ok(true) => {}
+        }
         return (true, format!("Записан {p_s} ({})", models_note(mes)));
     }
     let p = clients_dir().join("continue-config.yaml");
@@ -678,7 +712,7 @@ fn zed_branch(base: &str, mes: &[(String, i64)], key: &str, target: &str, no_key
     };
     if target == "remote" {
         let p = clients_dir().join("zed-settings.json");
-    let p_s = p.display().to_string();
+        let p_s = p.display().to_string();
         let _ = fs::write(&p, snippet_text.as_bytes());
         clients_readme();
         return (
@@ -692,14 +726,11 @@ fn zed_branch(base: &str, mes: &[(String, i64)], key: &str, target: &str, no_key
     let pt_s = pt.display().to_string();
     let mut old: Option<Value> = None;
     if pt.exists() {
-        old = fs::read_to_string(&pt)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .filter(|v| v.is_object());
+        old = read_json_object(&pt);
         if old.is_none() {
             // чужой/нерегулярный файл не трогаем — отдаём сниппет
             let p2 = clients_dir().join("zed-settings.json");
-    let p2_s = p2.display().to_string();
+            let p2_s = p2.display().to_string();
             let _ = fs::write(&p2, snippet_text.as_bytes());
             return (
                 true,
@@ -710,19 +741,22 @@ fn zed_branch(base: &str, mes: &[(String, i64)], key: &str, target: &str, no_key
         }
     }
     let mut old = old.unwrap_or_else(|| json!({})); // файла нет — создаём сами
+    let before = old.clone();
     let obj = old.as_object_mut().unwrap();
-    let lm = obj
-        .entry("language_models".to_string())
-        .or_insert_with(|| json!({}));
-    let lm_obj = lm.as_object_mut().unwrap();
-    let oc = lm_obj
-        .entry("openai_compatible".to_string())
-        .or_insert_with(|| json!({}));
-    oc.as_object_mut().unwrap().insert("basalt".to_string(), block);
+    // section(): секция «нашей» записи; если по пути лежит не объект (чужой
+    // конфиг испорчен) — заменяем на пустой объект, а не паникуем (A12)
+    let oc = section(section(obj, "language_models"), "openai_compatible");
+    oc.insert("basalt".to_string(), block);
+    if old == before {
+        // A4: блок не изменился — файл не трогаем (меньше перезагрузок клиента)
+        return (true, format!("{pt_s} — провайдер «basalt» уже актуален, файл не перезаписан"));
+    }
     if let Some(parent) = pt.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let _ = paths::write_json(&pt, &old);
+    if let Err(e) = paths::write_json(&pt, &old) {
+        return (false, format!("Не удалось записать {pt_s}: {e}"));
+    }
     (true, format!("Провайдер «basalt» записан в {pt_s}. {key_note}"))
 }
 
@@ -747,7 +781,7 @@ fn goose_branch(base: &str, mes: &[(String, i64)], target: &str, no_key: bool) -
     let text = format!("{}\n", serde_json::to_string_pretty(&provider).unwrap_or_default());
     if target == "remote" {
         let p = clients_dir().join("goose-basalt.json");
-    let p_s = p.display().to_string();
+        let p_s = p.display().to_string();
         let _ = fs::write(&p, text.as_bytes());
         clients_readme();
         return (
@@ -757,11 +791,13 @@ fn goose_branch(base: &str, mes: &[(String, i64)], target: &str, no_key: bool) -
             ),
         );
     }
-    let d = goose_dir().join("custom_providers");
-    let _ = fs::create_dir_all(&d);
-    let p = d.join("basalt.json");
+    let p = goose_dir().join("custom_providers").join("basalt.json");
     let p_s = p.display().to_string();
-    let _ = fs::write(&p, text.as_bytes());
+    match write_text_if_changed(&p, &text) {
+        Err(e) => return (false, format!("Не удалось записать {p_s}: {e}")),
+        Ok(false) => return (true, format!("{p_s} — провайдер уже актуален, файл не перезаписан")),
+        Ok(true) => {}
+    }
     let mut msg = format!(
         "Провайдер записан: {p_s}. Выберите его: goose configure → Basalt (или active_provider: basalt)"
     );
@@ -788,7 +824,7 @@ fn cline_branch(base: &str, mes: &[(String, i64)], key: &str, target: &str) -> (
     let snippet_text = format!("{}\n", serde_json::to_string_pretty(&snippet).unwrap_or_default());
     if target == "remote" {
         let p = clients_dir().join("cline-providers.json");
-    let p_s = p.display().to_string();
+        let p_s = p.display().to_string();
         let _ = fs::write(&p, snippet_text.as_bytes());
         clients_readme();
         return (
@@ -802,14 +838,11 @@ fn cline_branch(base: &str, mes: &[(String, i64)], key: &str, target: &str) -> (
     let pt_s = pt.display().to_string();
     let mut old: Option<Value> = None;
     if pt.exists() {
-        old = fs::read_to_string(&pt)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .filter(|v| v.is_object());
+        old = read_json_object(&pt);
     }
     if pt.exists() && old.is_none() {
         let p2 = clients_dir().join("cline-providers.json");
-    let p2_s = p2.display().to_string();
+        let p2_s = p2.display().to_string();
         let _ = fs::write(&p2, snippet_text.as_bytes());
         return (
             true,
@@ -819,17 +852,33 @@ fn cline_branch(base: &str, mes: &[(String, i64)], key: &str, target: &str) -> (
         );
     }
     let mut old = old.unwrap_or_else(|| json!({}));
-    let obj = old.as_object_mut().unwrap();
-    let prov = obj
-        .entry("providers".to_string())
-        .or_insert_with(|| json!({}));
-    prov.as_object_mut()
-        .unwrap()
-        .insert("openai-compatible".to_string(), entry);
+    // A4: блок тот же (updatedAt на сравнение не смотрим) — файл не трогаем
+    let same = {
+        let obj = old.as_object_mut().unwrap();
+        let prov = section(obj, "providers");
+        let same = prov
+            .get("openai-compatible")
+            .and_then(|v| v.as_object())
+            .map(|m| {
+                let mut a = m.clone();
+                a.remove("updatedAt");
+                let mut b = entry.as_object().cloned().unwrap_or_default();
+                b.remove("updatedAt");
+                a == b
+            })
+            .unwrap_or(false);
+        prov.insert("openai-compatible".to_string(), entry);
+        same
+    };
+    if same {
+        return (true, format!("{pt_s} — провайдер openai-compatible уже актуален, файл не перезаписан"));
+    }
     if let Some(parent) = pt.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let _ = paths::write_json(&pt, &old);
+    if let Err(e) = paths::write_json(&pt, &old) {
+        return (false, format!("Не удалось записать {pt_s}: {e}"));
+    }
     (
         true,
         format!(
@@ -867,7 +916,7 @@ fn crush_branch(base: &str, mes: &[(String, i64)], key: &str, target: &str) -> (
     let snippet_text = format!("{}\n", serde_json::to_string_pretty(&snippet).unwrap_or_default());
     if target == "remote" {
         let p = clients_dir().join("crush-basalt.json");
-    let p_s = p.display().to_string();
+        let p_s = p.display().to_string();
         let _ = fs::write(&p, snippet_text.as_bytes());
         clients_readme();
         return (
@@ -881,14 +930,11 @@ fn crush_branch(base: &str, mes: &[(String, i64)], key: &str, target: &str) -> (
     let pt_s = pt.display().to_string();
     let mut old: Option<Value> = None;
     if pt.exists() {
-        old = fs::read_to_string(&pt)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .filter(|v| v.is_object());
+        old = read_json_object(&pt);
     }
     if pt.exists() && old.is_none() {
         let p2 = clients_dir().join("crush-basalt.json");
-    let p2_s = p2.display().to_string();
+        let p2_s = p2.display().to_string();
         let _ = fs::write(&p2, snippet_text.as_bytes());
         return (
             true,
@@ -898,29 +944,20 @@ fn crush_branch(base: &str, mes: &[(String, i64)], key: &str, target: &str) -> (
         );
     }
     let mut old = old.unwrap_or_else(|| json!({}));
-    let obj = old.as_object_mut().unwrap();
-    let prov = obj.entry("providers".to_string()).or_insert_with(|| json!({}));
-    prov.as_object_mut()
-        .unwrap()
-        .insert("basalt".to_string(), json!({
-            "name": "Basalt",
-            "base_url": format!("{base}/v1"),
-            "type": "openai",
-            "api_key": key,
-            "discover_models": false,
-            "models": mes.iter().map(|(a, c)| json!({
-                "id": a, "name": a,
-                "pricing": {"input": 0, "output": 0, "cache_create": 0, "cache_hit": 0},
-                "context_window": c,
-                "default_max_tokens": c.min(&8192),
-                "reasoning": {"thinking": "none"},
-                "capabilities": {"vision": false, "audio": false},
-            })).collect::<Vec<_>>(),
-        }));
+    let before = old.clone();
+    {
+        let obj = old.as_object_mut().unwrap();
+        section(obj, "providers").insert("basalt".to_string(), provider);
+    }
+    if old == before {
+        return (true, format!("{pt_s} — провайдер basalt уже актуален, файл не перезаписан"));
+    }
     if let Some(parent) = pt.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let _ = paths::write_json(&pt, &old);
+    if let Err(e) = paths::write_json(&pt, &old) {
+        return (false, format!("Не удалось записать {pt_s}: {e}"));
+    }
     (
         true,
         format!("Провайдер basalt записан в {pt_s} — выберите модель в Crush: /models → Basalt"),
@@ -941,7 +978,7 @@ fn dsh_branch(base: &str, mes: &[(String, i64)], target: &str, no_key: bool, key
     );
     if target == "remote" {
         let p = clients_dir().join("dsh-cordis-patch.yml");
-    let p_s = p.display().to_string();
+        let p_s = p.display().to_string();
         let _ = fs::write(&p, text.as_bytes());
         clients_readme();
         return (
@@ -955,7 +992,7 @@ fn dsh_branch(base: &str, mes: &[(String, i64)], target: &str, no_key: bool, key
     let p_s = p.display().to_string();
     if p.exists() {
         let p2 = clients_dir().join("dsh-cordis-patch.yml");
-    let p2_s = p2.display().to_string();
+        let p2_s = p2.display().to_string();
         let _ = fs::write(&p2, text.as_bytes());
         return (
             true,
@@ -1018,7 +1055,7 @@ fn openclaw_branch(base: &str, mes: &[(String, i64)], key: &str, alias: &str, ta
     let snippet_text = format!("{}\n", serde_json::to_string_pretty(&snippet).unwrap_or_default());
     if target == "remote" {
         let p = clients_dir().join("openclaw-basalt.json");
-    let p_s = p.display().to_string();
+        let p_s = p.display().to_string();
         let _ = fs::write(&p, snippet_text.as_bytes());
         clients_readme();
         return (
@@ -1032,14 +1069,11 @@ fn openclaw_branch(base: &str, mes: &[(String, i64)], key: &str, alias: &str, ta
     let pt_s = pt.display().to_string();
     let mut old: Option<Value> = None;
     if pt.exists() {
-        old = fs::read_to_string(&pt)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .filter(|v| v.is_object());
+        old = read_json_object(&pt);
     }
     if pt.exists() && old.is_none() {
         let p2 = clients_dir().join("openclaw-basalt.json");
-    let p2_s = p2.display().to_string();
+        let p2_s = p2.display().to_string();
         let _ = fs::write(&p2, snippet_text.as_bytes());
         return (
             true,
@@ -1049,43 +1083,32 @@ fn openclaw_branch(base: &str, mes: &[(String, i64)], key: &str, alias: &str, ta
         );
     }
     let mut old = old.unwrap_or_else(|| json!({}));
-    let obj = old.as_object_mut().unwrap();
+    let before = old.clone();
     // слияние: провайдер + модель по умолчанию (чужих настроек не трогаем)
-    let sec = obj
-        .entry("models".to_string())
-        .or_insert_with(|| json!({}));
-    let sec = sec.as_object_mut().unwrap();
-    let prov = sec
-        .entry("providers".to_string())
-        .or_insert_with(|| json!({}));
-    prov.as_object_mut().unwrap().insert("basalt".to_string(), provider);
-    let agents = obj.entry("agents".to_string()).or_insert_with(|| json!({}));
-    let defaults = agents
-        .as_object_mut()
-        .unwrap()
-        .entry("defaults".to_string())
-        .or_insert_with(|| json!({}));
-    let model_sec = defaults
-        .as_object_mut()
-        .unwrap()
-        .entry("model".to_string())
-        .or_insert_with(|| json!({}));
+    let prov = section(section(old.as_object_mut().unwrap(), "models"), "providers");
+    prov.insert("basalt".to_string(), provider);
+    let model_sec = section(
+        section(section(old.as_object_mut().unwrap(), "agents"), "defaults"),
+        "model",
+    );
     let mut primary_set = false;
     let no_primary = model_sec
         .get("primary")
         .map(|v| v.as_str().unwrap_or("").is_empty())
         .unwrap_or(true);
     if no_primary {
-        model_sec
-            .as_object_mut()
-            .unwrap()
-            .insert("primary".to_string(), json!(format!("basalt/{alias}")));
+        model_sec.insert("primary".to_string(), json!(format!("basalt/{alias}")));
         primary_set = true;
+    }
+    if old == before {
+        return (true, format!("{pt_s} — провайдер basalt уже актуален, файл не перезаписан"));
     }
     if let Some(parent) = pt.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let _ = paths::write_json(&pt, &old);
+    if let Err(e) = paths::write_json(&pt, &old) {
+        return (false, format!("Не удалось записать {pt_s}: {e}"));
+    }
     let mut msg = format!(
         "Провайдер basalt записан в {pt_s} ({}); перезапустите: openclaw gateway restart",
         names.join(", ")
@@ -1122,7 +1145,7 @@ fn openclaude_branch(base: &str, mes: &[(String, i64)], key: &str, alias: &str, 
     let env_json = json!({"env": env});
     if target == "remote" {
         let p = clients_dir().join("openclaude-env.json");
-    let p_s = p.display().to_string();
+        let p_s = p.display().to_string();
         let _ = paths::write_json(&p, &env_json);
         clients_readme();
         return (
@@ -1137,29 +1160,30 @@ fn openclaude_branch(base: &str, mes: &[(String, i64)], key: &str, alias: &str, 
     let old: Option<Value> = if !pt.is_file() {
         Some(json!({})) // файла нет — создаём с нуля
     } else {
-        fs::read_to_string(&pt)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .filter(|v| v.is_object())
+        read_json_object(&pt)
     };
     let Some(mut old) = old else {
         let snippet = clients_dir().join("openclaude-env.json");
-    let snippet_s = snippet.display().to_string();
+        let snippet_s = snippet.display().to_string();
         let _ = paths::write_json(&snippet, &env_json);
         return (
             true,
             format!("{pt_s} не удаётся разобрать как JSON — готов сниппет {snippet_s}; объедините блок env вручную."),
         );
     };
-    let obj = old.as_object_mut().unwrap();
-    let env_sec = obj
-        .entry("env".to_string())
-        .or_insert_with(|| json!({}));
-    let env_sec = env_sec.as_object_mut().unwrap();
-    for (k, v) in env {
-        env_sec.insert(k, v);
+    let before = old.clone();
+    {
+        let env_sec = section(old.as_object_mut().unwrap(), "env");
+        for (k, v) in env {
+            env_sec.insert(k, v);
+        }
     }
-    let _ = paths::write_json(&pt, &old);
+    if old == before {
+        return (true, format!("{pt_s} — блок env уже актуален, файл не перезаписан"));
+    }
+    if let Err(e) = paths::write_json(&pt, &old) {
+        return (false, format!("Не удалось записать {pt_s}: {e}"));
+    }
     #[cfg(unix)]
     {
         // в конфиге может быть ключ — закрываем права
@@ -1186,8 +1210,12 @@ fn aider_branch(base: &str, mes: &[(String, i64)], key: &str, alias: &str, targe
     );
     if target == "local" {
         let p = paths::home().join(".aider.conf.yml");
-    let p_s = p.display().to_string();
-        let _ = fs::write(&p, text.as_bytes());
+        let p_s = p.display().to_string();
+        match write_text_if_changed(&p, &text) {
+            Err(e) => return (false, format!("Не удалось записать {p_s}: {e}")),
+            Ok(false) => return (true, format!("{p_s} — конфиг уже актуален, файл не перезаписан")),
+            Ok(true) => {}
+        }
         let mut msg = format!("Записан {p_s} (модель openai/{alias})");
         if !others.is_empty() {
             msg += &format!(
@@ -1460,7 +1488,7 @@ pub fn delete(app: &str) -> (bool, String) {
     let st = settings::load(&paths::state_dir().join("settings.json"));
     if read_settings_target(&st) == "remote" {
         let p = clients_dir().join(remote_name(&app));
-    let p_s = p.display().to_string();
+        let p_s = p.display().to_string();
         if !p.exists() {
             return (
                 false,

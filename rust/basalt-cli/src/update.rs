@@ -4,7 +4,7 @@
 //! замена движка и менеджера — в панели (там же откат версий).
 
 use crate::{args, env::Env, i18n::tr, out};
-use basalt_manager_panel::{manager, state, update, versions};
+use basalt_manager_panel::{fork, manager, state, update, versions};
 use serde_json::json;
 
 const VALUE_FLAGS: &[&str] = &["output"];
@@ -53,7 +53,9 @@ pub fn run(env: &Env, argv: &[String]) -> i32 {
     }
     let eng = update::update_state(&env.app, &fork_json(env), &env.st);
     let mgr = manager::update_state(&env.app, &env.st);
-    let installed = versions::installed_tag(&env.p);
+    // тот же фолбэк, что в doctor: sidecar-тег мог потеряться, дерево движка — нет
+    let installed = versions::installed_tag(&env.p)
+        .or_else(|| fork::engine_installed(&env.p).then(|| fork::installed_version(&env.p)).flatten());
 
     let v = json!({
         "manager_version": state::MANAGER_VERSION,
@@ -72,19 +74,33 @@ pub fn run(env: &Env, argv: &[String]) -> i32 {
         tr(&lang, "движок", "engine"),
         installed.as_deref().unwrap_or("—")
     ));
+    // ошибка сети/GitHub в eng — не врать «актуален»: печатаем ошибку, код 1
+    let eng_err = eng.get("error").and_then(|x| x.as_str()).filter(|s| !s.is_empty());
     let eng_avail = eng.get("available").and_then(|x| x.as_bool()).unwrap_or(false);
     let eng_latest = eng.get("latest").and_then(|x| x.as_str()).unwrap_or("—");
-    out::msg(&format!(
-        "{}: {} — {}",
-        tr(&lang, "Движок", "Engine"),
-        eng_latest,
-        if eng_avail {
-            tr(&lang, "есть обновление — панель: Настройки → Движок → Обновить",
-               "update available — panel: Settings → Engine → Update")
-        } else {
-            tr(&lang, "актуален", "up to date")
+    let mut code = 0;
+    match eng_err {
+        Some(e) => {
+            out::msg(&format!(
+                "{}: {} — {}",
+                tr(&lang, "Движок", "Engine"),
+                tr(&lang, "проверка не удалась", "check failed"),
+                e
+            ));
+            code = 1;
         }
-    ));
+        None => out::msg(&format!(
+            "{}: {} — {}",
+            tr(&lang, "Движок", "Engine"),
+            eng_latest,
+            if eng_avail {
+                tr(&lang, "есть обновление — панель: Настройки → Движок → Обновить",
+                   "update available — panel: Settings → Engine → Update")
+            } else {
+                tr(&lang, "актуален", "up to date")
+            }
+        )),
+    }
     let mgr_avail = mgr.get("available").and_then(|x| x.as_bool()).unwrap_or(false);
     let mgr_latest = mgr.get("latest").and_then(|x| x.as_str()).unwrap_or("—");
     out::msg(&format!(
@@ -98,7 +114,7 @@ pub fn run(env: &Env, argv: &[String]) -> i32 {
             tr(&lang, "актуален", "up to date")
         }
     ));
-    0
+    code
 }
 
 /// Снимок форка (gpu-fork.json) для update_state — как у панели.

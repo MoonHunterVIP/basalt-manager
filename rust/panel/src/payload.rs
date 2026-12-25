@@ -404,8 +404,23 @@ fn run_capture(
         cmd.env(k, v);
     }
     let mut child = cmd.spawn().map_err(|e| format!("{e}"))?;
-    let mut out_std = child.stdout.take();
-    let mut out_err = child.stderr.take();
+    // Трубки вычитываются в отдельных потоках: ребёнок с выводом больше
+    // pipe-буфера (~64 КБ: uv sync/pip, cuBLAS) блокируется на записи, а
+    // чтение «после wait» превращало это в deadlock до самого таймаута.
+    let th_so = child.stdout.take().map(|mut h| {
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut h, &mut b);
+            b
+        })
+    });
+    let th_se = child.stderr.take().map(|mut h| {
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut h, &mut b);
+            b
+        })
+    });
     let start = Instant::now();
     let st = loop {
         match child.try_wait() {
@@ -414,33 +429,27 @@ fn run_capture(
                 if start.elapsed() >= timeout {
                     let _ = child.kill();
                     let _ = child.wait();
-                    let mut so = String::new();
-                    if let Some(mut s) = out_std.take() {
-                        let _ = s.read_to_string(&mut so);
-                    }
-                    let mut se = String::new();
-                    if let Some(mut s) = out_err.take() {
-                        let _ = s.read_to_string(&mut se);
-                    }
-                    return Ok(CmdOut { code: None, stdout: so, stderr: se, timed_out: true });
+                    // потоки-читатели завершатся сами: kill закрывает трубки
+                    let so = th_so.and_then(|t| t.join().ok()).unwrap_or_default();
+                    let se = th_se.and_then(|t| t.join().ok()).unwrap_or_default();
+                    return Ok(CmdOut {
+                        code: None,
+                        stdout: String::from_utf8_lossy(&so).to_string(),
+                        stderr: String::from_utf8_lossy(&se).to_string(),
+                        timed_out: true,
+                    });
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
             Err(e) => return Err(format!("{e}")),
         }
     };
-    let mut so = String::new();
-    if let Some(mut s) = out_std.take() {
-        let _ = s.read_to_string(&mut so);
-    }
-    let mut se = String::new();
-    if let Some(mut s) = out_err.take() {
-        let _ = s.read_to_string(&mut se);
-    }
+    let so = th_so.and_then(|t| t.join().ok()).unwrap_or_default();
+    let se = th_se.and_then(|t| t.join().ok()).unwrap_or_default();
     Ok(CmdOut {
         code: st.code(),
-        stdout: so,
-        stderr: se,
+        stdout: String::from_utf8_lossy(&so).to_string(),
+        stderr: String::from_utf8_lossy(&se).to_string(),
         timed_out: false,
     })
 }

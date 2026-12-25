@@ -13,7 +13,6 @@ use crate::paths;
 use std::fs;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
-#[cfg(unix)]
 use std::process::Command;
 #[cfg(unix)]
 use std::time::{Duration, Instant};

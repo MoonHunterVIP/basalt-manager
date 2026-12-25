@@ -533,7 +533,12 @@ fn wait_running_manager(wait_s: f64) -> Option<(u16, serde_json::Value)> {
     loop {
         let data = paths::read_json(&paths::state_dir().join("manager.json"));
         if data.get("app").and_then(|v| v.as_str()) == Some("basalt-manager2") {
-            let port = data.get("port").and_then(|v| v.as_i64()).unwrap_or(0) as u16;
+            // L12 и здесь: не кастовать мусор в u16 — «-1» не должен превратиться в 65535
+            let port = data
+                .get("port")
+                .and_then(|v| v.as_i64())
+                .filter(|p| (1..=65535).contains(p))
+                .unwrap_or(0) as u16;
             if port != 0 && manager_alive(port, data.get("api").is_none()) {
                 return Some((port, data));
             }

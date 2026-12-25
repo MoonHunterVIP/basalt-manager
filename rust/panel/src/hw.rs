@@ -1,5 +1,5 @@
 //! Железо и ОС: то же, что читает Python, — /proc, nvidia-smi и statvfs.
-//! Windows-ветки (реестр, GlobalMemoryStatusEx, GetSystemTimes, typeperf,
+//! Windows-ветки (реестр, GlobalMemoryStatusEx, GetSystemTimes, PDH-счётчики,
 //! GetDiskFreeSpaceExW) — партия W2; здесь только гейты, чтобы цель
 //! x86_64-pc-windows-gnu компилировалась.
 #[cfg(unix)]
@@ -417,7 +417,7 @@ fn mount_of(target: &str) -> (String, String) {
 }
 
 #[derive(Clone)]
-#[cfg_attr(windows, allow(dead_code))] // Windows: снимок — носитель (скорости — typeperf)
+#[cfg_attr(windows, allow(dead_code))] // Windows: снимок — носитель (скорости — PDH-счётчики)
 pub struct DiskSnap {
     pub t: f64,
     pub sectors: Vec<(String, u64, u64)>,
