@@ -12,7 +12,9 @@ page is about **using** the terminal once it is installed.
 ## Quick start
 
 In an interactive terminal, a bare `basalt` (or `basalt launch`) opens the launch
-wizard: **engine → model → parameters → save → launch**. On a machine where the server
+wizard: **engine → model → parameters → save → launch**. The parameters step offers
+context sizes 8K…1M (trimmed to the model's limit) and shows what a size costs —
+for example «128K context ≈ +0.7 GB for the KV cache». On a machine where the server
 is already running, it skips straight to the monitor instead of re-asking everything.
 
 ```sh
