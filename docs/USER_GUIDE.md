@@ -500,4 +500,5 @@ basalt status · basalt doctor · basalt logs --follow
 ---
 
 *Development details, building from source, and tests are in the
-[developer guide](DEVELOPER_GUIDE.md).*
+[developer guide](DEVELOPER_GUIDE.md). The `basalt` terminal — every command and flag —
+is in the [terminal guide](TERMINAL_GUIDE.md).*

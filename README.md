@@ -415,3 +415,4 @@ their authors' terms and licenses. Copyright notices — see [NOTICES.md](NOTICE
 - Bugs and suggestions — in [issues](https://github.com/MoonHunterVIP/basalt-manager/issues)
 - User guide: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)
 - Developer guide: [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)
+- Terminal guide: [docs/TERMINAL_GUIDE.md](docs/TERMINAL_GUIDE.md)

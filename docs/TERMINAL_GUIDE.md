@@ -1,121 +1,269 @@
-# The `basalt` terminal
+# The `basalt` terminal — full guide
 
-How to use the installed `basalt` terminal command. It gives the same server
-capabilities as the panel without a window — launching, monitoring, models and client
-connections — through the same core as the panel (same folders, settings, catalog and
-engine fork). Panel and terminal can be used side by side; the terminal is a single
-dependency-free binary.
+<p align="center"><sub><b>English</b> · <a href="РУКОВОДСТВО-ТЕРМИНАЛА.md">Русский</a></sub></p>
 
-For installing the desktop panel and the terminal see [INSTALL.md](INSTALL.md); this
-page is about **using** the terminal once it is installed.
+The `basalt` terminal gives the same server capabilities as the panel, without a window:
+launch, monitoring, models, downloads and client connections. It works through the same
+core as the panel — the same folders, settings, model catalog and engine fork — so panel
+and terminal can be used side by side. The terminal is a single dependency-free binary.
+
+* Installing it: [INSTALL.md](INSTALL.md#terminal-basalt) (one-line command, asks about `PATH`).
+* This page is about **using** it. `basalt <command> --help` repeats everything below for
+  one command at a time.
 
 ## Quick start
 
-In an interactive terminal, a bare `basalt` (or `basalt launch`) opens the launch
-wizard: **engine → model → parameters → save → launch**. The parameters step offers
-context sizes 8K…1M (trimmed to the model's limit) and shows what a size costs —
-for example «128K context ≈ +0.7 GB for the KV cache». On a machine where the server
-is already running, it skips straight to the monitor instead of re-asking everything.
+```sh
+basalt                              # launch wizard: engine → model → parameters → launch
+basalt launch --plan                # what would happen; nothing changes
+basalt status                       # what is running now
+basalt monitor                      # live monitor in this window
+basalt connect opencode --write     # teach OpenCode to use this server
+```
+
+The wizard asks one step at a time: which engine folder, which model, then parameters —
+context size (8K…1M, trimmed to what the model supports, with the memory cost spelled out:
+«128K context ≈ +0.7 GB for the KV cache»), KV format, vision, headroom mode. If a server
+is already running, `basalt` without flags jumps to the monitor instead of asking again.
+
+## Global rules
+
+| Rule | Detail |
+| --- | --- |
+| Help | `basalt --help`, or `basalt <command> --help` for one command |
+| Language | `--lang ru|en`; or the `ui_lang` setting; terminal help exists in Russian and English |
+| Version | `basalt --version` |
+| Machine output | most commands accept `--output json` — stable fields for scripts |
+| Unknown flag or model | a plain message with the closest match, nothing runs |
+| Exit codes | `0` — ok, `1` — error, `2` — usage error |
+
+## Commands at a glance
+
+| Command | What it does |
+| --- | --- |
+| `basalt` / `basalt launch` | set up and start the server (wizard by default) |
+| `basalt status` | server state: model, address, key, metrics |
+| `basalt monitor` | live monitor: hardware and engine metrics |
+| `basalt serve` | run the server in this window (foreground; Ctrl+C stops it) |
+| `basalt models` | installed models and the Hugging Face catalog |
+| `basalt download` | download one catalog pack with progress |
+| `basalt downloads` | this terminal's download queue: list, pause, resume, cancel |
+| `basalt connect` | wire up client apps: configs, keys, checks |
+| `basalt doctor` | read-only check of the PC, engine fork, disk, models |
+| `basalt logs` | server log: tail or follow |
+| `basalt update` | check for engine and manager updates |
+
+## `basalt launch` — the main command
+
+`basalt launch` with no flags is the wizard. With flags it does everything the panel's
+launch card does: pick the model, set parameters, save them, start the server and (unless
+`--no-tui`) show the progress screen.
+
+```
+basalt launch [--plan] [--model NAME | --family F] [--model-path PATH]
+              [--context SIZE] [--kv FORMAT] [--vision on|off] [--vram full|reserve]
+              [--access local|lan] [--port N] [--new-key | --no-api-key | --api-key KEY]
+              [--preset NAME] [--save-preset NAME] [--no-tui] [--yes] [--restart] [--open]
+              [--status | --stop | --show-key | --list-presets | --delete-preset NAME]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--plan` | print what would happen and exit; changes nothing |
+| `--model NAME` | `.basalt` file — catalog name, an installed file, or any unique part of the name |
+| `--family F` | catalog family (`qwen4`, `qwen38-fn`, …); usually clarify with `--model` |
+| `--model-path PATH` | a file that already lies in the models folder |
+| `--context SIZE` | `32k…1m` shorthand or a token count (default: the model's own) |
+| `--kv FORMAT` | `fp16, f32, int8, fp8, nvfp4, k8v4, k8v5` (default `nvfp4`) |
+| `--vision on|off` | image understanding (default: as the model supports it) |
+| `--vram full|reserve` | headroom: maximum performance, or leave room for other programs (default `full`) |
+| `--access local|lan` | this PC only, or the home network (LAN requires an API key) |
+| `--port N` | server port (default from settings, 8080) |
+| `--new-key` / `--no-api-key` / `--api-key KEY` / `--api-key-env NAME` | key: generate / disable / set / take from an environment variable |
+| `--preset NAME` | launch a saved preset (command-line flags win over preset values) |
+| `--save-preset NAME` | store the chosen parameters under a name |
+| `--list-presets` / `--delete-preset NAME` | manage presets |
+| `--no-tui` | no screens: download, launch, print the address, return |
+| `--yes` | no questions (never restarts a running model on its own) |
+| `--restart` | stop the running model and start these settings |
+| `--open` | open the Basalt engine web interface |
+| `--status`, `--stop`, `--show-key` | short forms of `status`, stop, key |
+
+Examples:
 
 ```sh
-basalt                          # launch wizard
-basalt launch --plan            # what would happen; nothing changes
-basalt status                   # what is running now
-basalt monitor                  # live monitor
+basalt launch --family qwen4 --model stq-2.75 --context 128k --no-tui --yes
+basalt launch --model my-model.basalt --kv k8v5 --vram reserve --access lan --new-key
+basalt launch --save-preset 256k-fast --context 262144 --kv k8v5
+basalt launch --preset 256k-fast            # start with stored parameters
+basalt launch --list-presets                # what is stored
+basalt launch --stop                        # stop the server
 ```
 
-`basalt <command> --help` lists every flag of a command. An unknown flag or model gets
-a plain message with the closest match.
+## `basalt serve` — server in this window
 
-## Install
-
-The one-line command installs the terminal and asks whether to add it to your `PATH` —
-if you say no, run it by its full path (`~/.local/bin/basalt` on Linux,
-`%LOCALAPPDATA%\Basalt\manager\bin\basalt.exe` on Windows). The desktop panel is
-installed separately (with the system installer). Full details — in
-[INSTALL.md](INSTALL.md#terminal-basalt).
-
-**Linux (x86_64)**
-
-```bash
-curl -fsSL --connect-timeout 15 --max-time 120 https://github.com/MoonHunterVIP/basalt-manager/releases/latest/download/install.sh -o install.sh && sh install.sh
-```
-
-**Windows (PowerShell)** — open a new terminal afterwards
-
-```powershell
-irm -TimeoutSec 120 https://github.com/MoonHunterVIP/basalt-manager/releases/latest/download/install.ps1 | iex
-```
-
-You can also build it from source — see the [developer guide](DEVELOPER_GUIDE.md).
-
-## Commands
+Runs the engine in the foreground; Ctrl+C stops it. Handy when you want the log inline.
 
 ```
-basalt                              # launch wizard (engine → model → parameters)
-basalt launch [--plan] [--model NAME] [--family F] [--context 128k] [--kv nvfp4]
-              [--vision on|off] [--vram full|reserve] [--access local|lan]
-              [--port N] [--new-key] [--no-tui] [--yes] [--restart] [--open]
-              [--preset NAME] [--save-preset NAME]
-              [--status | --stop | --show-key | --list-presets]
-basalt status [--url URL] [--output human|json]
-basalt monitor [--url URL] [--view V] [--once] [--output human|json]
-basalt serve [--file MODEL] [--context SIZE] [--kv FORMAT] [--plan]
-basalt models list [--installed|--catalog] [--search S]
-basalt models inspect NAME  ·  basalt models remove NAME [--yes]
-basalt download NAME
-basalt downloads list | pause | resume | cancel [--all]
-basalt connect [APP] [--write] [--check] [--yes] [--show-key]
-basalt doctor [--output human|json]
-basalt logs [--follow] [--lines N]
-basalt update [--check]
+basalt serve [--file MODEL] [--context SIZE] [--kv FORMAT] [--vision on|off]
+             [--vram full|reserve] [--port N] [--data-dir DIR] [--plan] [--output human|json]
 ```
 
-## Examples
+| Flag | Meaning |
+| --- | --- |
+| `--file MODEL` (or `--model`) | `.basalt` file from the models folder |
+| `--context SIZE` | `32k…1m` or a token count (default: the model's own) |
+| `--kv FORMAT` | `fp16, f32, int8, fp8, nvfp4, k8v4, k8v5` (default `nvfp4`) |
+| `--vision on|off` | image understanding |
+| `--vram full|reserve` | headroom mode |
+| `--port N` | server port (default from settings, 8080) |
+| `--data-dir DIR` | take engine, models and settings from another folder |
+| `--plan` | show the start plan, change nothing |
 
-```sh
-basalt                                                     # launch wizard
-basalt launch --plan --family qwen4 --model stq          # what would happen
-basalt launch --model my-model.basalt --no-tui --yes    # download and serve
-basalt status --output json                              # state for scripts
-basalt monitor                                           # TUI monitor
-basalt connect opencode --write                          # OpenCode config
-```
+## `basalt status`
 
-## Monitor
+| Flag | Meaning |
+| --- | --- |
+| `--url URL` | another server (default: this PC's address from settings) |
+| `--output json` | stable JSON for scripts |
 
-`basalt monitor` is a text UI with six views — press `1`–`6` or use `←`/`→` to switch:
+Prints: is the server alive, which model is loaded, the address and port, whether a key
+is set (masked), engine version and fork, generation and read speed.
+
+## `basalt monitor`
+
+A text UI that refreshes every second. Six views — press `1`–`6` or `←`/`→`:
 
 | Key | View |
 | --- | --- |
-| 1 | **Overview** — model state, generation and prompt-read speed, VRAM, GPU load, CPU, memory and disk |
-| 2 | **Serving** — what is being served now |
+| 1 | **Overview** — model state, generation and prompt-read speed, VRAM, GPU load, CPU, memory, disk |
+| 2 | **Serving** — what is being served right now |
 | 3 | **Requests** — recent server requests |
 | 4 | **Hardware** — this PC and the engine |
 | 5 | **Logs** — server log tail |
-| 6 | **Connect** — the address, the key and the setup for each client app |
+| 6 | **Connect** — address, key and the setup for each client app |
 
-`l` switches the interface language (en/ru), `?` shows help. `--once` prints a single
-text snapshot and exits; `--output json` prints a JSON snapshot for scripts.
+Other keys: `l` switches the language (ru/en), `?` shows help, `q` or `Esc` exits (the
+server keeps running).
 
-## Connect your apps
+| Flag | Meaning |
+| --- | --- |
+| `--view V` | start in a view: `overview, serving, requests, hardware, logs, connect` |
+| `--once` | one text snapshot and exit (for scripts) |
+| `--url URL` | watch another server |
+| `--output json` | JSON snapshot instead of the TUI |
 
-`basalt connect [APP]` writes ready-made configs for 10 client applications (OpenCode,
-Zed, Cline, Continue, Aider, Goose, OpenClaw and others):
+## `basalt models`
 
-```sh
-basalt connect opencode           # print the config, with address and key filled in
-basalt connect opencode --write   # write it (asks first; anything replaced is backed up)
-basalt connect opencode --check   # verify by sending a test prompt the way that app does
+```
+basalt models list [--installed|--catalog] [--search S] [--output human|json]
+basalt models update [--add] [--output human|json]
+basalt models inspect NAME [--output human|json]
+basalt models remove NAME [--yes]
 ```
 
-## Notes
+| Subcommand | Meaning |
+| --- | --- |
+| `list` | models; default is installed. `--installed` — only `.basalt` files in the folder; `--catalog` — the Hugging Face catalog with sizes, memory needs and fit for your PC; `--search S` — filter by name or description |
+| `inspect NAME` | one model: size, quantization, context limit, vision, integrity |
+| `remove NAME [--yes]` | delete an installed model (a loaded model is not deleted) |
+| `update [--add]` | check the catalog and community repositories for new packs; `--add` adds the found packs to the catalog |
 
-* Output language — the `ui_lang` setting or `--lang` (terminal v1: ru/en; core messages
-  are in Russian).
-* Downloads: `basalt download` fetches in the foreground with progress and resumes from
-  the same byte; the panel's download queue and the terminal's are separate (rows live
-  in the initiating process's memory).
-* Exit codes: 0 — ok, 1 — error, 2 — usage error.
+## `basalt download` and `basalt downloads`
 
-Back to the [README](../README.md#terminal).
+```
+basalt download NAME [--output human|json]
+basalt downloads list [--output json]
+basalt downloads pause NAME
+basalt downloads resume NAME
+basalt downloads cancel [NAME] [--all]
+```
+
+* `download NAME` — fetch a catalog pack (name or unique part), wait with progress.
+  A dropped connection resumes from the same byte.
+* `pause` keeps what is downloaded on disk; `resume` continues it.
+* `cancel` removes the unfinished file; `--all` cancels every download of this terminal.
+* The panel's queue and the terminal's queue are separate (rows live in the process that
+  started them).
+
+## `basalt connect` — client applications
+
+```
+basalt connect [APP] [--write] [--check] [--yes] [--show-key]
+               [--target local|remote] [--url URL] [--output human|json]
+```
+
+| Form | Meaning |
+| --- | --- |
+| `basalt connect` (no APP) | table of all apps: where each config lives and whether a Basalt block is already written |
+| `basalt connect APP` | print that app's config with address and key filled in |
+| `--write` | write the config (asks first; everything replaced is backed up; `--yes` skips the question) |
+| `--check` | verify the server by sending one test prompt the way that app does |
+| `--show-key` | print the API key (otherwise it is masked) |
+| `--target remote` | build a ready folder (`~/Downloads/basalt-clients`) to set up **another** PC |
+| `--url URL` | point the config at another server |
+
+Supported apps: OpenCode, Zed, Cline (VS Code), Continue, Goose, Crush, DSH, OpenClaw,
+OpenClaude, Aider — `basalt connect` prints all of them with their paths.
+
+```sh
+basalt connect                     # see the whole list
+basalt connect opencode --write    # write OpenCode's config
+basalt connect zed --check         # does Zed reach this server?
+basalt connect --target remote     # configs folder for another PC
+```
+
+## `basalt doctor`
+
+Read-only health check: OS, CPU, RAM, GPU and the engine fork that fits it, disk space,
+installed models, server and panel state. Nothing changes.
+
+```sh
+basalt doctor
+basalt doctor --output json
+```
+
+## `basalt logs`
+
+| Flag | Meaning |
+| --- | --- |
+| no flags | last 40 lines of the server log |
+| `--lines N` | how many lines |
+| `--follow` | keep printing new lines (Ctrl+C exits) |
+
+## `basalt update`
+
+Checks GitHub releases for the engine (the fork for your card) and the manager.
+
+```sh
+basalt update            # check now (cached for 6 hours)
+basalt update --check    # force a check
+```
+
+Applying an update (and rolling it back) is done in the panel: «Settings → Updates».
+
+## Scripting
+
+Everything a script needs is stable JSON:
+
+```sh
+basalt status --output json     # model, address, key presence, speeds
+basalt monitor --once --output json
+basalt models list --catalog --output json
+basalt launch --no-tui --yes --model my.basalt   # exit code tells success from failure
+```
+
+Exit codes: `0` ok, `1` error, `2` usage error.
+
+## Troubleshooting
+
+* **«the server runs with different settings»** — a server is already up; either keep it,
+  add `--restart`, or stop it first (`basalt launch --stop`).
+* **Model did not load («RAM ran out loading»)** — close memory-hungry programs or use
+  `--vram reserve`; the model list shows each pack's VRAM+RAM need (`basalt models list --catalog`).
+* **GPU mismatch** — the engine folder was installed for another card; doctor shows which
+  fork belongs to your GPU; install the right one from the panel.
+* **Wrong port** — `basalt status` shows the live address; `--url` points any command at it.
+
+Back to the [README](../README.md#terminal) · [user guide](USER_GUIDE.md) ·
+[install guide](INSTALL.md).
