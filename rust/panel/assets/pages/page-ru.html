@@ -1678,7 +1678,10 @@ function renderLaunch(s) {
   const loaded = (s.models.installed || []).some(m => m.running);
   const btn = $("#q-btn");
   /* форк движка не под эту видеокарту — запуск недоступен (решает сервер) */
-  btn.disabled = busyAct || !modelSel || !(s.fork && s.fork.can_start);
+  /* пока модель подгружается, кнопка ждёт: «Выгрузить» появится только
+     когда движок скажет, что модель готова (live state != loading) */
+  btn.disabled = busyAct || !modelSel || !(s.fork && s.fork.can_start)
+    || (s.engine && s.engine.ok && s.engine.state === "loading");
   if (forkSkipTip) btn.title = forkSkipTip;
   else btn.removeAttribute("title");
 btn.textContent = s.server.running

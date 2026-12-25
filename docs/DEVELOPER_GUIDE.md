@@ -95,7 +95,7 @@ is reset, so the UI sees the result of an action immediately. The
 ### 3.3 HTTP core (http.rs)
 
 A custom mini-HTTP on top of `std::net` (no frameworks): a dispatcher for all
-`/api/*` routes (state, start/stop/restart, launch, download, pause-download,
+`/api/*` routes (state, start/stop/switch/unload, launch, download, pause-download,
 cancel-download, catalog-add, models-check, versions, update, manager-update,
 paths, move-models, clients, client-delete, shortcut, install-manager,
 net, key, ping, show-window, window-close, clear-log, fork-skip/check…).
@@ -135,7 +135,7 @@ and `window.rs` (native window). The shared modules (`config.rs`, `models.rs`, `
 | `versions.rs` | 840 | engine version store: list, VER_KEEP=3, cleanup, switching, deletion |
 | `fork.rs` | 791 | GPU forks: GPU detection, `binary_cc`, `gpu_fork`, `fork_gate`, cache |
 | `http.rs` | 761 | mini HTTP server and dispatcher for all API routes |
-| `server.rs` | 729 | engine lifecycle: start/stop/restart (run.sh / run.bat+taskkill), pidfile, adoption |
+| `server.rs` | ~760 | engine lifecycle: start (env-ready gate) / stop with graceful unload, hot model switch (/v1/load) and unload (/v1/unload), pidfile, adoption |
 | `main.rs` | 722 | CLI, startup order, signals, cleanup on exit; Windows single-instance; native mode |
 | `hw.rs` | 662 | hardware: CPU, memory, disk, nvidia-smi (Linux: statvfs/sysfs; Windows: registry, GlobalMemoryStatusEx, GetSystemTimes, typeperf); gpu_info with 3 s cache |
 | `community.rs` | 629 | community packs: EXTRA_REPOS, families, texts for added packs (7 languages), memory column (VRAM+RAM) |

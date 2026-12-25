@@ -57,6 +57,18 @@ pub fn running_model_file(p: &paths::Paths) -> Option<String> {
     }
     let st = settings::load(&p.settings);
     let m = proc::engine_metrics(p, &st)?;
+    // «держит модель» = веса загружены и модель готова отвечать. Движок в
+    // /metrics сам говорит фазу: generating|reading|loading|idle|asleep|
+    // unloaded. Во время подгрузки («loading») и после выгрузки («unloaded»)
+    // модель не готова — карточка в этот момент НЕ должна предлагать
+    // «Выгрузить» (обращение пользователя 25.12: кнопка менялась слишком
+    // рано). Если у движка этой фазы нет (старая версия) — старое поведение.
+    let phase = m
+        .get("live")
+        .and_then(|o| o.get("state"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
     let alias = m
         .get("engine")
         .and_then(|e| e.get("model"))
@@ -75,7 +87,13 @@ pub fn running_model_file(p: &paths::Paths) -> Option<String> {
                 .file_name()
                 .map(|f| f.to_string_lossy().to_string())
                 .unwrap_or_default();
-            return if name.is_empty() { None } else { Some(name) };
+            if name.is_empty() {
+                return None;
+            }
+            if !phase.is_empty() && !matches!(phase, "generating" | "reading" | "idle") {
+                return None;
+            }
+            return Some(name);
         }
     }
     None

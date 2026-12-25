@@ -41,6 +41,23 @@
 > a window, a browser or the `basalt` terminal. It is the manager, not the engine: it downloads
 > engine builds from the forks' releases and never redistributes them. [Hardware →](#hardware)
 
+<details open>
+<summary><b>New in 1.2 — the launch card, rebuilt around one button</b></summary>
+
+* **One button, two states.** «Start» brings the server up and loads the model you picked with the
+  parameters on the card. Once the model is fully loaded, the button becomes «Unload»: it takes the
+  model out of VRAM/RAM and then stops the engine server. No hunting for stop/restart buttons.
+* **The model you pick is the model you get.** Picking Qwen4 and pressing Start loads Qwen4 — the
+  manager orders the engine config itself and can hot-swap models on a live server.
+* **It remembers each model.** Qwen4 at 256K context with nvfp4 KV? Close the panel, reboot, pick
+  Qwen4 again — 256K and nvfp4 are already selected.
+* **Context prices in plain words.** The picker offers 8K…1M sizes trimmed to each model's limit and
+  says what each costs: «128K context ≈ +0.7 GB for the KV cache». The number follows the KV format.
+* **Reliable first start.** After an engine install or update the manager now finishes preparing the
+  engine environment before the first «Start» — no more «works only on the second try».
+
+</details>
+
 <a id="about"></a>
 
 ## What it does
@@ -89,6 +106,10 @@ catalogs and icons are embedded into the binary at build time.
   and disk; live values and charts.
 - **Launch with headroom.** Two resource modes — "Maximum performance" or "Leave room for others":
   reserve VRAM/RAM and share CPU threads so the system stays responsive.
+- **A launch card that thinks per model.** It remembers the context and KV format each model was
+  launched with, trims the context list to what the model supports (8K…1M) and shows what each size
+  costs («128K ≈ +0.7 GB for the KV cache»). «Start» loads exactly the model on the card — and the
+  button becomes «Unload» only once the model is really ready in memory.
 - **Interface in 7 languages.** Russian, English, Spanish, Italian, Korean, Turkish, Chinese; dark and
   light themes.
 - **API server.** OpenAI-compatible and Anthropic-compatible modes, access keys, request log,
@@ -228,7 +249,8 @@ and the [terminal section](#terminal) below.
    engine and models folders (or keep the defaults).
 3. **Download a model** — the «Models» tab: catalog with descriptions and memory use; the «Download»
    button — download with progress, pause and resume.
-4. **Start the server** — the «Home» tab: pick a model and press «Run»; below is live monitoring.
+4. **Start** — the «Home» tab: pick a model and context, press «Start»; the button turns into
+   «Unload» once the model is loaded. Below the card is live monitoring.
 5. **Connect clients** — «Settings» → configs for 10 client applications; the API key is on the «API»
    tab.
 

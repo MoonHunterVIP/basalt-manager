@@ -19,12 +19,15 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - **The launch card now has two states: «Start» and «Unload».** «Start» brings up the server and
-  loads the model with the card's parameters in one click. When a model is loaded the button
-  becomes «Unload», which first takes the model out of memory (engine `POST /v1/unload`) and
-  then stops the engine server — the whole lifecycle in one control. The separate
-  «Stop server» and «Restart with parameters» buttons are gone (and with them the unused
-  `/api/restart` endpoint); the status pill now reads «the server runs with other
-  parameters».
+  loads the model with the card's parameters in one click. When a model is loaded — and only when
+  the engine actually reports it ready — the button becomes «Unload», which first takes the model
+  out of memory (engine `POST /v1/unload`) and then stops the engine server — the whole lifecycle
+  in one control. While the model is still loading the button stays «Start» and simply waits, so it
+  never offers to unload a model that is not in memory yet (the same engine phase decides the
+  «running» badge and the delete guard in the Models tab: a model that failed to load is no longer
+  marked running). The separate «Stop server» and «Restart with parameters» buttons are gone (and
+  with them the unused `/api/restart` endpoint); the status pill now reads «the server runs with
+  other parameters».
 - **More context sizes, shown with their memory cost.** The context list adds 8K, 200K and 384K
   and is sorted smallest → largest, still trimmed to each model's real limit (panel and the
   terminal wizard). The hint under the picker no longer just recommends a size: it now says how

@@ -177,7 +177,12 @@ The language and theme switcher is in the sidebar (at the bottom).
   vision, and the **"Resources"** field: two headroom modes — "Maximum
   performance" (all memory and all CPU cores) or "Leave room for
   others" (reserve VRAM/RAM for other tasks, part of the CPU cores stays
-  with the system); stopping and restarting the server.
+  with the system). One button does everything: **"Start"** launches the
+  server and loads the selected model; when the engine reports the model
+  ready, the button becomes **"Unload"** — the model leaves memory, then
+  the engine server stops. The card remembers the parameters each model
+  was last launched with, and the context list shows what each size
+  costs («128K ≈ +0.7 GB for the KV cache»).
 * **Monitoring** — two blocks:
   * **This PC** — CPU load, memory, disk;
   * **Basalt engine** — generation speed (tokens/s), prompt processing, experts
