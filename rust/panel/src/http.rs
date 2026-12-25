@@ -428,6 +428,14 @@ fn api(app: &Arc<state::App>, path: &str, body: &Value) -> Resp {
         "/api/stop" => lifecycle(server::stop_server(app, &p, 20, 5)),
         "/api/restart" => lifecycle(server::restart_server(app, &p)),
         "/api/launch" => lifecycle(config::launch_config(app, &p, body)),
+        // горячая смена модели без рестарта и выгрузка модели из памяти
+        // (движок сам: POST /v1/load и /v1/unload, docs/api.md)
+        "/api/switch" => lifecycle(server::control_model(
+            &p,
+            body.get("file").and_then(|v| v.as_str()),
+            false,
+        )),
+        "/api/unload" => lifecycle(server::control_model(&p, None, true)),
         "/api/delete" => {
             let file = body.get("file").and_then(|v| v.as_str()).unwrap_or("").to_string();
             lifecycle(config::delete_model(app, &p, &file))

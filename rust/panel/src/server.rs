@@ -12,7 +12,7 @@
 //!   * сигнал никогда не уходит pid < 1, себе и init;
 //!   * ключ передаётся файлом (`--api-key-file`), а не значением в аргументах.
 
-use crate::{fork, paths, proc, settings, state};
+use crate::{fork, models, paths, proc, settings, state};
 use serde_json::json;
 use std::fs;
 use std::io::Write;
@@ -609,6 +609,78 @@ fn managed_group_targets(pid: i32, app: &state::App, p: &paths::Paths) -> (Vec<i
     (vec![pid], false) // лидер не наш — только точный PID, с перепроверкой
 }
 
+/// Алиас модели из конфига по имени её файла (имя из карточки «Запуск» /
+/// /metrics). Пусто — если записи нет.
+fn alias_of_file(p: &paths::Paths, file: &str) -> Option<String> {
+    let cfg = paths::read_json(&p.config);
+    let list = cfg.get("models").and_then(|v| v.as_array())?.clone();
+    list.iter().find_map(|e| {
+        let same = Path::new(e.get("model").and_then(|v| v.as_str()).unwrap_or(""))
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string() == file)
+            .unwrap_or(false);
+        if same {
+            e.get("alias").and_then(|a| a.as_str()).map(String::from)
+        } else {
+            None
+        }
+    })
+}
+
+/// Горячее управление загруженной моделью — документированный API движка
+/// (docs/api.md): `POST /v1/load {"model": алиас}` меняет модель без
+/// перезапуска сервера, `POST /v1/unload` выгружает её из VRAM/RAM, оставляя
+/// сервер живым (кнопка «Выгрузить»). При пустом теле движок берёт текущую.
+pub fn control_model(p: &paths::Paths, file: Option<&str>, unload: bool) -> (bool, String) {
+    if proc::server_pid(p).is_none() && !proc::health_ok(&basalt_url(p), Duration::from_secs(1), "") {
+        return (false, "Сервер не запущен".into());
+    }
+    let st = settings::load(&p.settings);
+    let net = settings::net_settings(&st, &p.key);
+    let alias: Option<String> = if unload {
+        models::running_model_file(p).and_then(|f| alias_of_file(p, &f))
+    } else {
+        file.filter(|f| !f.is_empty()).and_then(|f| alias_of_file(p, f))
+    };
+    let body = match &alias {
+        Some(a) => json!({"model": a}).to_string(),
+        None => "{}".to_string(),
+    };
+    let path = if unload { "/v1/unload" } else { "/v1/load" };
+    let bearer = if net.key.is_empty() { None } else { Some(net.key.as_str()) };
+    let resp = proc::http_post_json_auth(
+        &format!("{}{}", basalt_url(p), path),
+        &body,
+        bearer,
+        Duration::from_secs(10),
+    );
+    match resp {
+        Some(_) if unload => (true, "Модель выгружается из памяти, сервер остаётся запущен".into()),
+        Some(_) => (
+            true,
+            match &alias {
+                Some(a) => format!("Загружаем модель {a}…"),
+                None => "Загружаем выбранную модель…".into(),
+            },
+        ),
+        None => (false, "Движок не ответил на запрос управления моделью".into()),
+    }
+}
+
+/// Просим движок самому выгрузить загруженную модель (`{}` — текущую).
+/// Best-effort: сервер не отвечает или модели нет — просто пропускаем.
+fn ask_unload(p: &paths::Paths) {
+    let st = settings::load(&p.settings);
+    let net = settings::net_settings(&st, &p.key);
+    let bearer = if net.key.is_empty() { None } else { Some(net.key.as_str()) };
+    let _ = proc::http_post_json_auth(
+        &format!("{}/v1/unload", basalt_url(p)),
+        "{}",
+        bearer,
+        Duration::from_millis(2500),
+    );
+}
+
 /// Python: `stop_server`. Свой процесс — по группе, внешний — по дереву
 /// процессов. `term_wait`/`kill_wait` — сколько секунд ждём мягкую/жёсткую
 /// смерть; при выходе менеджера передаём значения, покрывающие выгрузку модели
@@ -629,6 +701,13 @@ pub fn stop_server(app: &state::App, p: &paths::Paths, term_wait: u64, kill_wait
         return (false, "Сервер не запущен".into());
     };
     let note = if managed.is_some() { "" } else { " (внешний процесс)" };
+
+    // Сначала — честная выгрузка модели самим движком (POST /v1/unload):
+    // на Windows процесс гасится taskkill /F, и без этого шага память модели
+    // освобождается «киллом» (правило пользователя 25.12; docs/api.md).
+    if proc::health_ok(&basalt_url(p), Duration::from_millis(800), "") {
+        ask_unload(p);
+    }
 
     #[cfg(windows)]
     {

@@ -973,9 +973,15 @@ pub fn launch_config(app: &state::App, p: &paths::Paths, body: &Value) -> (bool,
         engine.insert("pool-workers".to_string(), json!(pool_workers));
     }
     cfg2["engine"] = Value::Object(engine);
-    // порядок записей в конфиге не трогаем: m — та же запись внутри models
+    // Выбранную запись ставим первой: `basalt serve` при старте предзагружает
+    // ПЕРВУЮ модель конфига (serve/server.py: router.preload(first)), и раньше
+    // запуск «четвёрки» поднимал «тройку-восемь» — модель из начала списка
+    // (обращение пользователя 25.12). Порядок остальных записей не меняем.
     let mut new_models = list;
     new_models[idx] = m;
+    if idx > 0 {
+        new_models.swap(0, idx);
+    }
     cfg2["models"] = json!(new_models);
     let _ = paths::write_json(&p.config, &cfg2);
     // Запоминаем последнюю запущенную модель: вкладка «Главная» подставит её

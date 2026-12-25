@@ -511,6 +511,7 @@ select option{background:var(--panel);color:var(--tx)}
             </div>
             <button class="btn" id="open-basalt" title="Веб-интерфейс движка Basalt">Интерфейс Basalt ↗</button>
             <button class="btn primary" id="q-btn" style="min-width:160px">Запустить</button>
+  <button class="btn tiny" id="q-stop" style="display:none">Остановить сервер</button>
           </div>
         </div>
 
@@ -1659,13 +1660,15 @@ function renderLaunch(s) {
   }
   const dirty = s.server.running && paramsDirty();
   $("#q-restart").style.display = dirty ? "" : "none";
+  const loaded = (s.models.installed || []).some(m => m.running);
+  $("#q-stop").style.display = s.server.running ? "" : "none";
   const btn = $("#q-btn");
   /* форк движка не под эту видеокарту — запуск недоступен (решает сервер) */
   btn.disabled = busyAct || !modelSel || !(s.fork && s.fork.can_start);
   if (forkSkipTip) btn.title = forkSkipTip;
   else btn.removeAttribute("title");
-  btn.textContent = s.server.running
-    ? (dirty ? "Перезапустить с параметрами" : "Остановить")
+btn.textContent = s.server.running
+    ? (dirty ? "Перезапустить с параметрами" : (loaded ? "Выгрузить" : "Запустить"))
     : "Запустить";
 }
 
@@ -2436,13 +2439,30 @@ $("#open-basalt").addEventListener("click", async () => {
     toast("err", "Не удалось связаться с менеджером");
   } finally { busyAct = false; }
 });
+$("#q-stop").addEventListener("click", async () => {
+  if (busyAct || !S || !S.server.running) return;
+  busyAct = true; renderLaunch(S);
+  try {
+    const r = await api("/api/stop");
+    toast(r.ok ? "ok" : "err", r.message);
+  } finally {
+    busyAct = false;
+    setTimeout(poll, 300);
+  }
+});
 $("#q-btn").addEventListener("click", async () => {
   if (busyAct || !S || !modelSel) return;
   busyAct = true; renderLaunch(S);
   try {
-    if (S.server.running && !paramsDirty()) {
-      const r = await api("/api/stop");
+    const loaded = (S.models.installed || []).some(m => m.running);
+    if (S.server.running && loaded && !paramsDirty()) {
+      const r = await api("/api/unload");
       toast(r.ok ? "ok" : "err", r.message);
+    } else if (S.server.running && !loaded && !paramsDirty()) {
+      const save = await api("/api/launch", launchParams());
+      if (!save.ok) { toast("err", save.message); return; }
+      const sw = await api("/api/switch", launchParams());
+      toast(sw.ok ? "ok" : "err", sw.message);
     } else {
       const save = await api("/api/launch", launchParams());
       if (!save.ok) { toast("err", save.message); return; }
