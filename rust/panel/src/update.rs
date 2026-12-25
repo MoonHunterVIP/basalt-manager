@@ -924,7 +924,7 @@ fn update_worker(app: &Arc<state::App>, name: &str, url: &str, total: i64, lates
         };
         // зависимости изменились (или это чистая установка / переустановка под
         // другую карту) — синхронизируем локальное окружение (uv, пакеты, cuBLAS)
-        if !had_old || payload::env_lock(&p.engine) != old_lock {
+        if !had_old || payload::env_lock(&p.engine) != old_lock || !payload::env_ready(&p.engine) {
             phase("env");
             let (ok, env_msg) = payload::ensure_uv(&p.engine, &p.update_dir);
             let (ok, env_msg) = if ok { payload::sync_env(&p.engine) } else { (ok, env_msg) };

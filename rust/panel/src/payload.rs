@@ -660,6 +660,36 @@ pub(crate) fn sync_env(engine: &Path) -> (bool, String) {
     (true, "окружение готово (.venv, .python, cuBLAS)".to_string())
 }
 
+/// Готово ли локальное окружение движка НА САМОМ ДЕЛЕ: .venv с Python и
+/// cuBLAS/NVRTC на местах. Одного «замка» (uv.lock) мало: при переустановке
+/// движка с неизменным lock шаг sync_env пропускался, и сервер падал с
+/// «cuBLAS 13 did not load». Используется как дополнительный триггер sync.
+pub(crate) fn env_ready(engine: &Path) -> bool {
+    #[cfg(windows)]
+    let venv_py = engine.join(".venv").join("Scripts").join("python.exe");
+    #[cfg(not(windows))]
+    let venv_py = engine.join(".venv").join("bin").join("python");
+    if !venv_py.is_file() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        // тот же путь, который run.bat добавляет в PATH
+        engine
+            .join(".venv")
+            .join("Lib")
+            .join("site-packages")
+            .join("nvidia")
+            .join("cu13")
+            .join("bin")
+            .join("x86_64")
+            .join("cublasLt64_13.dll")
+            .is_file()
+    }
+    #[cfg(not(windows))]
+    crate::server::cublas_ld_path(engine).is_some()
+}
+
 /// Сообщение таймаута как у Python-ного TimeoutExpired (приближение).
 fn timeout_msg(program: &str, args: &[String], secs: u64) -> String {
     format!(
@@ -783,6 +813,40 @@ mod tests {
     fn временная_папка_движка() {
         let engine = Path::new("/home/u/Basalt");
         assert_eq!(new_tree_dir(engine), PathBuf::from("/home/u/Basalt.new-tmp"));
+    }
+
+    #[test]
+    fn окружение_готово_только_с_cublas() {
+        let dir = std::env::temp_dir().join("basalt-payload-test-envready");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        assert!(!env_ready(&dir), "пустое дерево не готово");
+        #[cfg(windows)]
+        let py = dir.join(".venv").join("Scripts");
+        #[cfg(not(windows))]
+        let py = dir.join(".venv").join("bin");
+        fs::create_dir_all(&py).unwrap();
+        fs::write(py.join("python"), b"x").unwrap();
+        fs::write(py.join("python.exe"), b"x").unwrap();
+        assert!(!env_ready(&dir), "venv без cuBLAS — не готово (баг переустановки 25.12)");
+        #[cfg(windows)]
+        let lib = dir
+            .join(".venv")
+            .join("Lib")
+            .join("site-packages")
+            .join("nvidia")
+            .join("cu13")
+            .join("bin")
+            .join("x86_64");
+        #[cfg(not(windows))]
+        let lib = dir.join(".venv").join("lib").join("nvidia").join("cu13").join("lib");
+        fs::create_dir_all(&lib).unwrap();
+        #[cfg(windows)]
+        fs::write(lib.join("cublasLt64_13.dll"), b"x").unwrap();
+        #[cfg(not(windows))]
+        fs::write(lib.join("libcublasLt.so.13"), b"x").unwrap();
+        assert!(env_ready(&dir), "venv + cuBLAS — готово");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// Синтетический tar.gz: файлы и каталоги, как их кладёт packer релиза.

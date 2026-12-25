@@ -58,6 +58,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   it → `finish_reason=length`). Fixed by the atomic writes and the unchanged-content
   skip (see Changed). Some reloads were triggered by unrelated file activity — an
   OpenCode bug, documented for an upstream report.
+- **Engine reinstall no longer skips the dependency step.** The environment sync (uv, packages,
+  cuBLAS/NVRTC) ran only when the tree's lock file (`uv.lock`) changed — a reinstall onto an
+  unchanged lock left `.venv` without `nvidia-cublas`, and `basalt serve` died with
+  «cuBLAS 13 did not load». The manager now verifies the environment by its actual content
+  (`.venv` + the cuBLAS library) and re-syncs whenever it is missing.
 - **`basalt doctor` / `basalt update` no longer say «engine not installed» while the engine
   tree is on disk.** The sidecar tag (`installed-version.json`) could be lost when the 1.2
   layout moved; the version is now taken from the installed tree's `docs/changelog` and the

@@ -612,7 +612,7 @@ fn activate_worker(app: &Arc<state::App>, tag: &str, rel: &Path) {
         let _ = fs::remove_dir_all(&t);
         update::remember_installed(app, tag);
         let mut msg = format!("Движок откачен к {tag}.");
-        if payload::env_lock(&p.engine) != old_lock {
+        if payload::env_lock(&p.engine) != old_lock || !payload::env_ready(&p.engine) {
             {
                 let mut v = ver_lock(app);
                 v.phase = Some("env".into());
