@@ -1115,6 +1115,8 @@ let kvSel = "nvfp4";        // выбранный тип KV-кэша
 let vramFull = true;        // true = «Вся память», false = «Запас 20%»
 let visionOn = false;       // видение во форме запуска (включено = "dynamic")
 let visionModel = null;     // для какой модели сохранено состояние visionOn
+let ctxModel = null;        // для какой модели применён сохранённый ctx
+let kvModel = null;         // для какой модели применён сохранённый kv
 let catQ = "";              // фильтр каталога
 let catFamSel = null;      // выбранная семья каталога (сначала модель, потом версия)
 let netMode = "local", netPort = 8080, keyOn = false, netDirty = false;
@@ -1574,6 +1576,11 @@ function renderLaunch(s) {
   /* контекст — та же логика: до первой модели вариантов не было вовсе, и он
      так и оставался пустым; берём сохранённый, если он поддерживается,
      иначе рекомендованный под это железо, иначе самый большой */
+  if (ctxModel !== modelSel) {
+    ctxModel = modelSel;
+    const savedCtx = sel && sel.ctx;
+    ctxSel = savedCtx && opts.includes(savedCtx) ? savedCtx : null;
+  }
   if (!ctxSel || !opts.includes(ctxSel))
     ctxSel = (opts.includes(s.launch.ctx) && s.launch.ctx) || a.recommend
       || (opts.length ? opts[opts.length - 1] : null);
@@ -1607,6 +1614,11 @@ function renderLaunch(s) {
   if (a && Array.isArray(a.kv_options) && a.kv_options.length) {
     const kf = KV_ORDER.filter(k => a.kv_options.includes(k));
     if (kf.length) kvList = kf;
+  }
+  if (kvModel !== modelSel) {
+    kvModel = modelSel;
+    const savedKv = sel && sel.kv;
+    kvSel = savedKv && kvList.includes(savedKv) ? savedKv : null;
   }
   if (!booted || !kvList.includes(kvSel))
     kvSel = kvList.includes(s.launch.kv) ? s.launch.kv : (kvList.includes("nvfp4") ? "nvfp4" : kvList[0]);
