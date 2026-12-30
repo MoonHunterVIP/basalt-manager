@@ -4,11 +4,14 @@
 
 # Basalt Manager
 
-**本地 LLM 服务器控制面板：自动检测显卡、安装合适的 Basalt 引擎、下载模型、
-启动服务器并实时展示状态——在独立窗口或浏览器中运行。单个二进制文件，无系统
-依赖。**
+### 简单地运行 Basalt。
 
-![Version](https://img.shields.io/badge/version-1.2-orange)
+在你的 NVIDIA 显卡上跑本地大模型——在窗口里、浏览器里，或从终端。
+
+[界面](#界面) · [**安装**](#安装) · [功能](#功能) · [显卡](#如何识别显卡) · [终端](#终端-basalt) · [帮助](#帮助与链接)
+
+[![下载](https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-latest-0ab887)](https://github.com/MoonHunterVIP/basalt-manager/releases/latest)
+![Version](https://img.shields.io/badge/version-2.0-orange)
 ![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20Windows-lightgrey)
 ![Rust](https://img.shields.io/badge/Rust-single%20binary-blue)
 ![GPU](https://img.shields.io/badge/GPU-RTX%203000%20%C2%B7%204000%20%C2%B7%205000-green)
@@ -20,19 +23,28 @@
 </div>
 
 <p align="center">
-  <img src="docs/media/basalt-banner.png" alt="Basalt Manager — Basalt 本地 LLM 引擎控制面板" width="100%">
+  <img src="docs/screenshots/home-dark.png" alt="Basalt Manager——带实时监控的启动面板" width="100%">
 </p>
+
+<p align="center"><sub><i>«主页»标签——选择模型和上下文，按下«启动»：启动卡片、专家图谱和硬件监控在同一屏幕。</i></sub></p>
 
 ---
 
 <details open>
-<summary><b>1.2 新版——一张卡片，一个按钮</b></summary>
+<summary><b>2.0 新版——实时专家图谱、真正的终端应用、七种语言</b></summary>
 
-* **一个按钮，两种状态。**«启动»启动服务器并按卡片上的参数加载所选模型。模型完全加载后，按钮变成«卸载»：先把模型移出显存/内存，然后停止引擎服务器。
-* **选哪个就加载哪个。**选择 Qwen4 并按«启动»——引擎加载的就是 Qwen4：管理器自行写好服务器配置，并能在服务器运行时切换模型。
-* **每个模型各自记忆。**Qwen4 用 256K 上下文和 nvfp4 KV？关闭面板、重启电脑后再选 Qwen4——256K 和 nvfp4 已经选好。
-* **上下文价格一目了然。**8K…1M 尺寸列表按模型上限裁剪，并写明代价：«128K 上下文 ≈ +0.7 ГБ KV 缓存»。数字随 KV 格式变化。
-* **第一次就能启动。**安装或更新引擎后，管理器会在第一次按«启动»之前把引擎环境准备完整——不再需要«第二次才能启动»。
+* **专家图谱。**«主页»标签上 MoE 模型全部 24 576 个专家的实时热图：每个专家住在哪里
+  （显存、PCIe、内存、SSD），以及引擎此刻多频繁地使用它。看着你的模型思考。
+* **`basalt`——完整的终端应用。**与管理面板同一个内核，只是没有窗口：启动、六视图
+  TUI 监控器（含图表）、模型目录、客户端配置、诊断——一条命令全搞定。
+* **五步首次启动向导。**显卡、引擎构建、文件夹、模型、启动——从空文件夹到运行中的
+  服务器的引导之路；向导之后随时可以再打开。
+* **七种界面语言。**俄语、英语、西班牙语、意大利语、韩语、土耳其语和中文——整个面板，
+  包括目录里的模型描述；终端说俄语和英语。
+* **一个按钮，不用再想。**«启动»加载的正是卡片上选的模型；模型真正进入内存后，按钮
+  变成«卸载»。若参数有未保存的修改，它变成«应用并重启»——没有第三个按钮要找。
+* **Windows：真正的安装器和卸载器**（Inno Setup）：快捷方式、图标，以及删除后什么都不
+  留下的干净卸载。
 
 </details>
 
@@ -88,16 +100,24 @@
 
 ### 界面
 
-深色主题——模型启动和硬件监控：
+全程深色主题（也有浅色，一键切换）。实时专家图谱——专家居住热图和生成图表——就在启动卡片下方：
 
-![主面板，深色主题](docs/screenshots/home-dark.png)
+![专家图谱与生成图表](docs/screenshots/monitor-dark.png)
 
-浅色主题——同一屏幕：
+*覆盖全部 24 576 个专家的 576 个格子：颜色显示专家住在哪里，光亮显示引擎此刻使用它的频率。
+旁边：token 生成、提示词读取和专家分布。*
 
-![主面板，浅色主题](docs/screenshots/home-light.png)
+![模型目录与适配徽章](docs/screenshots/models.png)
 
-标签页：**主页**（模型启动与预留资源、监控）、**模型**（目录和下载）、**API**（访问、
-密钥、客户端配置）、**日志**（服务器请求）、**设置**（存储、引擎、语言、主题、更新）。
+*«模型»标签——11 个家族共 63 个模型包，每个徽章都按你的硬件计算；下载可暂停、继续，并按校验和验证。*
+
+![API 标签：服务器访问与客户端配置](docs/screenshots/api.png)
+
+*«API»标签——OpenAI 兼容和 Anthropic 兼容访问、密钥，以及十个客户端应用的一键配置。*
+
+标签页：**主页**（模型启动与预留资源、专家图谱、监控）、**模型**（目录和下载）、
+**API**（访问、密钥、客户端配置）、**日志**（服务器请求）、**设置**（存储、引擎、
+语言、主题、更新）。
 
 ## 如何识别显卡
 
@@ -298,12 +318,21 @@ HTTP 契约与 7 种语言的页面（`rusttest`）、生命周期、带续传�
 管理器代码为 MIT（见 [LICENSE](LICENSE)）。Basalt 引擎和模型按其作者条款和
 许可证分发。版权通告见 [NOTICES.md](NOTICES.md)。
 
-## 链接
+## 帮助与链接
+
+**文档：**
+
+- 用户指南：[English](docs/USER_GUIDE.md) · [Русский](docs/РУКОВОДСТВО-ПОЛЬЗОВАТЕЛЯ.md)
+- 安装：[English](docs/INSTALL.md)（上方[安装](#安装)一节）
+- 终端 `basalt`：[English](docs/TERMINAL_GUIDE.md) · [Русский](docs/РУКОВОДСТВО-ТЕРМИНАЛА.md)
+- 开发者：[English](docs/DEVELOPER_GUIDE.md) · [Русский](docs/РУКОВОДСТВО-РАЗРАБОТЧИКА.md)
+- [全部文档](docs) · [更新日志](CHANGELOG.md) ·
+  [提交问题](https://github.com/MoonHunterVIP/basalt-manager/issues/new/choose)
+
+**引擎：**
 
 - 引擎分支：[Basalt-Ampere](https://github.com/dunkman/Basalt-Ampere) ·
   [Basalt-Ada](https://github.com/KurrynDev13/Basalt-Ada) ·
   [basalt](https://github.com/jesdga95/basalt)
 - 引擎上游：[basaltllm.com](https://basaltllm.com)
 - 错误与建议——见 [issues](https://github.com/MoonHunterVIP/basalt-manager/issues)
-- 用户指南：[docs/РУКОВОДСТВО-ПОЛЬЗОВАТЕЛЯ.md](docs/РУКОВОДСТВО-ПОЛЬЗОВАТЕЛЯ.md)
-- 开发者指南：[docs/РУКОВОДСТВО-РАЗРАБОТЧИКА.md](docs/РУКОВОДСТВО-РАЗРАБОТЧИКА.md)

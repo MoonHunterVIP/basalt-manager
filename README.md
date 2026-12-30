@@ -1,17 +1,14 @@
 <p align="center">
-  <img src="basalt-mark.svg" alt="Basalt Manager" width="120">
+  <img src="basalt-mark.svg" alt="Basalt Manager" width="112">
 </p>
 
 <h1 align="center">Basalt Manager</h1>
 
-<p align="center"><b>One control panel for every Basalt engine fork — run Basalt simply.</b></p>
+<h3 align="center">Run Basalt simply.</h3>
+<p align="center">Local large models on your NVIDIA card — in a window, in a browser or from the terminal.</p>
 
 <p align="center">
-  Detect your GPU, install the right engine build, download models, run the server and watch it live —
-  in its own window, a browser or the terminal. One binary file, no system dependencies.
-</p>
-
-<p align="center">
+  <a href="#interface">Interface</a> ·
   <a href="#install"><b>Install</b></a> ·
   <a href="#models">Models</a> ·
   <a href="#hardware">Hardware</a> ·
@@ -20,8 +17,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/MoonHunterVIP/basalt-manager/releases/latest"><img src="https://img.shields.io/github/v/release/MoonHunterVIP/basalt-manager?label=download&color=0ab887" alt="Download Basalt Manager"></a>
-  <img src="https://img.shields.io/badge/version-1.2-orange" alt="Version 1.2">
+  <a href="https://github.com/MoonHunterVIP/basalt-manager/releases/latest"><img src="https://img.shields.io/badge/download-latest-0ab887" alt="Download the latest Basalt Manager release"></a>
+  <img src="https://img.shields.io/badge/version-2.0-orange" alt="Version 2.0">
   <img src="https://img.shields.io/badge/platforms-Linux%20%C2%B7%20Windows-lightgrey" alt="Platforms: Linux and Windows">
   <img src="https://img.shields.io/badge/Rust-single%20binary-blue" alt="Rust, single binary">
   <img src="https://img.shields.io/badge/GPU-RTX%203000%20%C2%B7%204000%20%C2%B7%205000-green" alt="GPU: RTX 3000 / 4000 / 5000">
@@ -32,8 +29,11 @@
 <p align="center"><sub><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.zh.md">简体中文</a></sub></p>
 
 <p align="center">
-  <img src="docs/media/basalt-banner.png" alt="Basalt Manager — control panel for the Basalt local LLM engine" width="100%">
+  <img src="docs/screenshots/home-dark.png" alt="Basalt Manager — the launch dashboard with live monitoring" width="100%">
 </p>
+
+<p align="center"><sub><i>The Home tab — pick a model, pick a context, press «Start»: the launch card, the expert
+map and hardware monitoring all live on one screen.</i></sub></p>
 
 > **One app for every Basalt engine fork.** The Basalt engine is built separately for each NVIDIA
 > generation (Ampere, Ada, Blackwell) by different authors. Basalt Manager brings them together:
@@ -42,23 +42,26 @@
 > engine builds from the forks' releases and never redistributes them. [Hardware →](#hardware)
 
 <details open>
-<summary><b>New in 1.2 — the launch card, rebuilt around one button</b></summary>
+<summary><b>New in 2.0 — the live expert map, a real terminal app, seven languages</b></summary>
 
-* **One button, two states.** «Start» brings the server up and loads the model you picked with the
-  parameters on the card. Once the model is fully loaded, the button becomes «Unload»: it takes the
-  model out of VRAM/RAM and then stops the engine server. No hunting for stop/restart buttons.
-* **The model you pick is the model you get.** Picking Qwen4 and pressing Start loads Qwen4 — the
-  manager orders the engine config itself and can hot-swap models on a live server.
-* **It remembers each model.** Qwen4 at 256K context with nvfp4 KV? Close the panel, reboot, pick
-  Qwen4 again — 256K and nvfp4 are already selected.
-* **Context prices in plain words.** The picker offers 8K…1M sizes trimmed to each model's limit and
-  says what each costs: «128K context ≈ +0.7 GB for the KV cache». The number follows the KV format.
-* **Reliable first start.** After an engine install or update the manager now finishes preparing the
-  engine environment before the first «Start» — no more «works only on the second try».
+* **The expert map.** A live heatmap of all 24 576 MoE experts on the Home tab: where each expert
+  lives (VRAM, PCIe, RAM, SSD) and how often the engine uses it right now. Watch your model think.
+* **`basalt` — a full terminal app.** The same core as the panel without a window: launch, a six-view
+  TUI monitor with charts, model catalog, client configs, doctor. One command does it all.
+* **Five-step first-run wizard.** GPU, engine build, folders, model, start — a guided path from an
+  empty folder to a running server; the wizard reopens on demand.
+* **Seven interface languages.** Russian, English, Spanish, Italian, Korean, Turkish and Chinese for
+  the whole panel — catalog descriptions included; the terminal speaks Russian and English.
+* **One button, done thinking.** «Start» loads exactly the model on the card; once it is really in
+  memory the button becomes «Unload». With unsaved parameter edits it becomes «Apply and restart» —
+  there is no third button to hunt for.
+* **Windows: a real installer and uninstaller** (Inno Setup): shortcuts, icons, a clean removal that
+  actually leaves nothing behind.
 
 </details>
 
 <a id="about"></a>
+
 
 ## What it does
 
@@ -117,23 +120,37 @@ catalogs and icons are embedded into the binary at build time.
 - **System integration.** Native window or browser, tray with menu, autostart, application-menu
   shortcut, models folder relocation, single-instance (a second launch does not start a second copy).
 
+<a id="interface"></a>
+
 ### Interface
 
-Dark theme — model launch and hardware monitoring:
+Dark theme throughout (light included, one click away). The live expert map — the heatmap of all
+the model's experts and generation charts — sits under the launch card:
 
 <p align="center">
-  <img src="docs/screenshots/home-dark.png" alt="Basalt Manager — Home tab, dark theme" width="840">
+  <img src="docs/screenshots/monitor-dark.png" alt="Basalt Manager — live expert map and generation charts" width="840">
 </p>
 
-Light theme — the same screen:
+<p align="center"><sub><i>576 cells covering all 24 576 experts: colour shows where an expert lives, the glow shows
+how often the engine uses it right now. Next to it: token generation, prompt read and expert residency.</i></sub></p>
 
 <p align="center">
-  <img src="docs/screenshots/home-light.png" alt="Basalt Manager — Home tab, light theme" width="840">
+  <img src="docs/screenshots/models.png" alt="Basalt Manager — model catalog with fit badges" width="840">
 </p>
 
-Tabs: **Home** (model launch with headroom and monitoring), **Models** (catalog and downloads),
-**API** (access, keys, client configs), **Log** (server requests), **Settings** (storage, engine,
-language, theme, updates).
+<p align="center"><sub><i>The Models tab — 63 packs from 11 families, each badge computed for your hardware;
+downloads pause, resume and verify by checksum.</i></sub></p>
+
+<p align="center">
+  <img src="docs/screenshots/api.png" alt="Basalt Manager — API tab with client configs" width="840">
+</p>
+
+<p align="center"><sub><i>The API tab — OpenAI- and Anthropic-compatible access, keys, and one-click configs
+for ten client applications.</i></sub></p>
+
+Tabs: **Home** (model launch with headroom, expert map and monitoring), **Models** (catalog and
+downloads), **API** (access, keys, client configs), **Log** (server requests), **Settings**
+(storage, engine, language, theme, updates).
 
 <a id="models"></a>
 
@@ -144,10 +161,7 @@ families (including community packs from extra repositories), with descriptions 
 requirements in seven languages. The «VRAM+RAM» column shows a pack's expert size: if your VRAM+RAM
 is smaller than the pack, the experts are read from SSD (slower, but it still runs). Downloaded packs
 are integrity-checked by the `BASALTMF` header and compared against the source repositories.
-
-<p align="center">
-  <img src="docs/screenshots/models.png" alt="Basalt Manager — Models catalog with VRAM+RAM fit badges" width="840">
-</p>
+[Screenshot →](#interface)
 
 Models belong to their authors; the manager downloads them at runtime and does not redistribute them.
 
@@ -254,13 +268,7 @@ and the [terminal section](#terminal) below.
 5. **Connect clients** — «Settings» → configs for 10 client applications; the API key is on the «API»
    tab.
 
-Details — in the [user guide](docs/USER_GUIDE.md).
-
-<p align="center">
-  <img src="docs/screenshots/api.png" alt="Basalt Manager — API tab: server access and ready-made client configs" width="840">
-</p>
-
-*The API tab — server access and one-click configs for 10 client applications.*
+Details — in the [user guide](docs/USER_GUIDE.md), with [screenshots](#interface) above.
 
 <a id="terminal"></a>
 
@@ -369,7 +377,10 @@ state is shared by the binary, the installed copy and the AppImage.
 
 ### Guides and support
 
-* [User guide](docs/USER_GUIDE.md) · [Developer guide](docs/DEVELOPER_GUIDE.md)
+* [User guide](docs/USER_GUIDE.md) · [Install guide](docs/INSTALL.md) ·
+  [Terminal guide](docs/TERMINAL_GUIDE.md) · [Developer guide](docs/DEVELOPER_GUIDE.md)
+* In Russian: [руководство пользователя](docs/РУКОВОДСТВО-ПОЛЬЗОВАТЕЛЯ.md) ·
+  [терминал](docs/РУКОВОДСТВО-ТЕРМИНАЛА.md) · [разработчикам](docs/РУКОВОДСТВО-РАЗРАБОТЧИКА.md)
 * [All docs](docs) · [Changelog](CHANGELOG.md) ·
   [Report a bug](https://github.com/MoonHunterVIP/basalt-manager/issues/new/choose)
 
