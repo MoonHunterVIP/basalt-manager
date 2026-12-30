@@ -231,6 +231,39 @@ mod tests {
         assert!(web("/нет-такого").is_none());
     }
 
+    /// «Понимает ли пак картинки» — факт модели, а не перевода: флаг обязан
+    /// быть во всех семи каталогах и совпадать для одного и того же файла.
+    /// Без этого интерфейс решает по тексту описания и ошибается: в китайском
+    /// описании Qwen3.8-FN слова «vision» нет, и переключатель гас на том же
+    /// самом паке, где в русском и английском он включён.
+    #[test]
+    fn vision_одинаков_во_всех_каталогах() {
+        let base: Vec<serde_json::Value> =
+            serde_json::from_str(catalog("ru")).expect("каталог ru не JSON");
+        assert!(!base.is_empty(), "каталог пуст");
+        let flag = |p: &serde_json::Value| p.get("vision").and_then(|v| v.as_bool());
+        for code in crate::settings::UI_LANGS {
+            let cat: Vec<serde_json::Value> =
+                serde_json::from_str(catalog(code)).unwrap_or_else(|e| panic!("каталог {code}: {e}"));
+            assert_eq!(cat.len(), base.len(), "{code}: число паков отличается");
+            for (a, b) in base.iter().zip(&cat) {
+                assert_eq!(a["file"], b["file"], "{code}: порядок паков поехал");
+                assert!(
+                    flag(a).is_some(),
+                    "у пака {} нет булева флага vision",
+                    a["file"]
+                );
+                assert_eq!(
+                    flag(a),
+                    flag(b),
+                    "{}: флаг vision у пака {} не совпадает с русским каталогом",
+                    code,
+                    a["file"]
+                );
+            }
+        }
+    }
+
     #[test]
     fn блок_логотипов_подставлен() {
         let js = std::str::from_utf8(web("/js/logos.js").unwrap().plain).unwrap();

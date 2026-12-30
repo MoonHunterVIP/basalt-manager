@@ -23,7 +23,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/home-dark.png" alt="Basalt Manager——带实时监控的启动面板" width="100%">
+  <img src="docs/screenshots/zh/home-dark.png" alt="Basalt Manager——带实时监控的启动面板" width="100%">
 </p>
 
 <p align="center"><sub><i>«主页»标签——选择模型和上下文，按下«启动»：启动卡片、专家图谱和硬件监控在同一屏幕。</i></sub></p>
@@ -102,16 +102,16 @@
 
 全程深色主题（也有浅色，一键切换）。实时专家图谱——专家居住热图和生成图表——就在启动卡片下方：
 
-![专家图谱与生成图表](docs/screenshots/monitor-dark.png)
+![专家图谱与生成图表](docs/screenshots/zh/monitor-dark.png)
 
 *覆盖全部 24 576 个专家的 576 个格子：颜色显示专家住在哪里，光亮显示引擎此刻使用它的频率。
 旁边：token 生成、提示词读取和专家分布。*
 
-![模型目录与适配徽章](docs/screenshots/models.png)
+![模型目录与适配徽章](docs/screenshots/zh/models.png)
 
 *«模型»标签——11 个家族共 63 个模型包，每个徽章都按你的硬件计算；下载可暂停、继续，并按校验和验证。*
 
-![API 标签：服务器访问与客户端配置](docs/screenshots/api.png)
+![API 标签：服务器访问与客户端配置](docs/screenshots/zh/api.png)
 
 *«API»标签——OpenAI 兼容和 Anthropic 兼容访问、密钥，以及十个客户端应用的一键配置。*
 
@@ -244,7 +244,8 @@ basalt-manager-panel [--port PORT] [--lang LANG] [--no-browser] [--no-tray]
   <img src="docs/media/terminal-monitor.png" alt="basalt 监控器——带六个实时视图的 TUI" width="820">
 </p>
 
-*`basalt monitor`——六个实时视图：概览、服务、请求、硬件、日志和连接。*
+*`basalt monitor`——六个实时视图：概览、服务、请求、硬件、日志和连接。终端界面提供
+俄文与英文两种语言，按 `l` 切换。*
 
 用[安装](#安装)部分的单行命令安装——它会询问是否将 `basalt` 添加到 PATH——
 或从源码构建。**如何使用**（所有命令、标志和示例）——见

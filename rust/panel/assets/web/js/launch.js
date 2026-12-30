@@ -18,14 +18,22 @@
 
   function shortFile(file) { return String(file || '').replace(/\.basalt$/i, ''); }
 
-  /* Понимает ли пак изображения: решает панель, читая заголовок файла модели
-     (`vision_ok`). Пока заголовок не прочитан (null), ориентируемся на описание
-     пака — это подсказка, а не запрет: движок проверит сам при запуске. */
-  const VISION_BASES = ['gemma4', 'museglimmer', 'qwen38-27b'];
+  /* Понимает ли пак изображения. Порядок такой:
+       1. пак скачан — решает заголовок файла (`vision_ok`), его читает панель:
+          вызывающий код проверяет `visionOk` сам и блокирует переключатель;
+       2. пака ещё нет на диске — флаг каталога `vision` (одинаков на семи
+          языках, кладёт tools/gen-catalog.py);
+       3. пака нет и в каталоге (добавлен кнопкой «Обновить модели») — остаётся
+          имя: база, файл и репозиторий не переводятся.
+     По описанию решать нельзя: переводится текст, а поддержка изображений —
+     нет. Из-за этого в китайском интерфейсе у того же Qwen3.8-FN переключатель
+     «зрения» гас: в китайском описании слова «vision» нет. */
   function visionSupported(pack) {
     if (!pack) return false;
-    const hay = (pack.req || '') + ' ' + (pack.desc || '') + ' ' + (pack.memNote || '');
-    return /vision|зрение|изображен|картинк|модальн/i.test(hay) || VISION_BASES.includes(pack.base);
+    if (typeof pack.vision === 'boolean') return pack.vision;
+    const hay = ((pack.repo || '') + ' ' + (pack.file || '') + ' ' +
+      (pack.base || '') + ' ' + (pack.family || '')).toLowerCase();
+    return /\bvl[-_]|vision|vlm|multimodal/.test(hay);
   }
   B.visionSupported = visionSupported;
 

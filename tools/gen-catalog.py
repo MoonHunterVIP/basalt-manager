@@ -32,6 +32,32 @@ LANGS = ["ru", "en", "es", "it", "ko", "tr", "zh"]
 GIB = 1 << 30
 SERVICE_BYTES = 1_288_490_188  # как SERVICE_BYTES в community.rs
 
+# ------------------------------------------------------ понимает ли картинки
+# «У пака есть vision-кодировщик» — факт базовой модели, а не строка описания:
+# описания переведены на семь языков, поддержка — нет. Угадывать по тексту
+# нельзя: в китайском описании Qwen3.8-FN слова «vision» нет, и переключатель
+# гас в китайском интерфейсе при том же самом паке. Источник таблицы — README
+# авторов паков на Hugging Face и заголовки скачанных файлов: когда пак уже на
+# диске, панель читает из заголовка `vision_ok` и верит именно ему, а этот флаг
+# — подсказка для паков, которых ещё нет на диске.
+VISION_BASES = {
+    # у паков этих баз vision-башня есть в файле модели
+    "qwen36", "qwen38-fn", "qwen38-27b", "qwen4",
+    "deepseek41", "hy4", "inkling2", "mistral5", "gemma4", "museglimmer",
+}
+# ERNIE 5.5 Flash — авторы пишут «text only, no vision».
+VISION_FALSE = {"ernie55"}
+# Gemma-4 12B — младшая плотная модель линейки («Dense model, text only»),
+# тогда как 26B и 31B идут с vision.
+VISION_FALSE_FILES = {"Gemma-4-12B-it-F8.basalt"}
+
+
+def vision_of(base: str, disk: str) -> bool:
+    """Флаг `vision` для записей каталога (одинаков во всех семи языках)."""
+    if disk in VISION_FALSE_FILES or base in VISION_FALSE:
+        return False
+    return base in VISION_BASES
+
 # ---------------------------------------------------------------- форматтер
 # Точная копия fmt::human из rust/panel/src/fmt.rs (единицы 1000).
 
@@ -1218,16 +1244,19 @@ def build_catalog(lang: str, base_entries: list) -> list:
         m = mem_for(e, lang)
         ne["mem"] = {"total": m["total"], "note": m["note"]}
         ne["mem_bytes"] = m["mem_bytes"]
+        # понимает ли базовая модель картинки — берём из таблицы VISION_*, а не
+        # из перевода описания: перевод меняется с языком, поддержка — нет
+        ne["vision"] = vision_of(e["base"], e["file"])
         # размер на диске — десятичные единицы, и они зависят от языка:
         # в русской базе написано «80.3 ГБ», в английском — «80.3 GB»
         ne["human"] = human(e["bytes"], lang)
         # статическая рекомендация убрана: плашку в UI рисует железо
         # (mem_bytes против VRAM+RAM этого ПК), не флаг из каталога
         ne["rec"] = False
-        # ключевый порядок как в существующих записях
+        # ключевой порядок как в существующих записях
         ordered = {k: ne[k] for k in ["repo", "file", "src", "bytes", "family", "base",
-                                     "kind", "desc", "req", "warn", "rec", "family_ru",
-                                     "human", "mem", "mem_bytes"]}
+                                     "kind", "vision", "desc", "req", "warn", "rec",
+                                     "family_ru", "human", "mem", "mem_bytes"]}
         out.append(ordered)
     # новые паки: с привязкой после указанной записи либо в конец
     pending = [n for n in NEW_ENTRIES if "after" not in n]
@@ -1254,6 +1283,7 @@ def make_row(n: dict, lang: str) -> dict:
         "family": n["family"],
         "base": n["base"],
         "kind": n["kind"],
+        "vision": vision_of(n["base"], disk),
         "desc": n["desc"][lang],
         "req": n.get("req", NONE)[lang] if "req" in n else None,
         "warn": n["warn"][lang],

@@ -788,6 +788,49 @@
      Уведомления
      ====================================================================== */
   const TOAST_ICON = { info: 'i-info', ok: 'i-check', warn: 'i-warn', err: 'i-warn' };
+
+  /* ---------------- место под стопкой уведомлений ----------------
+     Тосты закреплены в правом нижнем углу поверх страницы, и на «Моделях»
+     стопка ложилась на кнопки строк загрузки (пауза / продолжить / удалить):
+     строка в конце списка оказывалась недосягаемой для курсора. Поэтому под
+     стопкой резервируется место — у <main> появляется нижний отступ, равный
+     расстоянию от нижнего края экрана до верхнего края уведомлений. Под
+     тосты уезжает футер страницы, а не кнопки. Если страница уже докручена
+     до конца, резерв расходуется сразу: прокрутка уходит ниже на высоту
+     стопки, и последняя строка всплывает над уведомлениями.
+     Высота берётся по факту, а не «на глаз»: стопка бывает из одного тоста
+     или из пяти, а в модальном окне она поднимается выше (правило
+     `bottom: 104px` в app.css) — ResizeObserver пересчитывает всё сам. */
+  const toastBox = $('#toasts');
+  let toastReserve = 0;
+  function syncToastReserve() {
+    if (!toastBox) return;
+    const box = toastBox.getBoundingClientRect();
+    // резерв = расстояние от нижнего края экрана до ВЕРХНЕГО края стопки: это и
+    // есть та полоса, куда ложатся уведомления вместе со своим отступом (20 px,
+    // в модальном окне — 104 px); больше 60% экрана резерв не съедает
+    let need = box.height > 0
+      ? Math.min(Math.max(0, Math.round(window.innerHeight - box.top)),
+        Math.round(window.innerHeight * 0.6))
+      : 0;
+    if (need === toastReserve) return;
+    /* Кто уже читал конец страницы, тот не должен листать руками: проверяем это
+       ДО того, как отступ изменится (иначе «конец» уже другой), а прокрутку
+       отдаём в requestAnimationFrame — только там новый отступ попал в раскладку
+       и у страницы появился запас внизу, до которого можно докрутить. */
+    const se = document.scrollingElement || document.documentElement;
+    const atBottom = se.scrollHeight - se.scrollTop - se.clientHeight <= 24;
+    const grew = need - toastReserve;
+    toastReserve = need;
+    document.documentElement.style.setProperty('--toast-reserve', need + 'px');
+    if (grew <= 0 || !atBottom) return;
+    requestAnimationFrame(() => { se.scrollTop = se.scrollHeight; });
+  }
+  if (toastBox) {
+    if (window.ResizeObserver) new ResizeObserver(syncToastReserve).observe(toastBox);
+    window.addEventListener('resize', syncToastReserve);
+  }
+
   function toast(title, text, kind, opts) {
     kind = kind || 'info'; opts = opts || {};
     const box = $('#toasts');
@@ -832,6 +875,7 @@
       timer = setTimeout(dismiss, kind === 'warn' ? 7000 : 4800);
     };
     box.appendChild(node);
+    syncToastReserve();          // место под стопку готовим сразу, не дожидаясь RO
     arm();
     if (!persistent) {
       node.addEventListener('mouseenter', () => clearTimeout(timer));
@@ -885,6 +929,10 @@
   function syncScrollLock() {
     const wizOpen = !!(B.wizard && B.wizard.isOpen && B.wizard.isOpen());
     document.body.style.overflow = (modal.open || wizOpen) ? 'hidden' : '';
+    /* Стопка уведомлений в модальном окне и мастере поднимается над панелью
+       кнопок (правило `bottom: 104px` в app.css), поэтому резерв места под неё
+       пересчитываем вместе с блокировкой прокрутки. */
+    syncToastReserve();
   }
   B.syncScrollLock = syncScrollLock;
   /* Окно закрывает либо код дождившейся операции (closeModal — всегда),

@@ -302,7 +302,12 @@ input:focus-visible, select:focus-visible, .expert-map:focus-visible, .terminal:
 .top-state .dot { width: 7px; height: 7px; }
 .top-state.is-busy .dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
 
-main { width: 100%; max-width: 1480px; margin: 0 auto; padding: 26px 32px 36px; flex: 1; }
+/* Нижний отступ `main` добирается на высоту стопки уведомлений (--toast-reserve
+   считает js/core.js): фиксированные тосты лежат поверх страницы и на «Моделях»
+   и в «Настройках» накрывали кнопки строк загрузки — нажать их было нельзя.
+   С резервом последняя строка всегда оказывается выше уведомлений: под стопку
+   уезжает футер страницы, а не кнопки. */
+main { width: 100%; max-width: 1480px; margin: 0 auto; padding: 26px 32px calc(36px + var(--toast-reserve, 0px)); flex: 1; }
 .view { display: flex; flex-direction: column; gap: 20px; animation: viewIn .26s ease both; }
 .foot {
   display: flex; justify-content: space-between; gap: 16px;
@@ -1391,7 +1396,7 @@ input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-i
   .theme-toggle { width: auto; padding: 0 10px; }
   .topbar { padding: 12px 18px; }
   .topbar-title p { display: none; }
-  main { padding: 18px 16px 28px; }
+  main { padding: 18px 16px calc(28px + var(--toast-reserve, 0px)); }
   .foot { padding: 12px 16px 18px; flex-direction: column; }
   .engine-metrics { grid-template-columns: 1fr 1fr; }
   .hw-grid { grid-template-columns: 1fr 1fr; }
