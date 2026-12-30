@@ -17,7 +17,7 @@
 ;     удаления оставляют систему чистой. GUID менять только вместе с install.rs;
 ;   * задачи — на одной странице: «Автозапуск», «Запустить Basalt Manager» и
 ;     «Прочитать README» (последние две сняты по умолчанию). Запуск и README
-;     делает [Code] в ssPostInstall по TaskSelected: [Run]-записи с postinstall
+;     делает [Code] в ssPostInstall по WizardIsTaskSelected: [Run]-записи с postinstall
 ;     дали бы второй набор флажков на финальной странице;
 ;   * удаление — один диалог с тремя флажками В НАЧАЛЕ (InitializeUninstall), а
 ;     не три вопроса в конце: пользователь видит, что будет удалено, до того как
@@ -189,10 +189,10 @@ var
 begin
   if CurStep <> ssPostInstall then
     Exit;
-  if TaskSelected('launch') then
+  if WizardIsTaskSelected('launch') then
     Exec(ExpandConstant('{app}\{#MyAppSubdir}\{#MyAppExeName}'), '', '',
       SW_SHOWNORMAL, ewNoWait, Code);
-  if TaskSelected('readme') then begin
+  if WizardIsTaskSelected('readme') then begin
     // Язык мастера решает, какой README открывать; если его нет — второй.
     if ActiveLanguage = 'ru' then
       Readme := ExpandConstant('{app}\README.ru.md')

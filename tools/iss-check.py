@@ -4,7 +4,7 @@
 Inno Setup (iscc) на этой машине недоступен, поэтому перед сборкой скрипт
 проверяет то, что можно проверить без компилятора: BOM (без него iscc читает
 .iss как ANSI), баланс begin/end в [Code], кавычки в строках кода, что каждый
-{cm:...} объявлен в [CustomMessages] и наоборот, что TaskSelected ссылается на
+{cm:...} объявлен в [CustomMessages] и наоборот, что WizardIsTaskSelected ссылается на
 задачу из [Tasks], что {#...} определены через #define, что файлы из [Files] и
 картинки из [Setup] лежат на месте, и что в секциях нет строк-продолжений без
 `;` (их Inno считает директивами).
@@ -95,7 +95,7 @@ print('cm объявлено:', len(cm_decl), '| использовано:', len
 unused = cm_decl - used
 print('cm не используется:', sorted(unused) or 'нет')
 
-# 4) TaskSelected / Tasks
+# 4) WizardIsTaskSelected / Tasks
 tasks = set()
 in_t = False
 for l in lines:
@@ -108,8 +108,8 @@ for l in lines:
         m = re.match(r'^Name:\s*"([a-z]+)"', l.strip())
         if m:
             tasks.add(m.group(1))
-sel = set(re.findall(r"TaskSelected\('([a-z]+)'\)", text))
-print('tasks:', sorted(tasks), '| TaskSelected:', sorted(sel),
+sel = set(re.findall(r"WizardIsTaskSelected\('([a-z]+)'\)", text))
+print('tasks:', sorted(tasks), '| WizardIsTaskSelected:', sorted(sel),
       '| нет в [Tasks]:', sorted(sel - tasks) or 'нет')
 
 # 5) {#Define}
