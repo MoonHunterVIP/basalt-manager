@@ -227,6 +227,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   `tools/build-windows.sh` accepts either toolchain. `basalt-manager-panel.exe` +
   `WebView2Loader.dll` build clean (no warnings).
 
+- **Terminal units follow the interface language.** The `basalt monitor` TUI wrote its
+  numbers with hard-coded Russian units, so the English interface showed
+  «46.4 ток/с · 20.5 / 24.0 ГБ · 231 Вт». Units now come from the same `t()` choice as
+  the labels: `tok/s`, `GB`, `W` in English, `ток/с`, `ГБ`, `Вт` in Russian.
+
 ### Known gaps
 
 - Error strings of POST/action endpoints (`http.rs`, `server.rs`, `update.rs`,

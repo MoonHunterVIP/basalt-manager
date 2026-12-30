@@ -45,6 +45,18 @@ const VIEWS: [&str; 6] = [
 const TICK: Duration = Duration::from_secs(1);
 const HIST: usize = 120;
 
+/// Локализованные единицы показателей — по тому же правилу ru/en, что и подписи
+/// (иначе на английском интерфейсе проступают «ГБ/Вт/ток/с»).
+fn gib_u(lang: &str) -> &'static str {
+    if lang == "ru" { "ГБ" } else { "GB" }
+}
+fn tok_u(lang: &str) -> &'static str {
+    if lang == "ru" { "ток/с" } else { "tok/s" }
+}
+fn watt_u(lang: &str) -> &'static str {
+    if lang == "ru" { "Вт" } else { "W" }
+}
+
 // Палитра Basalt (ANSI RGB): акцент, приглушённый, успех, предупреждение, ошибка.
 const RESET: &str = "\x1b[0m";
 const ACCENT: &str = "\x1b[38;2;242;102;43m";
@@ -763,7 +775,7 @@ fn overview_view(
             t("Скорость", "Speed"),
             vec![
                 match tok {
-                    Some(v) => format!("{ACCENT}{} ток/с{RESET}", fmt1(v)),
+                    Some(v) => format!("{ACCENT}{} {}{RESET}", fmt1(v), tok_u(lang)),
                     None => t("ожидает запроса", "waiting for a request").into(),
                 },
                 t("завершённых", "completed") + &format!(
@@ -777,7 +789,7 @@ fn overview_view(
             t("Чтение", "Reading"),
             vec![
                 match pre {
-                    Some(v) => format!("{} ток/с", fmt1(v)),
+                    Some(v) => format!("{} {}", fmt1(v), tok_u(lang)),
                     None => "—".into(),
                 },
                 t("предзаполнение промпта", "prompt prefill"),
@@ -799,12 +811,12 @@ fn overview_view(
             t("VRAM", "VRAM"),
             vec![
                 match (snap.gpu_mem_used, snap.gpu_mem_total) {
-                    (Some(u), Some(tt)) => format!("{:.1} / {:.1} ГБ", gib(u), gib(tt)),
+                    (Some(u), Some(tt)) => format!("{:.1} / {:.1} {}", gib(u), gib(tt), gib_u(lang)),
                     _ => "—".into(),
                 },
                 m.get("expert_cache_gib")
                     .and_then(|v| v.as_f64())
-                    .map(|v| format!("{} · {v:.0} ГБ", t("эксперты", "experts")))
+                    .map(|v| format!("{} · {v:.0} {}", t("эксперты", "experts"), gib_u(lang)))
                     .unwrap_or_else(|| t("эксперты", "experts").into()),
                 match (snap.gpu_mem_used, snap.gpu_mem_total) {
                     (Some(u), Some(tt)) if tt > 0 => bar(Some(u as f64 * 100.0 / tt as f64), width / 4),
@@ -827,7 +839,7 @@ fn overview_view(
             t("Мощность GPU", "GPU power"),
             vec![
                 match snap.gpu_power {
-                    Some(v) => format!("{} Вт", fmt1(v)),
+                    Some(v) => format!("{} {}", fmt1(v), watt_u(lang)),
                     None => "—".into(),
                 },
                 String::new(),
@@ -839,10 +851,11 @@ fn overview_view(
             vec![
                 format!("{} %", fmt1(snap.cpu)),
                 format!(
-                    "{} {:.1} / {:.0} ГБ",
+                    "{} {:.1} / {:.0} {}",
                     t("память", "memory"),
                     gib(snap.ram_total.saturating_sub(snap.ram_free)),
-                    gib(snap.ram_total)
+                    gib(snap.ram_total),
+                    gib_u(lang)
                 ),
                 bar(Some(snap.cpu), width / 4),
             ],
@@ -865,10 +878,10 @@ fn overview_view(
                 "{} {}{} · {} {}{}",
                 t("VRAM", "VRAM"),
                 m.get("expert_cache_gib").and_then(|v| v.as_f64()).map(fmt1).unwrap_or_else(|| "—".into()),
-                if m.get("expert_cache_gib").and_then(|v| v.as_f64()).is_some() { " ГБ" } else { "" },
+                if m.get("expert_cache_gib").and_then(|v| v.as_f64()).is_some() { format!(" {}", gib_u(lang)) } else { String::new() },
                 t("ОЗУ", "RAM"),
                 m.get("ram_experts_gib").and_then(|v| v.as_f64()).map(fmt1).unwrap_or_else(|| "—".into()),
-                if m.get("ram_experts_gib").and_then(|v| v.as_f64()).is_some() { " ГБ" } else { "" },
+                if m.get("ram_experts_gib").and_then(|v| v.as_f64()).is_some() { format!(" {}", gib_u(lang)) } else { String::new() },
             ),
             match (eslots, etotal) {
                 (Some(s), Some(tt)) if tt > 0 => bar(Some(s as f64 * 100.0 / tt as f64), width / 4),
@@ -1037,11 +1050,11 @@ fn requests_view(
             t("Рекорды", "Best"),
             vec![
                 match best {
-                    Some(v) => format!("{} {} ток/с", t("генерация", "decode"), fmt1(v)),
+                    Some(v) => format!("{} {} {}", t("генерация", "decode"), fmt1(v), tok_u(lang)),
                     None => t("генерация", "decode") + " —",
                 },
                 match best_pre {
-                    Some(v) => format!("{} {} ток/с", t("чтение", "prefill"), fmt1(v)),
+                    Some(v) => format!("{} {} {}", t("чтение", "prefill"), fmt1(v), tok_u(lang)),
                     None => t("чтение", "prefill") + " —",
                 },
                 String::new(),
@@ -1088,7 +1101,7 @@ fn hardware_view(
                 t("VRAM", "VRAM"),
                 vec![
                     match (snap.gpu_mem_used, snap.gpu_mem_total) {
-                        (Some(u), Some(tt)) => format!("{:.1} / {:.1} ГБ", gib(u), gib(tt)),
+                        (Some(u), Some(tt)) => format!("{:.1} / {:.1} {}", gib(u), gib(tt), gib_u(lang)),
                         _ => "—".into(),
                     },
                     String::new(),
@@ -1108,8 +1121,8 @@ fn hardware_view(
                         None => "GPU —".into(),
                     },
                     match snap.gpu_power {
-                        Some(v) => format!("{} Вт", fmt1(v)),
-                        None => "— Вт".into(),
+                        Some(v) => format!("{} {}", fmt1(v), watt_u(lang)),
+                        None => format!("— {}", watt_u(lang)),
                     },
                     String::new(),
                 ],
@@ -1130,7 +1143,7 @@ fn hardware_view(
         Card::new(
             t("Память", "Memory"),
             vec![
-                format!("{} / {:.0} ГБ", fmt1(gib(ram_used)), gib(snap.ram_total)),
+                format!("{} / {:.0} {}", fmt1(gib(ram_used)), gib(snap.ram_total), gib_u(lang)),
                 t("занято из общего объёма", "used of the total"),
                 if snap.ram_total > 0 {
                     bar(Some(ram_used as f64 * 100.0 / snap.ram_total as f64), 20)
@@ -1143,7 +1156,7 @@ fn hardware_view(
             t("Диск моделей", "Model disk"),
             vec![
                 match snap.disk_free {
-                    Some(v) => format!("{} {} ГБ", t("свободно", "free"), fmt1(gib(v))),
+                    Some(v) => format!("{} {} {}", t("свободно", "free"), fmt1(gib(v)), gib_u(lang)),
                     None => format!("{MUTED}{}{RESET}", t("данные недоступны", "data unavailable")),
                 },
                 t("свободно в каталоге моделей", "free in the models folder"),
