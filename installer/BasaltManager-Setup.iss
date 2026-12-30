@@ -157,12 +157,12 @@ Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppSubdir}\{#MyAppExeName}"; 
 // вложенная папка manager\manager, а старые настройки и модели остались бы в
 // стороне. Срезаем хвост \manager — корень совпадает с прежним.
 function StripTrailingManager(const S: string): string;
-const
-  Tail = '\manager';
 var
   P: Integer;
+  Tail: string;
 begin
   Result := S;
+  Tail := '\manager';
   P := Length(S) - Length(Tail) + 1;
   if (P > 1) and (CompareText(Copy(S, P, Length(S)), Tail) = 0) then
     Result := Copy(S, 1, P - 1);

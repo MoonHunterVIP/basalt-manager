@@ -250,13 +250,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 - Error strings of POST/action endpoints (`http.rs`, `server.rs`, `update.rs`,
   `fork_gate`) are still Russian-only; they surface as action failures, not as UI text.
-- The Windows binaries are now built on this machine (userspace mingw), but the
-  **installer itself (`iscc`) and a running `Setup.exe` were not**: 32-bit Inno Setup
-  needs a Wine that this host cannot provide without root (no multiarch loader,
-  no container runtime, self-contained Wine builds fail to boot).
-  `installer/BasaltManager-Setup.iss` is verified by `tools/iss-check.py` and against
-  the Inno Setup 6.7 documentation; running install/uninstall on a real Windows
-  machine is still due.
+- The Windows binaries build on this machine (userspace mingw), but a local `Setup.exe`
+  build was not possible: 32-bit Inno Setup needs a Wine that this host cannot provide
+  without root (no multiarch loader, no container runtime, self-contained Wine builds
+  fail to boot). The installer is compiled in GitHub Actions (Inno Setup 6.7.1) and
+  `installer/BasaltManager-Setup.iss` is verified by `tools/iss-check.py`; running
+  install/uninstall on a real Windows machine is still due.
 
 ## [1.2] — 2026-12-24
 
