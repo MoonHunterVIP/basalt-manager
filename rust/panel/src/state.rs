@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
-pub const MANAGER_VERSION: &str = "1.2";
+pub const MANAGER_VERSION: &str = "2.0";
 pub const MANAGER_REPO: &str = "MoonHunterVIP/basalt-manager";
 pub const NET_HOST_LOCAL: &str = "127.0.0.1";
 /// Байт в MiB — делить удобнее одной константой, чем сдвигом float.
@@ -255,12 +255,7 @@ fn desktop_installed() -> bool {
     }
     #[cfg(unix)]
     {
-        paths::home()
-            .join(".local")
-            .join("share")
-            .join("applications")
-            .join("basalt-manager.desktop")
-            .exists()
+        crate::shortcut::desktop_file_any().is_some()
     }
 }
 
@@ -364,6 +359,14 @@ pub fn snapshot(app: &App, lang: Option<&str>) -> Value {
         running,
         engine_mib,
     );
+    // Строки закачек снимаем ДО списка файлов. Отмена сначала удаляет
+    // недокачанный файл, потом помечает строку; если наоборот (installed
+    // раньше dl), снимок может поймать рваный кадр отмены: строки уже нет, а
+    // частичный файл в карточке ещё есть — «призрак» живёт в кэше снимка до
+    // STATE_FRESH_S секунд (это ловил tests/rustdltest.py). При обратном
+    // порядке возможен кадр «строка есть, файла уже нет», но активная строка
+    // сама гасит предупреждение в карточке — интерфейс остаётся честным.
+    let dl_rows = dl::dl_rows(app);
     // Установленные модели (подняты наверх: нужны и для совета по моделям, и в
     // раздел «models» снимка).
     let installed_list = models::installed(app, &p, &config, &lang);
@@ -453,6 +456,10 @@ pub fn snapshot(app: &App, lang: Option<&str>) -> Value {
 
     json!({
         "manager_version": MANAGER_VERSION,
+        // язык интерфейса — его держат настройки панели: его читают и трей, и
+        // вопросы удаления, поэтому и веб-интерфейс 2.0 берёт словарь этого
+        // языка, а не заводит своё хранение в браузере
+        "ui_lang": lang.clone(),
         // нативное окно (W9): win — платформа его поддерживает (Windows
         // всегда, Linux — если есть стек GTK3+WebKit), native — окно
         // активно, close — режим закрытия окна («tray» / «quit»)
@@ -475,12 +482,15 @@ pub fn snapshot(app: &App, lang: Option<&str>) -> Value {
         "fork": fork_view(&gf, &st),
         "launch": {"file": launch_file, "alias": alias,
                    "ctx": if cur_ctx != 0 { json!(cur_ctx) } else { Value::Null },
+                   // зрение: значение из конфига модели (true/false/"dynamic");
+                   // null — настройка не задавалась, интерфейс показывает «как у модели»
+                   "vision": m_launch.get("vision").cloned().unwrap_or(Value::Null),
                    "kv": kv, "reserve_mib": reserve, "ram_reserve_mib": ram_reserve,
                    "pool_workers": pool_workers, "advice": advice,
                    "advice_by_model": Value::Object(advice_by_model)},
         "models": {"installed": installed_list,
                    "catalog": catalog(&lang),
-                   "dl": dl::dl_rows(app), "updates": models_updates},
+                   "dl": dl_rows, "updates": models_updates},
         "engine": engine,
         "moves": moves,
         "update": upd,
@@ -594,13 +604,15 @@ pub fn spawn_state_worker(app: Arc<App>) {
         .ok();
 }
 
-/// Раздел `fork`: те же 15 полей + два признака отметки «Пропустить».
+/// Раздел `fork`: те же поля + два признака отметки «Пропустить». «message» и
+/// «warnings» — шаблоны фраз, «args» — значения для них: интерфейс переводит
+/// шаблон, поэтому язык меняет текст, а карта и пути остаются данными.
 fn fork_view(gf: &Value, st: &Value) -> Value {
     let mut out = serde_json::Map::new();
     for k in [
         "state", "ok", "can_start", "can_install", "fork", "fork_name", "repo", "cc", "gpu",
-        "installed", "installed_name", "needs_switch", "driver", "driver_warn", "message",
-        "engine",
+        "installed", "installed_name", "needs_switch", "driver", "driver_min", "warnings",
+        "message", "args", "engine",
     ] {
         out.insert(k.to_string(), gf.get(k).cloned().unwrap_or(Value::Null));
     }
@@ -612,15 +624,21 @@ fn fork_view(gf: &Value, st: &Value) -> Value {
 /// Каталог моделей: снимок `catalog_list(lang)`, выгруженный в ассеты, плюс
 /// паки, добавленные пользователем («Обновить модели» → «Добавить»): у них нет
 /// авторского описания — текст собирается из имени и семьи на языке панели
-/// (Python: `catalog_list` ветки `c.get("added")`).
-fn catalog(lang: &str) -> Value {
+/// (Python: `catalog_list` ветки `c.get("added")`). Каждой строке добавлены
+/// `ctx`/`author`/`upstream` из справочника `spec`.
+///
+/// Публично: веб-интерфейс 2.0 и терминал (`basalt models`) показывают один и
+/// тот же каталог, поэтому собирает его оба раза это одно место.
+pub fn catalog(lang: &str) -> Value {
     static CACHE: std::sync::OnceLock<Mutex<Vec<(String, Vec<Value>)>>> = std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(Vec::new()));
     let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
     if !c.iter().any(|(l, _)| l == lang) {
         let v: Vec<Value> =
             serde_json::from_str::<Vec<Value>>(assets::catalog(lang)).unwrap_or_default();
-        c.push((lang.to_string(), v));
+        // ctx/author/upstream в catalog-*.json лежать не могут (см. spec.rs),
+        // поэтому справочник подмешивается здесь — один раз на язык
+        c.push((lang.to_string(), crate::spec::enrich_all(&v)));
     }
     let base = c
         .iter()
@@ -632,7 +650,7 @@ fn catalog(lang: &str) -> Value {
     // добавленные паки — всегда в конец (порядок CATALOG: сначала константа,
     // потом extra-catalog.json)
     for e in crate::config::added_entries() {
-        out.push(crate::community::catalog_row(&e, lang));
+        out.push(crate::spec::enrich(&crate::community::catalog_row(&e, lang)));
     }
     Value::Array(out)
 }
@@ -640,6 +658,15 @@ fn catalog(lang: &str) -> Value {
 /// Версии движка на диске: только форк этой видеокарты. (Логика переехала
 /// в versions.rs: store_list + миграция раскладки + store_fork с запасным
 /// форком установленного дерева.)
+
+/// Метрики движка целиком, как их отдаёт `/metrics`. Веб-интерфейсу 2.0 нужен
+/// именно целый документ: карта экспертов — это 576 ячеек с ярусом,
+/// маршрутизацией и недавними обращениями, плюс слоты запросов и история
+/// диска. В `/api/state` эти массивы не кладём нарочно: ~25 КБ на каждый
+/// снимок при опросе в 1 Гц платятся даже тогда, когда пульт закрыт.
+pub fn metrics_snapshot(p: &paths::Paths, st: &Value) -> Value {
+    proc::engine_metrics(p, st).unwrap_or_else(|| json!({"ok": false}))
+}
 
 /// Срез метрик движка: если движок недоступен — `{"ok": false}`.
 /// Публично: терминал `basalt status`/`basalt monitor` показывает те же поля.

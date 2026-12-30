@@ -305,8 +305,12 @@ def run_checks(rs, home):  # noqa: C901
 
     print("\n--- заголовки и коды ---")
     code, hd, _ = rs.get("/")
-    check(hd.get("Server", "").startswith("BasaltManager/1.0"),
-          f"Server: {hd.get('Server')}")
+    # версия в Server — та же, что у панели в снимке: тест не приходится
+    # править на каждом релизе
+    _, _, hst = rs.json("GET", "/api/state")
+    ver = (hst.get("manager_update") or {}).get("version") or hst.get("manager_version") or ""
+    check(bool(ver) and hd.get("Server", "") == f"BasaltManager/{ver}",
+          f"Server: {hd.get('Server')}, версия панели в снимке: {ver!r}")
     check(hd.get("Cache-Control") == "no-store", "Cache-Control: no-store")
     check("Date" in hd and hd["Date"].endswith(" GMT"), f"Date в формате RFC: {hd.get('Date')}")
     code, hd, body = rs.get("/api/nope")

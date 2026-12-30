@@ -68,7 +68,7 @@ server:
 
 * **detects the NVIDIA GPU generation** and picks the matching engine fork (Ampere / Ada /
   Blackwell) — downloads it from the fork's releases, unpacks it and generates the launch scripts;
-* **downloads models from Hugging Face** — a catalog of 53 packs (9 model families, including
+* **downloads models from Hugging Face** — a catalog of 63 packs (11 model families, including
   community packs from extra repositories); resumes after a connection drop and has a pause / resume
   button;
 * **starts and stops the server** and shows live monitoring: generation and prompt-read speed, VRAM,
@@ -95,7 +95,7 @@ catalogs and icons are embedded into the binary at build time.
   separate.
 - **Updates.** Both the engine and the panel itself are checked against GitHub releases: the panel
   downloads the file for its system and architecture and can update itself.
-- **Models only from Hugging Face.** A catalog of 53 `.basalt` packs (9 model families, including
+- **Models only from Hugging Face.** A catalog of 63 `.basalt` packs (11 model families, including
   community packs from extra repositories) with descriptions and requirements in seven languages; the
   VRAM+RAM column shows the pack's expert size — if VRAM+RAM is smaller, experts are read from SSD;
   integrity check of downloaded packs by the `BASALTMF` header and repository comparison.
@@ -139,7 +139,7 @@ language, theme, updates).
 
 ## Models
 
-The manager downloads `.basalt` model packs from Hugging Face — a catalog of 53 packs across 9 model
+The manager downloads `.basalt` model packs from Hugging Face — a catalog of 63 packs across 11 model
 families (including community packs from extra repositories), with descriptions and hardware
 requirements in seven languages. The «VRAM+RAM» column shows a pack's expert size: if your VRAM+RAM
 is smaller than the pack, the experts are read from SSD (slower, but it still runs). Downloaded packs
@@ -170,7 +170,7 @@ What this means in practice:
 - **The check is not one-off.** The card is verified on first install, on every manager start, and
   before every engine install or launch.
 - **The engine folder can only be moved as a whole.** All builds live in `~/Basalt`
-  (`%LOCALAPPDATA%\Basalt` on Windows); the models folder is separate — switching versions or forks
+  (`%LOCALAPPDATA%\Programs\Basalt\engine` on Windows); the models folder is separate — switching versions or forks
   leaves models and settings untouched.
 - **If the card was replaced**, the manager shows that the folder holds a build of another
   architecture, the «Run» button becomes inactive, and installing the engine for your card is offered
@@ -216,7 +216,7 @@ Run the installer for your system. The first-run wizard detects your GPU, instal
 matching engine build and hooks up a model. The panel is one binary file — no system
 Python needed.
 
-<sub>Files: `Basalt-Manager-1.2-Windows-Setup.exe` · `Basalt-Manager-1.2-Linux-x86_64.AppImage` · `Basalt-Manager-1.2-Linux-x86_64.tar.gz`</sub>
+<sub>Files: `Basalt-Manager-2.0-Windows-Setup.exe` · `Basalt-Manager-2.0-Linux-x86_64.AppImage` · `Basalt-Manager-2.0-Linux-x86_64.tar.gz`</sub>
 
 [Full install guide](docs/INSTALL.md) — AppImage, portable tar.gz, a system copy, uninstall.
 
@@ -311,26 +311,31 @@ program — the manager reports it and exits.
 
 | What | Linux | Windows |
 | --- | --- | --- |
-| Panel program | `~/.local/lib/basalt-manager` (installed copy) | `%LOCALAPPDATA%\Basalt\manager` |
-| Panel state (settings, logs, caches) | `~/.local/share/basalt-manager` | `%LOCALAPPDATA%\Basalt\state` |
-| Engine (builds, launch scripts) | `~/Basalt` | `%LOCALAPPDATA%\Basalt\engine` |
-| Models (default) | `~/Basalt/models` | `%LOCALAPPDATA%\Basalt\models` |
+| Panel program | `~/.local/lib/basalt-manager` (installed copy) | `%LOCALAPPDATA%\Programs\Basalt\manager` |
+| Panel state (settings, logs, caches) | `~/.local/share/basalt-manager` | `%LOCALAPPDATA%\Programs\Basalt\state` |
+| Engine (builds, launch scripts) | `~/Basalt` | `%LOCALAPPDATA%\Programs\Basalt\engine` |
+| Models (default) | `~/Basalt/models` | `%LOCALAPPDATA%\Programs\Basalt\models` |
 | Engine version archives | in the panel state | in the panel state |
 
-On Windows everything lives under one `%LOCALAPPDATA%\Basalt` folder (`manager`, `engine`,
-`models`, `state`). The engine and models folders can be relocated in the settings (their own
-paths in the JSON settings or the folder picker for models): relocating models copies the files
-to the new disk and checks integrity. The panel state is shared by the binary, the installed
-copy and the AppImage.
+On Windows everything lives under one folder, by default `%LOCALAPPDATA%\Programs\Basalt`
+(`manager` — the program, `engine`, `models`, `state` — settings and the log). The wizard asks
+for that root, and the program finds it itself: when the exe sits in a folder called `manager`,
+its parent becomes the root, so the installer and the manager cannot disagree about paths.
+Copies installed by 1.2 into `%LOCALAPPDATA%\Basalt` keep using their own data — the 2.0
+installer recognises that root and installs the program there. The engine and models folders can
+be relocated in the settings (their own paths in the JSON settings or the folder picker for
+models): relocating models copies the files to the new disk and checks integrity. The panel
+state is shared by the binary, the installed copy and the AppImage.
 
-> **Upgrading from the old Windows layout (no automatic migration).** Previous builds kept
-> settings and logs in `%LOCALAPPDATA%\basalt-manager` and the engine in `%LOCALAPPDATA%\Basalt`
-> itself. These folders are left untouched and are not migrated. Models already live in
-> `%LOCALAPPDATA%\Basalt\models`, so they remain visible; install the engine again with the
-> first-run wizard (or move the old engine files by hand into `%LOCALAPPDATA%\Basalt\engine`),
-> and delete the obsolete `%LOCALAPPDATA%\basalt-manager` folder and old engine files from the
-> `Basalt` root manually once you no longer need them. Linux paths are unchanged.
-
+> **Windows installs of 1.0/1.1 and 1.2.** A 1.2 copy keeps its own root: the program
+> derives the root from its own location (the parent of the `manager` folder it sits in),
+> so its `engine`, `models` and `state` stay where they are, and the 2.0 wizard offers that
+> same folder. Installs of 1.0/1.1 — settings in `%LOCALAPPDATA%\basalt-manager`, engine
+> files loose in the `Basalt` root — are not migrated. Point the wizard at
+> `%LOCALAPPDATA%\Basalt` if you want its `models` folder to stay the model folder, and
+> install the engine again (the old loose files can then be deleted); or copy the models
+> into `<root>\models` of the new root yourself. Delete the obsolete
+> `%LOCALAPPDATA%\basalt-manager` once you no longer need it. Linux paths are unchanged.
 ## Updates
 
 * **Engine** — the «Home» tab: check the fork's releases for your card, list of versions on disk,

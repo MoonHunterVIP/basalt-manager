@@ -138,13 +138,19 @@ A text UI that refreshes every second. Six views — press `1`–`6` or `←`/`�
 | --- | --- |
 | 1 | **Overview** — model state, generation and prompt-read speed, VRAM, GPU load, CPU, memory, disk |
 | 2 | **Serving** — what is being served right now |
-| 3 | **Requests** — recent server requests |
+| 3 | **Requests** — generation and prompt-read speed, best rates, history graphs |
 | 4 | **Hardware** — this PC and the engine |
 | 5 | **Logs** — server log tail |
 | 6 | **Connect** — address, key and the setup for each client app |
 
 Other keys: `l` switches the language (ru/en), `?` shows help, `q` or `Esc` exits (the
 server keeps running).
+
+The look follows the Strata terminal style: a header line (BASALT · view · address ·
+model · state), a tab strip and a `─` rule below it; metrics come as bordered
+`╭─ Title ─╮` cards laid out in rows (value, caption, graph), `█░` bars and single-line
+`▁▂▃▄▅▆▇█` sparklines; the palette is Basalt orange. Missing data shows as `—` — the
+monitor never invents numbers and never starts or stops the server.
 
 | Flag | Meaning |
 | --- | --- |

@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # Обёртка x86_64-w64-mingw32-dlltool (см. шапку x86_64-w64-mingw32-gcc).
 # Нужен сборке windows-крейтов (генерация импорт-библиотек): без обёртки
-# cargo спотыкается об «error calling dlltool ... No such file or directory».
+# линковка спотыкается об «failed to find tool x86_64-w64-mingw32-dlltool».
 set -euo pipefail
-exec distrobox enter winebox -- /usr/bin/x86_64-w64-mingw32-dlltool "$@"
+
+if command -v distrobox >/dev/null 2>&1 && distrobox list --no-color 2>/dev/null | grep -qw winebox; then
+  exec distrobox enter winebox -- /usr/bin/x86_64-w64-mingw32-dlltool "$@"
+fi
+
+LOCAL="${HOME}/toolchain/root-mingw/usr/bin/x86_64-w64-mingw32-dlltool"
+[[ -x "$LOCAL" ]] || { echo "x86_64-w64-mingw32-dlltool: ни winebox, ни $LOCAL" >&2; exit 127; }
+exec "$LOCAL" "$@"

@@ -150,6 +150,11 @@ pub struct Gpu {
     pub util: Option<f64>,
     pub mem_total: Option<u64>,
     pub mem_used: Option<u64>,
+    /// Температура (°C) и потребление (Вт) — для карточек TUI-монитора. В
+    /// `to_json` не попадают намеренно: снимок панели паритетен с Python,
+    /// а этих полей там нет.
+    pub temp_c: Option<f64>,
+    pub power_w: Option<f64>,
 }
 
 /// Python: `_GPU_INFO = {"ts": 0.0, "data": None}` — результат кэшируется
@@ -228,7 +233,7 @@ pub fn gpu_info() -> Gpu {
         let cache = GPU_CACHE.lock().unwrap_or_else(|e| e.into_inner());
         return match cache.as_ref() {
             Some((_, g)) => g.clone(),
-            None => Gpu { name: None, util: None, mem_total: None, mem_used: None },
+            None => Gpu { name: None, util: None, mem_total: None, mem_used: None, temp_c: None, power_w: None },
         };
     }
     let _g = FetchGuard(&FETCHING);
@@ -250,13 +255,13 @@ impl Drop for FetchGuard<'_> {
 }
 
 fn gpu_info_full() -> Gpu {
-    let mut out = Gpu { name: None, util: None, mem_total: None, mem_used: None };
+    let mut out = Gpu { name: None, util: None, mem_total: None, mem_used: None, temp_c: None, power_w: None };
     if let Some(exe) = nvidia_smi() {
         // Python: _run([...], timeout=8) — ошибки и таймаут глотает («»)
         let txt = crate::proc::run_stdout(
             &exe.to_string_lossy(),
             &[
-                "--query-gpu=name,utilization.gpu,memory.total,memory.used",
+                "--query-gpu=name,utilization.gpu,memory.total,memory.used,temperature.gpu,power.draw",
                 "--format=csv,noheader,nounits",
             ],
             Duration::from_secs(8),
@@ -275,6 +280,12 @@ fn gpu_info_full() -> Gpu {
                 out.util = Some(util);
                 out.mem_total = Some(mt as u64 * 1024 * 1024);
                 out.mem_used = Some(mu as u64 * 1024 * 1024);
+                // температура и мощность — новые поля запроса; старые драйверы
+                // отдают их как «N/A», тогда остаётся None
+                if parts.len() >= 6 {
+                    out.temp_c = parts[4].parse::<f64>().ok();
+                    out.power_w = parts[5].parse::<f64>().ok();
+                }
                 break;
             }
         }
@@ -664,18 +675,27 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn disk_usage_sanity() {
-        // Проверяем на обычной записываемой ФС: корень у нас composefs и он
-        // заполнен на 100% (used == total), поэтому там проверка «used < total»
-        // бессмысленна. Нули из statvfs означают, что структура
-        // `libc::statvfs` не совпала с C-ной — это и ловим.
-        let (total, used, free) = disk_usage(Path::new("/var/home"));
-        assert!(total > 1 << 30, "statvfs вернул {total} — структура расогласована");
-        assert!(used < total, "использовано {used} из {total}");
-        assert!(free > 0 && free < total, "свободно {free} из {total}");
-        assert!(used + free <= total, "использовано + свободно влезает в объём");
-        // несуществующий путь не должен пугать: Python падает, мы берём корень
-        let (t2, _, _) = disk_usage(Path::new("/нет/такого/пути"));
-        assert!(t2 > 0 || t2 == 0);
+        // Путь берём тот, который заведомо существует и является обычной ФС:
+        // домашний каталог, иначе каталог сборки. Жёсткий путь не годится —
+        // на атомарных дистрибутивах есть /var/home, на Ubuntu его нет, а на
+        // composefs-корне ещё и used == total, поэтому проверка «used < total»
+        // там была бы бессмысленной.
+        let dir = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir())
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/")));
+        let (total, used, free) = disk_usage(&dir);
+        // нули означают, что структура `libc::statvfs` не совпала с C-ной, —
+        // это главная причина, по которой нужен тест
+        assert!(total > 0, "statvfs({:?}) вернул 0 — структура расогласована", dir);
+        assert!(used <= total, "использовано {used} больше объёма {total}");
+        assert!(free <= total, "свободно {free} больше объёма {total}");
+        assert!(used + free <= total, "использовано + свободно не влезает в объём");
+        // disk_free читает то же поле f_bavail — расхождение значит, что одна из
+        // двух функций сломалась (а именно её показывают «свободно на диске»)
+        assert_eq!(disk_free(&dir), Some(free));
+        // несуществующий путь не должен пугать: Python там падает, мы отдаём нули
+        assert_eq!(disk_usage(Path::new("/нет/такого/пути")), (0, 0, 0));
     }
 
     #[test]

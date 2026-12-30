@@ -45,7 +45,10 @@ RUST_BIN = PROJ / "rust" / "target" / "release" / "basalt-manager-panel"
 SANDBOX = Path(tempfile.gettempdir()) / "basalt-manager-tests" / "rustmupdtest"
 PANEL_PORT = 8094
 REPO = "MoonHunterVIP/basalt-manager"
-MVER = "1.0"  # MANAGER_VERSION панели
+# Синтетический релиз заведомо новее версии панели (её читают из снимка,
+# см. mver): иначе «есть обновление» не наступит никогда.
+REL = "9.1"
+REL_RC = "9.2-rc1"   # пре-релиз новее стабильного, но стабильный есть — не берётся
 ARCH = "aarch64" if platform.machine().lower() in ("aarch64", "arm64") else "x86_64"
 OTHER = "x86_64" if ARCH == "aarch64" else "aarch64"
 FAIL = []
@@ -63,7 +66,7 @@ def free_port():
         return s.getsockname()[1]
 
 
-def synth_kit(version="1.1"):
+def synth_kit(version=REL):
     """Архив комплекта: бинарь-заглушка (ELF-магия, ≥ 1 МБ) в папке комплекта."""
     body = b"\x7fELF\x02\x01\x01\x00" + b"\x00" * 1_000_000
     assert len(body) >= 1_000_000, len(body)
@@ -102,16 +105,16 @@ def releases_ok(port):
     sh_url = f"http://127.0.0.1:{port}/install.sh"
     return [
         # пре-релиз новее стабильного, но стабильный есть — не берётся
-        {"tag_name": "1.2-rc1", "prerelease": True,
-         "assets": [{"name": f"Basalt-manager-1.2-rc1-linux-{ARCH}.tar.gz",
+        {"tag_name": REL_RC, "prerelease": True,
+         "assets": [{"name": f"Basalt-manager-{REL_RC}-linux-{ARCH}.tar.gz",
                      "browser_download_url": kit_url, "size": 1}]},
-        {"tag_name": "1.1",
+        {"tag_name": REL,
          "assets": [
-             {"name": f"Basalt-manager-1.1-linux-{OTHER}.tar.gz",
+             {"name": f"Basalt-manager-{REL}-linux-{OTHER}.tar.gz",
               "browser_download_url": kit_url, "size": 2},   # чужая архитектура
-             {"name": f"Basalt-manager-1.1-linux-{ARCH}.tar.gz",
+             {"name": f"Basalt-manager-{REL}-linux-{ARCH}.tar.gz",
               "browser_download_url": kit_url, "size": 424242},
-             {"name": "basalt-manager-1.1.sh",
+             {"name": f"basalt-manager-{REL}.sh",
               "browser_download_url": sh_url, "size": 3},
          ]},
         {"tag_name": "0.9", "draft": True, "assets": []},     # черновик
@@ -140,12 +143,12 @@ class Handler(BaseHTTPRequestHandler):
             elif scenario == "empty":
                 self._json([])
             elif scenario == "noarch":
-                self._json([{"tag_name": "1.1",
-                             "assets": [{"name": f"Basalt-manager-1.1-linux-{OTHER}.tar.gz",
+                self._json([{"tag_name": REL,
+                             "assets": [{"name": f"Basalt-manager-{REL}-linux-{OTHER}.tar.gz",
                                          "browser_download_url": "http://x/a", "size": 1}]}])
             elif scenario == "badfile":
-                self._json([{"tag_name": "1.1",
-                             "assets": [{"name": f"Basalt-manager-1.1-linux-{ARCH}.tar.gz",
+                self._json([{"tag_name": REL,
+                             "assets": [{"name": f"Basalt-manager-{REL}-linux-{ARCH}.tar.gz",
                                          "browser_download_url":
                                              f"http://127.0.0.1:{GH_PORT}/missing.tar.gz",
                                          "size": 5}]}])
@@ -314,18 +317,21 @@ def main():
 
 def run_checks(panel, home, state, kit_body, kit_len):
     upd_dir = state / "manager-updates"
+    # версия панели берётся из снимка: тест не приходится править на каждом
+    # релизе, а синтетический REL всегда новее неё
+    mver = panel.state_json().get("manager_version") or ""
     target = home / ".local" / "lib" / "basalt-manager" / "basalt-manager-panel"
 
     print("\n--- проверка: отбор релиза и ассета ---")
     r = panel.post("/api/manager-update-check", {"force": True})
     m = r.get("update") or {}
     check(r.get("ok") is True
-          and r.get("message") == f"Установлена версия {MVER}, последний релиз 1.1",
+          and r.get("message") == f"Установлена версия {mver}, последний релиз {REL}",
           f"сообщение: {r.get('message')!r}")
-    check(m.get("latest") == "1.1" and m.get("available") is True,
+    check(m.get("latest") == REL and m.get("available") is True,
           f"latest/available: {m.get('latest')!r}/{m.get('available')!r}")
     asset = m.get("asset") or {}
-    check(asset.get("name") == f"Basalt-manager-1.1-linux-{ARCH}.tar.gz",
+    check(asset.get("name") == f"Basalt-manager-{REL}-linux-{ARCH}.tar.gz",
           f"ассет своей архитектуры: {asset.get('name')!r}")
     check(asset.get("kind") == "kit" and asset.get("size") == 424242,
           f"назначение/размер: {asset.get('kind')!r}/{asset.get('size')!r}")
@@ -343,7 +349,7 @@ def run_checks(panel, home, state, kit_body, kit_len):
 
     print("\n--- закачка комплекта ---")
     r = panel.post("/api/manager-update", {})
-    name = f"Basalt-manager-1.1-linux-{ARCH}.tar.gz"
+    name = f"Basalt-manager-{REL}-linux-{ARCH}.tar.gz"
     check(r.get("ok") is True and r.get("message") == f"Скачиваю {name}",
           f"старт: {r.get('message')!r}")
     m = wait_mupd(panel, lambda x: x.get("done") or x.get("error"))
@@ -371,14 +377,14 @@ def run_checks(panel, home, state, kit_body, kit_len):
     r = panel.post("/api/manager-update-apply", {})
     check(r.get("ok") is True
           and r.get("message") == (
-              f"Копия обновлена до 1.1: {target}. Перезапустите менеджер — "
+              f"Копия обновлена до {REL}: {target}. Перезапустите менеджер — "
               "пока он не перезапущен, работает старая версия."),
           f"замена: {r.get('message')!r}")
     check(target.read_bytes() == kit_body, "копия заменена байт в байт")
     applied = json.loads((state / "manager-update-applied.json").read_text())
-    check(applied.get("tag") == "1.1", f"applied-запись: {applied}")
+    check(applied.get("tag") == REL, f"applied-запись: {applied}")
     m = panel.state_json()["manager_update"]
-    check(m.get("applied") == "1.1" and m.get("available") is False,
+    check(m.get("applied") == REL and m.get("available") is False,
           f"после замены available гаснет: {m.get('available')!r}")
     # режим в снимке — из MUPD (последняя проверка), как у Python: копия
     # появилась посреди сессии, но проверка была в режиме «source»
@@ -435,7 +441,7 @@ def run_checks(panel, home, state, kit_body, kit_len):
     with STUB.lock:
         STUB.scenario = "noarch"
     r = panel.post("/api/manager-update-check", {"force": True})
-    expected = f"В релизе 1.1 нет файла для этой системы (installed, {ARCH})"
+    expected = f"В релизе {REL} нет файла для этой системы (installed, {ARCH})"
     check(r.get("ok") is False and r.get("message") == expected,
           f"нет файла: {r.get('message')!r}")
     r = panel.post("/api/manager-update", {})
@@ -452,7 +458,7 @@ def run_checks(panel, home, state, kit_body, kit_len):
     m = wait_mupd(panel, lambda x: x.get("done") or x.get("error"))
     check(m is not None and m.get("error") == "Скачивание не удалось: HTTP Error 404: Not Found",
           f"ошибка закачки: {m and m.get('error')!r}")
-    check(not (upd_dir / f"Basalt-manager-1.1-linux-{ARCH}.tar.gz.part").exists(),
+    check(not (upd_dir / f"Basalt-manager-{REL}-linux-{ARCH}.tar.gz.part").exists(),
           "недокачанный .part убран")
 
     print("\n--- галочка и фоновая проверка при запуске ---")
@@ -477,7 +483,7 @@ def run_checks(panel, home, state, kit_body, kit_len):
     Panel.registry.remove(panel)
     panel = Panel(home, state)
     m = wait_mupd(panel, lambda x: x.get("notify") is not None, timeout=30)
-    check(m is not None and m.get("notify") == {"kind": "update", "latest": "1.1"},
+    check(m is not None and m.get("notify") == {"kind": "update", "latest": REL},
           f"уведомление при запуске: {m and m.get('notify')!r}")
 
 

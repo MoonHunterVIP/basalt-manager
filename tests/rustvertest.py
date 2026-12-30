@@ -307,11 +307,13 @@ def run_checks(panel, home, state, vdir):
 
     print("\n--- удаление всех ---")
     r = panel.post("/api/version-delete-all", {})
+    # чистятся папки ТОГО форка, что показан списком: корень хранилища общий,
+    # и сносить в нём папки других форков панель не должна
     check(r.get("ok") is True
-          and r.get("message") == "Из хранилища удалено версий: 2. "
+          and r.get("message") == "Из хранилища удалено версий: 2 (форк ada). "
                                   "Движок и модели не затрагиваются.",
           f"удалено все: {r.get('message')!r}")
-    check(not vdir.exists(), "каталог хранилища снесён")
+    check(not (vdir / "ada").exists(), "папка форка ada снесена")
     r = panel.post("/api/version-delete-all", {})
     check(r.get("ok") is False and r.get("message") == "На диске нет версий",
           f"повтор: {r.get('message')!r}")

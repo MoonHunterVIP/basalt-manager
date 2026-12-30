@@ -1,9 +1,14 @@
 //! TUI-монитор `basalt monitor` (crossterm): шесть видов, клавиши 1–6 и ←→,
 //! `l` — выбор языка (ru/en), `?` — справка, `q`/Esc — диалог выхода (как у
 //! Strata: «просто закрыть» или «закрыть и выгрузить модель»). Обновление —
-//! раз в секунду. Раскладка — под грамматику Strata: заголовок «BASALT · вид ·
-//! состояние · адрес», линия-разделитель `─`, строка вкладок `[1 Обзор] 2 …`
-//! в футере, подсказки клавиш; палитра — оранжевая Basalt (не зелёная Strata).
+//! раз в секунду.
+//!
+//! Раскладка и графика — в грамматике Strata, но с оранжевой палитрой Basalt:
+//! шапка «BASALT · вид · адрес · модель · ● состояние», под ней строка
+//! вкладок и правило `─`; контент отступом в один пробел; показатели —
+//! карточками `╭─ Заголовок ─╮ │ … │ ╰───╯` сеткой в ряд (значение, подпись,
+//! график), полосы — блоками `█░`, спарклайны — `▁▂▃▄▅▆▇█`, полоса активности
+//! и таблицы как в обзоре Strata.
 //!
 //! Видов ровно столько, сколько данных у Basalt: обзор (железо + движок +
 //! эксперты), сервер (модель, состояние, контекст), запросы (ток/с,
@@ -15,10 +20,10 @@ use crate::env::Env;
 use crate::i18n::tr;
 use crate::monitor::{collect, gib, Snapshot};
 use basalt_manager_panel::hw;
-use crossterm::cursor::{Hide, Show};
+use crossterm::cursor::{Hide, MoveTo, Show};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use crossterm::style::Print;
-use crossterm::terminal::{self, ClearType};
+use crossterm::terminal::{self, Clear, ClearType};
 use crossterm::{execute, queue};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -38,7 +43,7 @@ const VIEWS: [&str; 6] = [
     "connect",
 ];
 const TICK: Duration = Duration::from_secs(1);
-const HIST: usize = 60;
+const HIST: usize = 120;
 
 // Палитра Basalt (ANSI RGB): акцент, приглушённый, успех, предупреждение, ошибка.
 const RESET: &str = "\x1b[0m";
@@ -47,6 +52,26 @@ const MUTED: &str = "\x1b[38;2;148;165;186m";
 const OKC: &str = "\x1b[38;2;65;215;135m";
 const WARNC: &str = "\x1b[38;2;255;180;84m";
 const BAD: &str = "\x1b[38;2;255;96;96m";
+
+/// История для спарклайнов карточек: токены, чтение, загрузка GPU,
+/// температура GPU, загрузка ЦП. Заносится каждым тиком монитора.
+#[derive(Default)]
+struct Hists {
+    tok: VecDeque<f64>,
+    pre: VecDeque<f64>,
+    gpu: VecDeque<f64>,
+    tmp: VecDeque<f64>,
+    cpu: VecDeque<f64>,
+}
+
+fn push_opt(hist: &mut VecDeque<f64>, v: Option<f64>) {
+    if let Some(v) = v {
+        hist.push_back(v);
+        while hist.len() > HIST {
+            hist.pop_front();
+        }
+    }
+}
 
 pub fn run(env: &Env, url: &str, start_view: &str, ask_quit: bool) -> io::Result<i32> {
     let mut lang = env.lang.clone();
@@ -71,8 +96,7 @@ pub fn run(env: &Env, url: &str, start_view: &str, ask_quit: bool) -> io::Result
     }
 
     let mut prev_cpu: Option<hw::CpuSnap> = None;
-    let mut hist_tok: VecDeque<f64> = VecDeque::new();
-    let mut hist_pre: VecDeque<f64> = VecDeque::new();
+    let mut hist = Hists::default();
     let mut quit = false;
     let mut was_running = false;
     let mut draw_err: Option<io::Error> = None;
@@ -81,8 +105,11 @@ pub fn run(env: &Env, url: &str, start_view: &str, ask_quit: bool) -> io::Result
         let (snap, cpu) = collect(env, url, prev_cpu);
         prev_cpu = Some(cpu);
         was_running = snap.running;
-        push_hist(&mut hist_tok, &snap, "tok_s");
-        push_hist(&mut hist_pre, &snap, "prefill_tok_s");
+        push_hist(&mut hist.tok, &snap, "tok_s");
+        push_hist(&mut hist.pre, &snap, "prefill_tok_s");
+        push_opt(&mut hist.gpu, snap.gpu_util);
+        push_opt(&mut hist.tmp, snap.gpu_temp);
+        push_opt(&mut hist.cpu, Some(snap.cpu));
 
         let local = url.starts_with("http://127.0.0.1") || url.starts_with("http://localhost");
         let can_stop = ask_quit && snap.running && local;
@@ -94,8 +121,10 @@ pub fn run(env: &Env, url: &str, start_view: &str, ask_quit: bool) -> io::Result
         }
 
         let (w, h) = terminal::size().unwrap_or((80, 24));
-        let lines = render(&snap, view, help, &hist_tok, &hist_pre, &lang, w as usize, h as usize, dialog, can_stop);
-        if let Err(e) = draw(&mut stdout, &lines, h) {
+        let lines = render(
+            &snap, view, help, &hist, &lang, w as usize, h as usize, dialog, can_stop,
+        );
+        if let Err(e) = draw(&mut stdout, &lines, h as usize) {
             draw_err = Some(e);
             break;
         }
@@ -190,6 +219,20 @@ pub fn run(env: &Env, url: &str, start_view: &str, ask_quit: bool) -> io::Result
     }
 }
 
+/// Полный перерисов кадра: курсор в левый верхний угол, стирание, строки за
+/// строкой. Тот же приём, что у Strata-монитора (Textual перерисовывает экран
+/// целиком): экран монитора конечен, точечная дифф-отриска не нужна.
+fn draw(stdout: &mut io::Stdout, lines: &[String], height: usize) -> io::Result<()> {
+    queue!(stdout, MoveTo(0, 0), Clear(ClearType::All))?;
+    for (i, l) in lines.iter().take(height).enumerate() {
+        if i > 0 {
+            queue!(stdout, MoveTo(0, i as u16))?;
+        }
+        queue!(stdout, Print(l))?;
+    }
+    stdout.flush()
+}
+
 fn shift(view: &str, delta: i32) -> &'static str {
     let i = VIEWS.iter().position(|v| *v == view).unwrap_or(0);
     let n = VIEWS.len() as i32;
@@ -198,17 +241,13 @@ fn shift(view: &str, delta: i32) -> &'static str {
 }
 
 fn push_hist(hist: &mut VecDeque<f64>, snap: &Snapshot, key: &str) {
-    let v = snap
-        .metrics
-        .as_ref()
-        .and_then(|m| m.get(key))
-        .and_then(|v| v.as_f64());
-    if let Some(v) = v {
-        hist.push_back(v);
-        while hist.len() > HIST {
-            hist.pop_front();
-        }
-    }
+    push_opt(
+        hist,
+        snap.metrics
+            .as_ref()
+            .and_then(|m| m.get(key))
+            .and_then(|v| v.as_f64()),
+    );
 }
 
 // ---------------------------------------------------------------- отрисовка
@@ -217,8 +256,7 @@ fn render(
     snap: &Snapshot,
     view: &str,
     help: bool,
-    hist_tok: &VecDeque<f64>,
-    hist_pre: &VecDeque<f64>,
+    hist: &Hists,
     lang: &str,
     width: usize,
     height: usize,
@@ -232,73 +270,155 @@ fn render(
     // слит в обзор) → обзор: заголовок, вкладки и контент согласованы
     let view = if VIEWS.contains(&view) { view } else { "overview" };
 
-    // Заголовок (как у Strata): BASALT · вид · состояние · адрес
+    // Шапка как у Strata: BASALT · вид · адрес · модель · ● состояние, с
+    // меткой [живой] у правого края
     let vidx = VIEWS.iter().position(|v| *v == view).unwrap_or(0);
     let state = if snap.running {
-        format!("{OKC}{}{RESET}", t("сервер работает", "server running"))
+        format!("{OKC}● {}{RESET}", t("сервер работает", "server running"))
     } else {
-        format!("{BAD}{}{RESET}", t("сервер не запущен", "server not running"))
+        format!("{BAD}● {}{RESET}", t("сервер не запущен", "server not running"))
     };
-    lines.push(format!(
-        "{MUTED}BASALT{RESET}  {ACCENT}{}{RESET}  ·  {state}  ·  {MUTED}{}{RESET}",
-        t(view_ru(view), view_en(view)),
+    let m = snap.metrics.clone().unwrap_or_default();
+    let model = match &snap.model {
+        Some(mdl) => {
+            let ctx = m.get("context").and_then(|v| v.as_i64());
+            match ctx {
+                Some(c) => format!("{mdl} {}", human_ctx(c)),
+                None => mdl.clone(),
+            }
+        }
+        None => "—".to_string(),
+    };
+    let view_name = t(view_ru(view), view_en(view));
+    let head_full = format!(
+        "{ACCENT}BASALT{RESET}  {ACCENT}{view_name}{RESET}   {MUTED}{}{RESET}   {model}   {state}",
         snap.url
-    ));
-    lines.push(rule(width));
-    // строка модели всегда присутствует («—», когда сервер не запущен), чтобы
-    // верхний блок имел постоянную высоту
-    match &snap.model {
-        Some(m) => lines.push(format!("{}: {m}", t("модель", "model"))),
-        None => lines.push(format!("{}: {}", t("модель", "model"), "—")),
+    );
+    let head_short = format!("{ACCENT}BASALT{RESET}  {ACCENT}{view_name}{RESET}   {state}");
+    let head_mini = format!("{ACCENT}BASALT{RESET}  {ACCENT}{view_name}{RESET}");
+    // в тесном терминале шапка теряет части по порядку (адрес, потом статус):
+    // адрес и модель видны в карточках вида, а обрывать «http://127.0.0.1:8»
+    // или «сервер не запуще» нельзя
+    let head = if vis(&head_full) <= width {
+        head_full
+    } else if vis(&head_short) <= width {
+        head_short
+    } else {
+        head_mini
+    };
+    if snap.running {
+        let tag = format!("{MUTED}[{}] {RESET}", t("живой", "live"));
+        if vis(&head) + vis(&tag) <= width {
+            let pad = width - vis(&head) - vis(&tag);
+            lines.push(format!("{head}{}{tag}", " ".repeat(pad)));
+        } else {
+            // метка «[живой]» втиснутая обрывалась скобкой — без неё лучше
+            lines.push(head);
+        }
+    } else {
+        lines.push(head);
     }
-    lines.push(String::new());
+    // Вкладки — сразу под шапкой (как у Strata), контент с отступом в пробел
+    lines.push(format!(" {}", nav_tabs(vidx, width.saturating_sub(1), lang)));
+    lines.push(format!(" {}", rule(width.saturating_sub(1))));
 
+    let mut body: Vec<String> = Vec::new();
     match view {
-        "serving" => serving_view(&mut lines, snap, &t),
-        "requests" => requests_view(&mut lines, snap, hist_tok, hist_pre, &t),
-        "hardware" => hardware_view(&mut lines, snap, &t, lang),
-        "logs" => logs_view(&mut lines, snap, &t),
-        "connect" => connect_view(&mut lines, snap, &t),
-        _ => overview_view(&mut lines, snap, &t, lang),
+        "serving" => serving_view(&mut body, snap, &m, &t, lang, width),
+        "requests" => requests_view(&mut body, snap, &m, hist, &t, lang, width),
+        "hardware" => hardware_view(&mut body, snap, &t, lang, width),
+        "logs" => logs_view(&mut body, snap, &t, width),
+        "connect" => connect_view(&mut body, snap, &t, width),
+        _ => overview_view(&mut body, snap, &m, hist, &t, lang, width),
     }
-
-    if help {
-        lines.push(String::new());
-        lines.push(format!("{ACCENT}{}{RESET}", t("Справка", "Help")));
-        lines.push(t(
-            "  1–6 — виды · ←/→ — переключение · l — язык (ru/en) · ? — справка · q/Esc — выход",
-            "  1–6 — views · ←/→ — switch · l — language (en/ru) · ? — help · q/Esc — quit",
-        ));
-        lines.push(t(
-            "  монитор не запускает и не останавливает сервер; журнал — server.log менеджера",
-            "  the monitor neither starts nor stops the server; the log is the manager's server.log",
-        ));
+    for l in body {
+        lines.push(if l.is_empty() { String::new() } else { format!(" {l}") });
     }
 
     // Футер на постоянном месте: тело дополняется или обрезается до постоянной
-    // высоты (высота терминала минус 4 строки футера), поэтому строка вкладок
-    // и подсказки клавиш не скачут при переключении видов. Та же идея, что у
-    // Strata (render.py резервирует место футера и дополняет контент до него).
+    // высоты (шапка + вкладки + правило сверху, подсказки и адрес LAN снизу),
+    // поэтому вкладки и подсказки не скачут при переключении видов. Та же
+    // идея, что у Strata (render.py резервирует место футера).
     if height > 0 {
-        let target = height.saturating_sub(4);
+        let target = height.saturating_sub(5);
         while lines.len() < target {
             lines.push(String::new());
         }
-        lines.truncate(target);
+        if lines.len() > target {
+            // обрыв посреди карточки выглядит как незакрытая рамка — режем
+            // тело по последней пустой строке перед границей и доводим до неё
+            let clean = (0..target).rev().find(|&i| lines[i].is_empty()).unwrap_or(target);
+            lines.truncate(clean);
+            while lines.len() < target {
+                lines.push(String::new());
+            }
+        }
     }
 
-    // Футер (как у Strata): разделитель, строка вкладок, подсказки клавиш
-    lines.push(String::new());
-    lines.push(rule(width));
-    lines.push(nav_tabs(vidx, width, lang));
-    lines.push(format!(
-        "{MUTED}{}{RESET}",
-        if can_stop {
-            t("l язык · ? справка · q — выход со спросом", "l language · ? help · q asks: keep or stop")
-        } else {
-            t("l язык · ? справка · q выход", "l language · ? help · q quit")
+    // Подсказки клавиш и адрес LAN — двумя строками в конце (как у Strata:
+    // «1-7 views  / filter  … q quit» и «LAN http://… | 7 Connect»). В узком
+    // терминале берём короткую версию: длинная обрезалась бы на середине слова.
+    let hint_long = if can_stop {
+        t("l язык · ? справка · q — выход со спросом", "l language · ? help · q asks: keep or stop")
+    } else {
+        t("l язык · ? справка · q выход", "l language · ? help · q quit")
+    };
+    let hint = if vis(&hint_long) + 1 <= width {
+        hint_long
+    } else {
+        t("l язык · ? справка · q выход", "l language · ? help · q quit")
+    };
+    lines.push(format!(" {MUTED}{hint}{RESET}"));
+    let lan = match &snap.lan_ip {
+        Some(ip) => format!("{MUTED}LAN {ip}{RESET}"),
+        None => format!("{MUTED}LAN —{RESET}"),
+    };
+    let key = if snap.key_on {
+        format!("{} {}", t("ключ", "key"), format!("{OKC}{}{RESET}", t("включён", "on")))
+    } else {
+        format!("{} {}", t("ключ", "key"), format!("{MUTED}{}{RESET}", t("выключен", "off")))
+    };
+    lines.push(format!(" {lan}   ·   {key}"));
+
+    // Справка — рамка по центру под правилом, та же грамматика, что у диалога
+    // выхода: вписывать её в тело нельзя, иначе сквозь текст просвечивают
+    // карточки вида.
+    if help {
+        let title = t("Справка", "Help");
+        let rows: Vec<String> = vec![
+            t(
+                "1–6 — виды · ←/→ — переключение · l — язык (ru/en) · ? — справка · q/Esc — выход",
+                "1–6 — views · ←/→ — switch · l — language (en/ru) · ? — help · q/Esc — quit",
+            ),
+            t(
+                "Виды: 1 обзор · 2 сервер · 3 запросы · 4 железо · 5 журнал · 6 подключение",
+                "Views: 1 overview · 2 server · 3 requests · 4 hardware · 5 logs · 6 connect",
+            ),
+            t(
+                "Монитор не запускает и не останавливает сервер; журнал — server.log менеджера.",
+                "The monitor neither starts nor stops the server; the log is the manager's server.log.",
+            ),
+        ];
+        let inner = (width.saturating_sub(8)).clamp(28, 88);
+        let bw = rows.iter().map(|r| vis(r)).max().unwrap_or(20).min(inner) + 4;
+        let inner_w = bw.saturating_sub(4);
+        let row = |s: &str| -> String {
+            let fill = " ".repeat(inner_w.saturating_sub(vis(s)));
+            format!("{ACCENT}│{RESET} {s}{fill} {ACCENT}│{RESET}")
+        };
+        let mut box_lines: Vec<String> = Vec::new();
+        box_lines.push(format!("{}┌{}┐{}", ACCENT, "─".repeat(bw - 2), RESET));
+        box_lines.push(row(&format!("{ACCENT}{title}{RESET}")));
+        box_lines.push(row(""));
+        for r in &rows {
+            for w in wrap_words(r, inner_w) {
+                box_lines.push(row(&format!("{MUTED}{w}{RESET}")));
+            }
         }
-    ));
+        box_lines.push(row(""));
+        box_lines.push(format!("{}└{}┘{}", ACCENT, "─".repeat(bw - 2), RESET));
+        lines = stamp(lines, width, 3, width.saturating_sub(bw) / 2, &box_lines);
+    }
 
     // Диалог выхода (как у Strata launch-монитора): оверлей по центру экрана
     if let Some(sel) = dialog {
@@ -315,23 +435,6 @@ fn render(
         }
         let title = t("выйти из монитора?", "leave the monitor?");
         let hint = t("↑/↓ выбор · Enter подтвердить · Esc отмена", "↑/↓ choose · Enter confirm · Esc cancel");
-        // видимая ширина: ANSI-последовательности не занимают места на экране
-        let vis = |s: &str| -> usize {
-            let mut n = 0usize;
-            let mut it = s.chars().peekable();
-            while let Some(c) = it.next() {
-                if c == '\x1b' {
-                    for c2 in it.by_ref() {
-                        if c2 == 'm' {
-                            break;
-                        }
-                    }
-                    continue;
-                }
-                n += 1;
-            }
-            n
-        };
         let bw = (opts
             .iter()
             .map(|o| vis(o) + 2)
@@ -356,23 +459,51 @@ fn render(
         box_lines.push(row(&format!("{MUTED}{hint}{RESET}")));
         box_lines.push(format!("{}└{}┘{}", ACCENT, "─".repeat(bw - 2), RESET));
         let top = height.saturating_sub(box_lines.len()) / 2;
-        let left = width.saturating_sub(bw) / 2;
-        let fill = " ".repeat(left);
-        let mut out: Vec<String> = lines.iter().map(|l| trunc(l, width)).collect();
-        // пустые строки под оверлеем и сам оверлей поверх
-        while out.len() < top + box_lines.len() {
-            out.push(String::new());
-        }
-        for (i, bl) in box_lines.iter().enumerate() {
-            let row = top + i;
-            if row < out.len() {
-                out[row] = format!("{fill}{bl}");
-            }
-        }
-        return out;
+        return stamp(lines, width, top, width.saturating_sub(bw) / 2, &box_lines);
     }
 
     lines.iter().map(|l| trunc(l, width)).collect()
+}
+
+/// Кадр поверх экрана: строки `box_lines` ставятся с строки `top` и колонки
+/// `left`, нехватившие строки дополняются пустыми. Используется справкой и
+/// диалогом выхода — оба оверлеи, а не часть тела вида.
+fn stamp(lines: Vec<String>, width: usize, top: usize, left: usize, box_lines: &[String]) -> Vec<String> {
+    let fill = " ".repeat(left);
+    let mut out: Vec<String> = lines.iter().map(|l| trunc(l, width)).collect();
+    while out.len() < top + box_lines.len() {
+        out.push(String::new());
+    }
+    for (i, bl) in box_lines.iter().enumerate() {
+        let row = top + i;
+        if row < out.len() {
+            out[row] = format!("{fill}{}", trunc(bl, width.saturating_sub(left)));
+        }
+    }
+    out
+}
+
+/// Перенос строки по словам на видимую ширину `w` (справка: терминал бывает
+/// узким). Строка подаётся без ANSI, цвет навешивает вызывающий.
+fn wrap_words(s: &str, w: usize) -> Vec<String> {
+    let w = w.max(1);
+    let mut out: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for word in s.split(' ') {
+        if cur.is_empty() {
+            cur.push_str(word);
+        } else if vis(&cur) + 1 + vis(word) <= w {
+            cur.push(' ');
+            cur.push_str(word);
+        } else {
+            out.push(std::mem::take(&mut cur));
+            cur.push_str(word);
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
 }
 
 /// Линия-разделитель `─` на всю ширину (как у Strata: «the same ─ rule»).
@@ -392,7 +523,7 @@ fn nav_tabs(current: usize, width: usize, lang: &str) -> String {
         .map(|v| if ru { view_short_ru(v) } else { view_short_en(v) })
         .collect();
 
-    // Widina набора вкладок [lo..=hi] с разделителем sep (по видимым символам).
+    // Ширина набора вкладок [lo..=hi] с разделителем sep (по видимым символам).
     let measure = |labels: &Vec<&str>, sep: &str, lo: usize, hi: usize| -> usize {
         let mut w = 0usize;
         for i in lo..=hi {
@@ -458,10 +589,10 @@ fn nav_tabs(current: usize, width: usize, lang: &str) -> String {
 /// Текстовый снимок для `--once` и фолбэка без сырого режима: та же
 /// раскладка, что у TUI для запрошенного вида, но без ANSI-цветов.
 pub fn plain_lines(snap: &Snapshot, view: &str, lang: &str, width: usize) -> Vec<String> {
-    let empty = VecDeque::new();
+    let hist = Hists::default();
     // высота 0 — без дополнения: снимок для пайпа/файла компактный, без
     // пустых строк до футера
-    render(snap, view, false, &empty, &empty, lang, width, 0, None, false)
+    render(snap, view, false, &hist, lang, width, 0, None, false)
         .iter()
         .map(|l| strip_ansi(l))
         .collect()
@@ -536,430 +667,800 @@ fn view_short_en(v: &str) -> &'static str {
     }
 }
 
-fn overview_view(lines: &mut Vec<String>, s: &Snapshot, t: &dyn Fn(&str, &str) -> String, lang: &str) {
-    let ram_used = s.ram_total.saturating_sub(s.ram_free);
-    lines.push(format!(
-        "{} {:>3.0} %{}  ({} {}, {})",
-        t("ЦП  ", "CPU "),
-        s.cpu,
-        RESET,
-        s.cpu_count,
-        t("ядра", "cores"),
-        s.cpu_model
-    ));
-    lines.push(format!(
-        "{} {}{}  {:.1}/{:.1} {} ({})",
-        t("ОЗУ ", "RAM "),
-        bar(ram_used, s.ram_total, 24),
-        RESET,
-        gib(ram_used),
-        gib(s.ram_total),
-        t("ГБ", "GB"),
-        pct_s(ram_used, s.ram_total)
-    ));
-    match (&s.gpu_name, s.gpu_mem_total, s.gpu_mem_used, s.gpu_util) {
-        (Some(name), Some(total), Some(used), Some(util)) => lines.push(format!(
-            "{} {}{}  {:.1}/{:.1} {} ({}) · {} {} · {name}",
-            t("GPU ", "GPU "),
-            bar(used, total, 24),
-            RESET,
-            gib(used),
-            gib(total),
-            t("ГБ", "GB"),
-            pct_s(used, total),
-            t("загрузка", "load"),
-            format!("{util:.0} %")
-        )),
-        (Some(name), Some(total), _, _) => lines.push(format!(
-            "{} {}{}  {:.1} {} · {name}",
-            t("GPU ", "GPU "),
-            bar(0, total.max(1), 24),
-            RESET,
-            gib(total),
-            t("ГБ", "GB")
-        )),
-        _ => lines.push(format!("{} — {}", t("GPU ", "GPU "), t("не определена", "not detected"))),
-    }
-    if let Some(d) = s.disk_free {
-        lines.push(format!(
-            "{} {} {}",
-            t("Диск", "Disk"),
-            out_free(d, lang),
-            t("свободно в папке моделей", "free in the models folder")
-        ));
-    }
-    lines.push(String::new());
-    engine_summary(lines, s, t);
+// ------------------------------------------------------------------ карточки
+
+/// Одна карточка: заголовок в верхнем правиле (`╭─ Title ──╮`) и строки
+/// содержимого (значение, подпись, график) — грамматика карточек Strata.
+struct Card {
+    title: String,
+    rows: Vec<String>,
 }
 
-fn engine_summary(lines: &mut Vec<String>, s: &Snapshot, t: &dyn Fn(&str, &str) -> String) {
-    match &s.metrics {
-        None => lines.push(format!(
-            "{}: {}",
-            t("Движок", "Engine"),
-            if s.running {
-                t("метрики недоступны", "metrics unavailable")
-            } else {
-                t("сервер не запущен — метрик нет", "server not running — no metrics")
-            }
-        )),
-        Some(m) => {
-            let g = |k: &str| m.get(k).cloned().unwrap_or(Value::Null);
-            let mut parts = Vec::new();
-            if let Some(x) = g("tok_s").as_f64() {
-                parts.push(format!("{} {x:.0} {}", t("генерация", "generation"), t("ток/с", "tok/s")));
-            }
-            if let Some(x) = g("prefill_tok_s").as_f64() {
-                parts.push(format!("{} {x:.0} {}", t("чтение", "prefill"), t("ток/с", "tok/s")));
-            }
-            if let Some(x) = g("requests").as_i64() {
-                parts.push(format!("{}: {x}", t("запросов", "requests")));
-            }
-            if !parts.is_empty() {
-                lines.push(format!("{}: {}", t("Движок", "Engine"), parts.join(" · ")));
-            }
-            let evram = g("expert_cache_gib").as_f64().unwrap_or(0.0);
-            let eram = g("ram_experts_gib").as_f64().unwrap_or(0.0);
-            if evram > 0.0 || eram > 0.0 {
-                // Эксперты слиты в обзор (бывший вид «движок»): полоса слотов
-                // VRAM + две строки — обзор и есть полный монитор
-                let slots = match (g("expert_slots").as_i64(), g("expert_total").as_i64()) {
-                    (Some(a), Some(b)) if b > 0 => format!(
-                        " {}{}  {} {a}/{b}",
-                        bar(a as u64, b as u64, 24),
-                        RESET,
-                        t("слотов", "slots")
-                    ),
-                    _ => String::new(),
-                };
-                lines.push(format!(
-                    "{}: {:.1} {} VRAM{slots}",
-                    t("Эксперты VRAM", "Experts VRAM "),
-                    evram,
-                    t("ГБ", "GB")
-                ));
-                // ОЗУ-эксперты — так же, как VRAM: полоса доли Experts RAM в
-                // общем ОЗУ (симметрично полосе слотов VRAM выше)
-                let eram_bytes = (eram * 1073741824.0) as u64;
-                let ram_part = if eram > 0.0 && s.ram_total > 0 {
-                    format!(
-                        " {}{}  {} от {:.1} {}",
-                        bar(eram_bytes, s.ram_total, 24),
-                        RESET,
-                        pct_s(eram_bytes, s.ram_total),
-                        gib(s.ram_total),
-                        t("ГБ", "GB")
-                    )
-                } else {
-                    String::new()
-                };
-                lines.push(format!(
-                    "{}: {:.1} {} {}{ram_part}",
-                    t("Эксперты ОЗУ ", "Experts RAM  "),
-                    eram,
-                    t("ГБ", "GB"),
-                    t("ОЗУ", "RAM")
-                ));
-            }
+impl Card {
+    fn new(title: String, rows: Vec<String>) -> Card {
+        Card { title, rows }
+    }
+}
+
+/// Карточки сеткой в ряд (до четырёх, как в обзоре Strata); следующая
+/// четвёрка — новым рядом. Все карточки ряда одинаковой ширины и высоты.
+fn card_row(cards: &[Card], width: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    if cards.is_empty() {
+        return out;
+    }
+    let per = (width / 26).clamp(1, 4).min(cards.len());
+    for chunk in cards.chunks(per) {
+        let n = chunk.len();
+        let cw = ((width.saturating_sub(n - 1)) / n).max(14);
+        let inner = cw.saturating_sub(4);
+        let h = chunk.iter().map(|c| c.rows.len()).max().unwrap_or(3).max(3);
+        out.push(
+            chunk
+                .iter()
+                .map(|c| card_top(&c.title, cw))
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+        for r in 0..h {
+            let cells: Vec<String> = chunk
+                .iter()
+                .map(|c| {
+                    let txt = c.rows.get(r).cloned().unwrap_or_default();
+                    let txt = trunc(&txt, inner);
+                    let pad = inner.saturating_sub(vis(&txt));
+                    format!("{MUTED}│{RESET} {txt}{} {MUTED}│{RESET}", " ".repeat(pad))
+                })
+                .collect();
+            out.push(cells.join(" "));
         }
+        out.push(
+            chunk
+                .iter()
+                .map(|_| format!("{MUTED}╰{}╯{RESET}", "─".repeat(cw - 2)))
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+        out.push(String::new());
     }
+    // последний пустый разделитель рядов не нужен
+    if out.last().map(String::is_empty).unwrap_or(false) {
+        out.pop();
+    }
+    out
 }
 
-/// Вид «сервер» (Strata serving): что сервится — модель, состояние, контекст,
-/// фаза, загрузка.
-fn serving_view(lines: &mut Vec<String>, s: &Snapshot, t: &dyn Fn(&str, &str) -> String) {
-    let m = s.metrics.clone().unwrap_or_default();
-    let g = |k: &str| m.get(k).cloned().unwrap_or(Value::Null);
-    // Модель уже в общей строке заголовка (snap.model) — здесь только состояние
-    // сервинга, чтобы не дублировать «модель:».
-    let ctx = g("context").as_i64().map(|c| c.to_string()).unwrap_or_else(|| "—".into());
-    let state_v = g("state");
-    let state = state_v.as_str().unwrap_or("—");
-    let phase_v = g("phase");
-    let phase = phase_v.as_str().unwrap_or("—");
-    lines.push(format!(
-        "{}: {ctx} · {}: {state} · {}: {phase} · {}: {}%",
-        t("контекст", "context"),
-        t("состояние", "state"),
-        t("фаза", "phase"),
-        t("загрузка", "load"),
-        g("load").as_f64().map(|x| format!("{x:.0}")).unwrap_or_else(|| "0".into())
-    ));
+/// Верх карточки: левая часть правила — акцентом и с заголовком, остаток —
+/// приглушённым: `╭─ Скорость ─────╮` (грамматика правила Strata).
+fn card_top(title: &str, w: usize) -> String {
+    let label = format!("─ {title} ");
+    let rest = w.saturating_sub(label.chars().count() + 2);
+    format!(
+        "{ACCENT}╭{label}{RESET}{MUTED}{}╮{RESET}",
+        "─".repeat(rest.max(1))
+    )
 }
 
-/// Вид «запросы» (Strata requests): активность запросов — ток/с, спарклайны,
-/// счётчики.
-fn requests_view(
-    lines: &mut Vec<String>,
-    s: &Snapshot,
-    hist_tok: &VecDeque<f64>,
-    hist_pre: &VecDeque<f64>,
+// -------------------------------------------------------------------- виды
+
+/// Обзор: карточки показателей (движок + GPU + ЦП) — как верхняя сетка
+/// обзора Strata; ниже — полоса состояния движка, эксперты и запросы.
+fn overview_view(
+    body: &mut Vec<String>,
+    snap: &Snapshot,
+    m: &Value,
+    hist: &Hists,
     t: &dyn Fn(&str, &str) -> String,
+    lang: &str,
+    width: usize,
 ) {
-    let m = s.metrics.clone().unwrap_or_default();
-    let g = |k: &str| m.get(k).cloned().unwrap_or(Value::Null);
-    let num = |k: &str| -> String {
-        g(k)
-            .as_f64()
-            .map(|x| format!("{x:.0}"))
-            .unwrap_or_else(|| "—".into())
-    };
-    // Спарклайны: сначала собственная история движка (history_tok_s /
-    // history_prefill — есть сразу при старте монитора), если её нет —
-    // накопленная монитором
-    let hist_metric = |key: &str| -> VecDeque<f64> {
-        m.get(key)
-            .and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|x| x.as_f64()).collect())
-            .unwrap_or_default()
-    };
-    let htok = hist_metric("history_tok_s");
-    let hpre = hist_metric("history_prefill");
-    let spark_tok: &VecDeque<f64> = if htok.is_empty() { hist_tok } else { &htok };
-    let spark_pre: &VecDeque<f64> = if hpre.is_empty() { hist_pre } else { &hpre };
-    lines.push(format!(
-        "{} {} {}{}   {}",
-        t("Генерация     ", "Generation   "),
-        num("tok_s"),
-        t("ток/с", "tok/s"),
-        RESET,
-        spark(spark_tok, 40)
+    let tok = m.get("tok_s").and_then(|v| v.as_f64());
+    let pre = m.get("prefill_tok_s").and_then(|v| v.as_f64());
+    let done = m.get("requests").and_then(|v| v.as_i64());
+
+    let mut cards = vec![
+        Card::new(
+            t("Скорость", "Speed"),
+            vec![
+                match tok {
+                    Some(v) => format!("{ACCENT}{} ток/с{RESET}", fmt1(v)),
+                    None => t("ожидает запроса", "waiting for a request").into(),
+                },
+                t("завершённых", "completed") + &format!(
+                    " {}",
+                    done.map(|n| num(n, lang)).unwrap_or_else(|| "—".into())
+                ),
+                history_spark(m, "history_tok_s", &hist.tok, width / 4),
+            ],
+        ),
+        Card::new(
+            t("Чтение", "Reading"),
+            vec![
+                match pre {
+                    Some(v) => format!("{} ток/с", fmt1(v)),
+                    None => "—".into(),
+                },
+                t("предзаполнение промпта", "prompt prefill"),
+                history_spark(m, "history_prefill", &hist.pre, width / 4),
+            ],
+        ),
+        Card::new(
+            t("Загрузка GPU", "GPU load"),
+            vec![
+                match snap.gpu_util {
+                    Some(v) => format!("{} %", fmt1(v)),
+                    None => "—".into(),
+                },
+                snap.gpu_name.clone().unwrap_or_else(|| "—".into()),
+                bar(snap.gpu_util, width / 4),
+            ],
+        ),
+        Card::new(
+            t("VRAM", "VRAM"),
+            vec![
+                match (snap.gpu_mem_used, snap.gpu_mem_total) {
+                    (Some(u), Some(tt)) => format!("{:.1} / {:.1} ГБ", gib(u), gib(tt)),
+                    _ => "—".into(),
+                },
+                m.get("expert_cache_gib")
+                    .and_then(|v| v.as_f64())
+                    .map(|v| format!("{} · {v:.0} ГБ", t("эксперты", "experts")))
+                    .unwrap_or_else(|| t("эксперты", "experts").into()),
+                match (snap.gpu_mem_used, snap.gpu_mem_total) {
+                    (Some(u), Some(tt)) if tt > 0 => bar(Some(u as f64 * 100.0 / tt as f64), width / 4),
+                    _ => " ".repeat(1),
+                },
+            ],
+        ),
+        Card::new(
+            t("Температура GPU", "GPU temp"),
+            vec![
+                match snap.gpu_temp {
+                    Some(v) => format!("{} °C", fmt1(v)),
+                    None => "—".into(),
+                },
+                String::new(),
+                spark(&hist.tmp, width / 4),
+            ],
+        ),
+        Card::new(
+            t("Мощность GPU", "GPU power"),
+            vec![
+                match snap.gpu_power {
+                    Some(v) => format!("{} Вт", fmt1(v)),
+                    None => "—".into(),
+                },
+                String::new(),
+                String::new(),
+            ],
+        ),
+        Card::new(
+            t("ЦП", "CPU"),
+            vec![
+                format!("{} %", fmt1(snap.cpu)),
+                format!(
+                    "{} {:.1} / {:.0} ГБ",
+                    t("память", "memory"),
+                    gib(snap.ram_total.saturating_sub(snap.ram_free)),
+                    gib(snap.ram_total)
+                ),
+                bar(Some(snap.cpu), width / 4),
+            ],
+        ),
+    ];
+    // Эксперты: сколько слотов экспертов в памяти движка (данные самого
+    // движка — expert_slots/expert_total из /metrics)
+    let (eslots, etotal) = (
+        m.get("expert_slots").and_then(|v| v.as_i64()),
+        m.get("expert_total").and_then(|v| v.as_i64()),
+    );
+    cards.push(Card::new(
+        t("Эксперты", "Experts"),
+        vec![
+            match (eslots, etotal) {
+                (Some(s), Some(tt)) if tt > 0 => format!("{}/{}", num(s, lang), num(tt, lang)),
+                _ => "—".into(),
+            },
+            format!(
+                "{} {}{} · {} {}{}",
+                t("VRAM", "VRAM"),
+                m.get("expert_cache_gib").and_then(|v| v.as_f64()).map(fmt1).unwrap_or_else(|| "—".into()),
+                if m.get("expert_cache_gib").and_then(|v| v.as_f64()).is_some() { " ГБ" } else { "" },
+                t("ОЗУ", "RAM"),
+                m.get("ram_experts_gib").and_then(|v| v.as_f64()).map(fmt1).unwrap_or_else(|| "—".into()),
+                if m.get("ram_experts_gib").and_then(|v| v.as_f64()).is_some() { " ГБ" } else { "" },
+            ),
+            match (eslots, etotal) {
+                (Some(s), Some(tt)) if tt > 0 => bar(Some(s as f64 * 100.0 / tt as f64), width / 4),
+                _ => " ".repeat(1),
+            },
+        ],
     ));
-    lines.push(format!(
-        "{} {} {}   {}",
-        t("Лучшая        ", "Best         "),
-        num("best_decode"),
-        t("ток/с", "tok/s"),
-        RESET
-    ));
-    lines.push(format!(
-        "{} {} {}{}   {}",
-        t("Чтение промпта", "Prompt read  "),
-        num("prefill_tok_s"),
-        t("ток/с", "tok/s"),
-        RESET,
-        spark(spark_pre, 40)
-    ));
-    if let Some(x) = g("requests").as_i64() {
-        lines.push(format!("{} {x}", t("Запросов       ", "Requests       ")));
-    }
+    body.extend(card_row(&cards, width));
+
+    // Состояние движка — как строка «Model state» Strata: подпись и полоса
+    // из блоков; полосу считает сам движок (load), readiness — состояние ready
+    let state = m.get("state").and_then(|v| v.as_str()).unwrap_or("—");
+    body.push(
+        t("Состояние движка", "Engine state")
+            + &format!(
+                "  {state}{}  {}",
+                match m.get("phase").and_then(|v| v.as_str()) {
+                    Some(p) if !p.is_empty() => format!(" · {p}"),
+                    _ => String::new(),
+                },
+                bar(
+                    m.get("load").and_then(|v| v.as_f64()).or(match state {
+                        "ready" => Some(100.0),
+                        "loading" => Some(0.0),
+                        _ => None,
+                    }),
+                    40
+                )
+            ),
+    );
 }
 
-fn hardware_view(lines: &mut Vec<String>, s: &Snapshot, t: &dyn Fn(&str, &str) -> String, lang: &str) {
-    lines.push(format!("{}: {} · {}", t("ОС", "OS"), s.os, s.kernel));
-    lines.push(format!(
-        "{}: {} · {} {} · {} {:>3.0} %",
-        t("ЦП", "CPU"),
-        s.cpu_model,
-        s.cpu_count,
-        t("ядер", "cores"),
-        t("загрузка", "load"),
-        s.cpu
+/// Вид «сервер»: карточка модели/контекста и полоса состояния (как Serving).
+fn serving_view(
+    body: &mut Vec<String>,
+    snap: &Snapshot,
+    m: &Value,
+    t: &dyn Fn(&str, &str) -> String,
+    lang: &str,
+    width: usize,
+) {
+    let ctx = m.get("context").and_then(|v| v.as_i64());
+    let state = m.get("state").and_then(|v| v.as_str()).unwrap_or("—");
+    body.extend(card_row(
+        &[
+            Card::new(
+                t("Модель", "Model"),
+                vec![
+                    format!("{ACCENT}{}{RESET}", snap.model.clone().unwrap_or_else(|| "—".into())),
+                    format!(
+                        "{} {}",
+                        t("контекст", "context"),
+                        ctx.map(|c| human_ctx(c)).unwrap_or_else(|| "—".into())
+                    ),
+                    String::new(),
+                ],
+            ),
+            Card::new(
+                t("Состояние", "State"),
+                vec![
+                    t_state(state, lang).into(),
+                    bar(
+                        m.get("load").and_then(|v| v.as_f64()).or(match state {
+                            "ready" => Some(100.0),
+                            _ => None,
+                        }),
+                        20
+                    ),
+                    t("завершённых", "completed") + &format!(
+                        " {}",
+                        m.get("requests")
+                            .and_then(|v| v.as_i64())
+                            .map(|n| num(n, lang))
+                            .unwrap_or_else(|| "—".into())
+                    ),
+                ],
+            ),
+        ],
+        width,
     ));
-    lines.push(format!(
-        "{}: {:.1} {} · {} {:.1} {}",
-        t("ОЗУ", "RAM"),
-        gib(s.ram_total),
-        t("ГБ", "GB"),
-        t("свободно", "free"),
-        gib(s.ram_free),
-        t("ГБ", "GB"),
-    ));
-    match (&s.gpu_name, s.gpu_mem_total, s.gpu_mem_used, s.gpu_util) {
-        (Some(name), Some(total), Some(used), Some(util)) => lines.push(format!(
-            "{}: {name} · {:.1} {} · {} {:.1} {} ({}) · {} {}",
-            t("GPU", "GPU"),
-            gib(total),
-            t("ГБ", "GB"),
-            t("занято", "used"),
-            gib(used),
-            t("ГБ", "GB"),
-            pct_s(used, total),
-            t("загрузка", "load"),
-            format!("{util:.0} %")
-        )),
-        _ => lines.push(format!("{}: {}", t("GPU", "GPU"), t("не определена", "not detected"))),
-    }
-    if let Some(d) = s.disk_free {
-        lines.push(format!(
-            "{}: {} {}",
-            t("Диск (папка моделей)", "Disk (models folder)"),
-            out_free(d, lang),
-            t("свободно", "free")
-        ));
-    }
-    let net = match &s.lan_ip {
-        Some(ip) => format!("{}: {ip}", t("LAN-адрес", "LAN address")),
-        None => t("LAN-адрес: не определён", "LAN address: not detected").to_string(),
+    // В узком терминале информационные строки распадаются пополам: иначе
+    // «режим эт…» или IP обрезаются на середине и данные теряются.
+    let mode = if snap.mode == "remote" {
+        t("по сети", "over network")
+    } else {
+        t("этот компьютер", "this computer")
     };
-    lines.push(format!(
-        "{net} · {}: {} · {}: {}",
-        t("сервер", "server"),
-        if s.mode == "lan" {
-            t("домашняя сеть", "home network")
+    let addr = format!("{}: {}", t("адрес", "address"), snap.url);
+    let mode_line = format!("{} {}", t("режим", "mode"), mode);
+    let both = format!("{addr}   {mode_line}");
+    if vis(&both) <= width {
+        body.push(both);
+    } else {
+        body.push(addr);
+        body.push(mode_line);
+    }
+    let key_line = format!(
+        "{}: {}",
+        t("ключ доступа", "access key"),
+        if snap.key_on {
+            format!("{OKC}{}", t("включён", "on"))
         } else {
-            t("локально", "local")
-        },
-        t("ключ", "key"),
-        if s.key_on {
-            format!("{OKC}{}{RESET}", t("включён", "on"))
-        } else {
-            format!("{MUTED}{}{RESET}", t("выключен", "off"))
+            format!("{MUTED}{}", t("выключен", "off"))
         }
-    ));
-}
-
-fn logs_view(lines: &mut Vec<String>, s: &Snapshot, t: &dyn Fn(&str, &str) -> String) {
-    let tail: Vec<&str> = s.log_tail.lines().collect();
-    for line in &tail {
-        lines.push(format!("{MUTED}{line}{RESET}"));
-    }
-    // Пояснение — только когда журнал пуст. Точный текст: server.log пишет
-    // сервер, запущенный менеджером (basalt launch или панель); basalt serve
-    // и run.bat выводят в своё окно, поэтому в этом журнале их нет.
-    if tail.is_empty() {
-        lines.push(String::new());
-        lines.push(format!(
-            "{WARNC}{}{RESET}",
-            t(
-                "Журнал пуст. В server.log пишет сервер, запущенный менеджером —",
-                "The journal is empty. server.log is written by the server started through"
-            )
-        ));
-        lines.push(format!(
-            "{WARNC}  {}{RESET}",
-            t(
-                "basalt launch или панель. У basalt serve и run.bat вывод в их окне.",
-                "the manager (basalt launch or the panel). basalt serve and run.sh print to their window."
-            )
-        ));
-    }
-}
-
-fn connect_view(lines: &mut Vec<String>, s: &Snapshot, t: &dyn Fn(&str, &str) -> String) {
-    lines.push(format!(
-        "{}: {} · {}: {} · {}: {}",
-        t("Адрес", "Address"),
-        s.url,
-        t("режим", "mode"),
-        if s.mode == "lan" {
-            t("домашняя сеть", "home network")
-        } else {
-            t("локально", "local")
-        },
-        t("ключ", "key"),
-        if s.key_on {
-            format!("{OKC}{}{RESET}", t("включён", "on"))
-        } else {
-            format!("{MUTED}{}{RESET}", t("выключен", "off"))
+    );
+    let lan_line = format!(
+        "{} {}",
+        t("по сети", "over LAN"),
+        match &snap.lan_ip {
+            Some(ip) => ip.clone(),
+            None => "—".to_string(),
         }
+    );
+    let both = format!("{key_line}   {lan_line}");
+    if vis(&both) <= width {
+        body.push(both);
+    } else {
+        body.push(key_line);
+        body.push(lan_line);
+    }
+}
+
+/// Вид «запросы»: крупные показатели как у Strata (спидометр цифрами в
+/// карточках) + таблица последних.
+fn requests_view(
+    body: &mut Vec<String>,
+    _snap: &Snapshot,
+    m: &Value,
+    hist: &Hists,
+    t: &dyn Fn(&str, &str) -> String,
+    lang: &str,
+    width: usize,
+) {
+    let tok = m.get("tok_s").and_then(|v| v.as_f64());
+    let pre = m.get("prefill_tok_s").and_then(|v| v.as_f64());
+    let best = m.get("best_decode").and_then(|v| v.as_f64());
+    let best_pre = m.get("best_prefill").and_then(|v| v.as_f64());
+    let (cur, cap) = (
+        m.get("expert_slots").and_then(|v| v.as_i64()),
+        m.get("expert_total").and_then(|v| v.as_i64()),
+    );
+    let mut cards = vec![
+        Card::new(
+            t("Генерация", "Generation"),
+            vec![
+                match tok {
+                    Some(v) => format!("{ACCENT}{}{RESET}", fmt1(v)),
+                    None => "—".into(),
+                },
+                t("токенов в секунду", "tokens per second"),
+                history_spark(m, "history_tok_s", &hist.tok, width / 3),
+            ],
+        ),
+        Card::new(
+            t("Чтение", "Reading"),
+            vec![
+                match pre {
+                    Some(v) => format!("{ACCENT}{}{RESET}", fmt1(v)),
+                    None => "—".into(),
+                },
+                t("токенов в секунду", "tokens per second"),
+                history_spark(m, "history_prefill", &hist.pre, width / 3),
+            ],
+        ),
+        Card::new(
+            t("Рекорды", "Best"),
+            vec![
+                match best {
+                    Some(v) => format!("{} {} ток/с", t("генерация", "decode"), fmt1(v)),
+                    None => t("генерация", "decode") + " —",
+                },
+                match best_pre {
+                    Some(v) => format!("{} {} ток/с", t("чтение", "prefill"), fmt1(v)),
+                    None => t("чтение", "prefill") + " —",
+                },
+                String::new(),
+            ],
+        ),
+    ];
+    if let (Some(s), Some(tt)) = (cur, cap) {
+        if tt > 0 {
+            cards.push(Card::new(
+                t("Эксперты", "Experts"),
+                vec![
+                    format!("{} {}", num(s, lang), num(tt, lang)),
+                    t("слотов в памяти", "slots in memory"),
+                    bar(Some(s as f64 * 100.0 / tt as f64), width / 3),
+                ],
+            ));
+        }
+    }
+    body.extend(card_row(&cards, width));
+}
+
+/// Вид «железо»: карточки GPU/ЦП/памяти/диска с полосами и спарклайнами.
+fn hardware_view(
+    body: &mut Vec<String>,
+    snap: &Snapshot,
+    t: &dyn Fn(&str, &str) -> String,
+    lang: &str,
+    width: usize,
+) {
+    body.extend(card_row(
+        &[
+            Card::new(
+                t("Загрузка GPU", "GPU load"),
+                vec![
+                    match snap.gpu_util {
+                        Some(v) => format!("{} %", fmt1(v)),
+                        None => "—".into(),
+                    },
+                    snap.gpu_name.clone().unwrap_or_else(|| "—".into()),
+                    bar(snap.gpu_util, 20),
+                ],
+            ),
+            Card::new(
+                t("VRAM", "VRAM"),
+                vec![
+                    match (snap.gpu_mem_used, snap.gpu_mem_total) {
+                        (Some(u), Some(tt)) => format!("{:.1} / {:.1} ГБ", gib(u), gib(tt)),
+                        _ => "—".into(),
+                    },
+                    String::new(),
+                    match (snap.gpu_mem_used, snap.gpu_mem_total) {
+                        (Some(u), Some(tt)) if tt > 0 => {
+                            bar(Some(u as f64 * 100.0 / tt as f64), 20)
+                        }
+                        _ => " ".repeat(1),
+                    },
+                ],
+            ),
+            Card::new(
+                t("Температура", "Temperature"),
+                vec![
+                    match snap.gpu_temp {
+                        Some(v) => format!("GPU {} °C", fmt1(v)),
+                        None => "GPU —".into(),
+                    },
+                    match snap.gpu_power {
+                        Some(v) => format!("{} Вт", fmt1(v)),
+                        None => "— Вт".into(),
+                    },
+                    String::new(),
+                ],
+            ),
+            Card::new(
+                t("ЦП", "CPU"),
+                vec![
+                    format!("{} %", fmt1(snap.cpu)),
+                    format!("{} × {}", snap.cpu_model, snap.cpu_count),
+                    bar(Some(snap.cpu), 20),
+                ],
+            ),
+        ],
+        width,
     ));
-    lines.push(String::new());
-    for c in &s.clients {
-        let id = c.get("id").and_then(|v| v.as_str()).unwrap_or("");
-        let where_ = c.get("where").and_then(|v| v.as_str()).unwrap_or("");
+    let ram_used = snap.ram_total.saturating_sub(snap.ram_free);
+    let cards2 = [
+        Card::new(
+            t("Память", "Memory"),
+            vec![
+                format!("{} / {:.0} ГБ", fmt1(gib(ram_used)), gib(snap.ram_total)),
+                t("занято из общего объёма", "used of the total"),
+                if snap.ram_total > 0 {
+                    bar(Some(ram_used as f64 * 100.0 / snap.ram_total as f64), 20)
+                } else {
+                    " ".repeat(1)
+                },
+            ],
+        ),
+        Card::new(
+            t("Диск моделей", "Model disk"),
+            vec![
+                match snap.disk_free {
+                    Some(v) => format!("{} {} ГБ", t("свободно", "free"), fmt1(gib(v))),
+                    None => format!("{MUTED}{}{RESET}", t("данные недоступны", "data unavailable")),
+                },
+                t("свободно в каталоге моделей", "free in the models folder"),
+                String::new(),
+            ],
+        ),
+        Card::new(
+            t("Система", "System"),
+            vec![
+                snap.os.clone(),
+                snap.kernel.clone(),
+                String::new(),
+            ],
+        ),
+    ];
+    body.extend(card_row(&cards2, width));
+    let _ = lang;
+}
+
+/// Вид «журнал»: хвост server.log — с отступом и подсветкой WARN/ERROR.
+fn logs_view(body: &mut Vec<String>, snap: &Snapshot, t: &dyn Fn(&str, &str) -> String, _w: usize) {
+    let lines: Vec<&str> = snap.log_tail.lines().collect();
+    if lines.is_empty() {
+        body.push(format!(
+            "{MUTED}{}{RESET}",
+            t("в журнале пока ничего нет", "the log is empty so far")
+        ));
+        return;
+    }
+    for line in lines {
+        let colored = if line.contains("ERROR") || line.contains("CRITICAL") {
+            format!("{BAD}{line}{RESET}")
+        } else if line.contains("WARNING") || line.contains("WARN") {
+            format!("{WARNC}{line}{RESET}")
+        } else {
+            format!("{MUTED}{line}{RESET}")
+        };
+        body.push(colored);
+    }
+}
+
+/// Вид «подключение»: адрес, ключ, конфиги клиентов (как Connect у Strata).
+fn connect_view(body: &mut Vec<String>, snap: &Snapshot, t: &dyn Fn(&str, &str) -> String, w: usize) {
+    let key_state = if snap.key_on {
+        format!("{OKC}{}{RESET}", t("включён", "on"))
+    } else {
+        format!("{MUTED}{}{RESET}", t("выключен", "off"))
+    };
+    body.extend(card_row(
+        &[
+            Card::new(
+                t("Сервер", "Server"),
+                vec![
+                    format!("{ACCENT}{}{RESET}", snap.url),
+                    match &snap.lan_ip {
+                        Some(ip) => format!("{}  http://{ip}{}", t("по сети", "over LAN"), url_port(&snap.url)),
+                        None => t("по сети", "over LAN") + " —",
+                    },
+                    t("режим", "mode")
+                        + &format!(
+                            " {}",
+                            if snap.mode == "remote" {
+                                t("по сети", "over network")
+                            } else {
+                                t("этот компьютер", "this computer")
+                            }
+                        ),
+                ],
+            ),
+            Card::new(
+                t("Ключ доступа", "Access key"),
+                vec![
+                    key_state,
+                    t("нужен для обращений к серверу", "required to reach the server"),
+                    String::new(),
+                ],
+            ),
+        ],
+        w,
+    ));
+    for c in &snap.clients {
+        let name = c.get("name").and_then(|v| v.as_str()).unwrap_or("?");
+        let path = c.get("where").and_then(|v| v.as_str()).unwrap_or("?");
         let written = c.get("written").and_then(|v| v.as_bool()).unwrap_or(false);
         let mark = if written {
-            format!("{OKC}{}{RESET}", t("записан", "written"))
+            format!("{OKC}[{}] {RESET}", t("настроен", "configured"))
         } else {
-            format!("{MUTED}{}{RESET}", t("нет", "no"))
+            format!("{MUTED}[{}] {RESET}", t("нет файла", "no file"))
         };
-        lines.push(format!("{}{RESET}  {where_}  {mark}", id));
+        body.push(format!("{name}  {path}  {mark}"));
     }
-    lines.push(String::new());
-    lines.push(t(
-        "записать конфиг: basalt connect APP --write · проверить сервер: basalt connect APP --check",
-        "write a config: basalt connect APP --write · check the server: basalt connect APP --check",
-    ));
 }
 
-// ---------------------------------------------------------------- примитивы
-
-/// Полоса `[#####-------]` из ACCENT-сегмента.
-fn bar(used: u64, total: u64, width: usize) -> String {
-    let frac = if total > 0 {
-        (used as f64 / total as f64).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let filled = (frac * width as f64) as usize;
-    let mut s = String::from("[");
-    for i in 0..width {
-        if i < filled {
-            s.push_str(&format!("{ACCENT}#{RESET}"));
-        } else {
-            s.push('-');
-        }
+/// Порт из адреса сервера (`http://host:8080` → `:8080`), пусто если не именуется.
+fn url_port(url: &str) -> String {
+    let tail = url.rsplit('/').next().unwrap_or("");
+    match tail.rsplit_once(':') {
+        Some((_, p)) if p.chars().all(|c| c.is_ascii_digit()) && !p.is_empty() => format!(":{p}"),
+        _ => String::new(),
     }
-    s.push(']');
-    s
 }
 
-/// Спарклайния: блоки ▁▂▃▄▅▆▇█ по нормированной истории.
-fn spark(vals: &VecDeque<f64>, width: usize) -> String {
-    if vals.is_empty() {
-        return String::new();
+// ------------------------------------------------------------------ графики
+
+/// Спарклайн из истории самого движка (`history_tok_s`/`history_prefill` из
+/// /metrics); если движок историю не отдаёт — из собственных замеров монитора.
+fn history_spark(m: &Value, key: &str, local: &std::collections::VecDeque<f64>, width: usize) -> String {
+    let arr: Vec<f64> = m
+        .get(key)
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_f64()).collect())
+        .unwrap_or_default();
+    if arr.is_empty() {
+        return spark(local, width);
     }
-    let max = vals.iter().copied().fold(0.0f64, f64::max);
-    let chars = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    spark_slice(&arr, width)
+}
+
+/// Спарклайн из блока `▁…█` (как спарклайны Strata). Нет данных — прочерк.
+fn spark(vals: &std::collections::VecDeque<f64>, width: usize) -> String {
+    let v: Vec<f64> = vals.iter().cloned().collect();
+    spark_slice(&v, width)
+}
+
+fn spark_slice(v: &[f64], width: usize) -> String {
+    const RAMP: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    if v.is_empty() {
+        return format!("{MUTED}{}{RESET}", "—");
+    }
+    let take = v.len().min(width.max(8));
+    let tail = &v[v.len() - take..];
+    let min = tail.iter().cloned().fold(f64::INFINITY, f64::min);
+    let max = tail.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let mut s = String::new();
-    let start = vals.len().saturating_sub(width);
-    for v in vals.iter().skip(start) {
-        let idx = if max > 0.0 {
-            ((v / max) * 7.0).round() as usize
+    for x in tail {
+        let idx = if max > min {
+            (((x - min) / (max - min)) * 7.0).round() as usize
         } else {
-            0
+            4
         };
-        s.push(chars[idx.min(7)]);
+        s.push(RAMP[idx.min(7)]);
     }
-    s
+    format!("{ACCENT}{s}{RESET}")
 }
 
-fn pct_s(part: u64, total: u64) -> String {
-    if total == 0 {
-        "—".into()
+/// Полоса из блоков `█` поверх `░` (как бары Strata). Нет значения — прочерк.
+fn bar(value: Option<f64>, width: usize) -> String {
+    let width = width.max(8);
+    match value {
+        Some(v) => {
+            let filled = ((v.clamp(0.0, 100.0) / 100.0) * width as f64).round() as usize;
+            format!(
+                "{ACCENT}{}{RESET}{MUTED}{}{RESET}",
+                "█".repeat(filled),
+                "░".repeat(width - filled)
+            )
+        }
+        None => format!("{MUTED}{}{RESET}", "░".repeat(width)),
+    }
+}
+
+// -------------------------------------------------------------- форматирование
+
+/// Контекст человека: 131072 → «128K», 4096 → «4K».
+fn human_ctx(tokens: i64) -> String {
+    if tokens >= 1024 {
+        let k = tokens / 1024;
+        format!("{k}K")
     } else {
-        format!("{:.0} %", (part as f64 / total as f64) * 100.0)
+        tokens.to_string()
     }
 }
 
-fn out_free(d: u64, lang: &str) -> String {
-    crate::out::human_bytes_l(d, lang)
+fn t_state(state: &str, lang: &str) -> String {
+    if lang != "ru" {
+        return state.to_string();
+    }
+    match state {
+        "ready" => "готов".into(),
+        "loading" => "загрузка модели".into(),
+        "generating" => "генерация".into(),
+        "processing" => "обработка".into(),
+        "idle" => "ожидание".into(),
+        _ => "—".into(),
+    }
 }
 
-/// Обрезать строку до ширины терминала, считая только видимые символы
-/// (ANSI-последовательности сохраняются целиком и в ширину не идут).
-fn trunc(line: &str, width: usize) -> String {
-    let mut out = String::new();
-    let mut visible = 0usize;
-    let mut chars = line.chars().peekable();
-    while let Some(c) = chars.next() {
+/// Видимая длина строки без ANSI-последовательностей.
+fn vis(s: &str) -> usize {
+    let mut n = 0;
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
         if c == '\x1b' {
-            // наша SGR-последовательность: ESC … 'm' — копируем целиком
-            out.push('\x1b');
-            for c2 in chars.by_ref() {
-                out.push(c2);
-                if c2 == 'm' {
-                    break;
+            if it.peek() == Some(&'[') {
+                it.next();
+                for c2 in it.by_ref() {
+                    if (c2 as u32) >= 64 && (c2 as u32) <= 126 {
+                        break;
+                    }
                 }
             }
             continue;
         }
-        out.push(c);
-        visible += 1;
-        if visible >= width {
+        n += 1;
+    }
+    n
+}
+
+/// Обрезка по видимой ширине с сохранением ANSI-последовательностей.
+fn trunc(s: &str, width: usize) -> String {
+    if vis(s) <= width {
+        return s.to_string();
+    }
+    let mut out = String::new();
+    let mut used = 0;
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '\x1b' {
+            out.push(c);
+            if it.peek() == Some(&'[') {
+                out.push(it.next().unwrap());
+                for c2 in it.by_ref() {
+                    out.push(c2);
+                    if (c2 as u32) >= 64 && (c2 as u32) <= 126 {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        if used >= width {
             break;
         }
+        out.push(c);
+        used += 1;
     }
-    out.push_str(RESET);
     out
 }
 
-fn draw(stdout: &mut impl Write, lines: &[String], height: u16) -> io::Result<()> {
-    queue!(stdout, terminal::Clear(ClearType::All))?;
-    for (i, line) in lines.iter().take(height as usize).enumerate() {
-        queue!(stdout, crossterm::cursor::MoveTo(0, i as u16), Print(line.as_str()))?;
+fn fmt1(v: f64) -> String {
+    if v >= 10.0 {
+        format!("{:.0}", v)
+    } else {
+        format!("{v:.1}")
     }
-    queue!(stdout, crossterm::cursor::MoveTo(0, height.saturating_sub(1)))?;
-    stdout.flush()
+}
+
+/// Целое с разделителем разрядов как в панели: 1460 → «1 460» (ru) / «1,460» (en).
+fn num(n: i64, lang: &str) -> String {
+    let digits = n.to_string();
+    let sep = if lang == "ru" { ' ' } else { ',' };
+    let mut out = String::new();
+    for (i, c) in digits.chars().rev().enumerate() {
+        if i > 0 && i % 3 == 0 {
+            out.push(sep);
+        }
+        out.push(c);
+    }
+    out.chars().rev().collect()
+}
+   
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Снимок-заглушка: живой сервер тестам не нужен, проверяем отрисовку.
+    fn snap() -> Snapshot {
+        Snapshot {
+            url: "http://127.0.0.1:8137".into(),
+            running: true,
+            model: Some("Model-7B.basalt".into()),
+            cpu: 12.5,
+            cpu_model: "Test CPU".into(),
+            cpu_count: 8,
+            ram_total: 16 << 30,
+            ram_free: 8 << 30,
+            gpu_name: Some("Test GPU".into()),
+            gpu_util: Some(42.0),
+            gpu_mem_total: Some(12 << 30),
+            gpu_mem_used: Some(4 << 30),
+            gpu_temp: Some(61.0),
+            gpu_power: Some(120.0),
+            disk_free: Some(100 << 30),
+            os: "Linux".into(),
+            kernel: "6.0".into(),
+            lan_ip: Some("192.168.1.1".into()),
+            mode: "local".into(),
+            key_on: false,
+            metrics: None,
+            log_tail: String::new(),
+            clients: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn wrap_words_stays_within_width() {
+        let lines = wrap_words("альфа бета гамма дельта эталон", 10);
+        assert!(lines.len() > 1);
+        assert!(lines.iter().all(|l| vis(l) <= 10), "{lines:?}");
+        assert_eq!(lines.join(" "), "альфа бета гамма дельта эталон");
+    }
+
+    #[test]
+    fn help_overlay_is_a_box_within_width() {
+        for width in [100usize, 60] {
+            let lines = render(&snap(), "overview", true, &Hists::default(), "ru", width, 30, None, false);
+            assert!(lines.iter().any(|l| l.contains("Справка")));
+            assert!(lines.iter().any(|l| l.contains('┌') && l.contains('┐')));
+            assert!(lines.iter().all(|l| vis(l) <= width), "ширина {width}: {:?}", lines.iter().map(|l| vis(l)).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn help_overlay_does_not_move_tabs_or_footer() {
+        let off = render(&snap(), "overview", false, &Hists::default(), "ru", 100, 30, None, false);
+        let on = render(&snap(), "overview", true, &Hists::default(), "ru", 100, 30, None, false);
+        assert_eq!(off[1], on[1], "строка вкладок не должна двигаться");
+        assert_eq!(off.last(), on.last(), "футер не должен двигаться");
+    }
 }

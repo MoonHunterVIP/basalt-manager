@@ -3,9 +3,10 @@
 #
 # Тулчейн целиком userspace, без root и без Windows:
 #   * rustup-цель x86_64-pc-windows-gnu (хостовый rustc);
-#   * компилятор/линкер mingw — в fedora-контейнере distrobox «winebox»
-#     (dnf mingw64-gcc), обёртка tools/mingw/x86_64-w64-mingw32-gcc на PATH:
-#     rustc и cc-rs (ring) находят инструмент по имени и уходят в контейнер;
+#   * компилятор/линкер mingw — обёртка tools/mingw/x86_64-w64-mingw32-gcc на
+#     PATH: rustc и cc-rs (ring) находят инструмент по имени. Внутри обёртки —
+#     контейнер distrobox «winebox» (dnf mingw64-gcc) или распакованные без root
+#     deb-пакеты mingw-w64 в ~/toolchain/root-mingw;
 #   * цель создаётся один раз: rustup target add x86_64-pc-windows-gnu.
 #
 # Использование:
@@ -21,11 +22,18 @@ ROOT="$(dirname "$HERE")"
 
 export PATH="$HERE/mingw:$PATH"
 
-# контейнер должен существовать: distrobox create --name winebox \
-#   --image docker.io/library/fedora:42 --pull && \
+# нужен компилятор под цель: либо контейнер distrobox «winebox»
+#   distrobox create --name winebox --image docker.io/library/fedora:42 --pull &&
 #   distrobox enter winebox -- sudo dnf install -y wine mingw64-gcc
-if ! distrobox list 2>/dev/null | grep -q winebox; then
-    echo "нет контейнера «winebox» — см. шапку файла (distrobox create + mingw64-gcc)" >&2
+# либо распакованные без root deb-пакеты mingw-w64 (см. tools/mingw/):
+#   для каждой из mingw-w64-common, mingw-w64-x86-64-dev, gcc-mingw-w64-base,
+#   gcc-mingw-w64-x86-64, gcc-mingw-w64-x86-64-posix{,-runtime},
+#   binutils-mingw-w64-x86-64:
+#     curl -O http://archive.ubuntu.com/ubuntu/<pool/…>.deb
+#     dpkg -x <пакет>.deb ~/toolchain/root-mingw
+if ! distrobox list 2>/dev/null | grep -q winebox &&
+   [ ! -x "$HOME/toolchain/root-mingw/usr/bin/x86_64-w64-mingw32-gcc-posix" ]; then
+    echo "нет mingw-компилятора: ни контейнера «winebox», ни ~/toolchain/root-mingw — см. шапку файла" >&2
     exit 1
 fi
 

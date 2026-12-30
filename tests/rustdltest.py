@@ -22,7 +22,6 @@ import os
 import shutil
 import signal
 import socket
-import struct
 import subprocess
 import sys
 import tempfile
@@ -82,6 +81,11 @@ class StubState:
 
 
 STATE = StubState()
+# Имя файла -> задержка между чанками (сек). По умолчанию 0.05; сцены, где
+# остановка должна гарантированно застать активную закачку, замедляют свой
+# файл: без этого быстрая заглушка успевает докачать пак, пока тест ждёт
+# паузу другой строки (снимок состояния обновляется не мгновенно).
+SLOW_FILES = {}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -125,11 +129,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Range", f"bytes {start}-{len(data) - 1}/{len(data)}")
             self.end_headers()
             # медленная выдача: закачка всё ещё «идёт», когда жмём остановку
+            delay = SLOW_FILES.get(path.rsplit("/", 1)[-1], 0.05)
             view = memoryview(chunk)
-            for i in range(0, len(view), 65536):
-                self.wfile.write(view[i:i + 65536])
-                self.wfile.flush()
-                time.sleep(0.05)
+            try:
+                for i in range(0, len(view), 65536):
+                    self.wfile.write(view[i:i + 65536])
+                    self.wfile.flush()
+                    time.sleep(delay)
+            except (BrokenPipeError, ConnectionResetError):
+                # панель оборвала поток (отмена) — дописывать нечего
+                pass
             return
         self.send_response(404)
         self.send_header("Content-Length", "0")
@@ -486,6 +495,10 @@ def run_checks(panel, names, eng, home, state, add_tree, tree_entry):
     print("\n--- остановка всех при закачке на паузе ---")
     name_d = names["D"][0]
     name_e = names["E"][0]
+    # замедляем D: остановка «всех» обязана застать активную закачку, а
+    # подтверждение паузы E приходит с новым снимком состояния (до ~2 с) —
+    # на обычной скорости D докачался бы раньше
+    SLOW_FILES[name_d] = 0.3
     # частичные файлы отменённых прошлых раундов убираем: иначе старт каждой
     # закачки проходит проверку «файл растёт» (2 с) и тайминги сцены плывут
     for label in "DE":
@@ -508,6 +521,7 @@ def run_checks(panel, names, eng, home, state, add_tree, tree_entry):
     check(panel.dl_row(name_e) is None, "E исчезла из списка (снята с паузы)")
     check(not (models / name_e).exists(), "E: файл удалён снятием с паузы")
     wait_empty(panel, timeout=25)
+    SLOW_FILES.clear()
 
     print("\n--- обнаружение community-паков (EXTRA_REPOS) ---")
     extra0 = "Shockem/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-Q8PLE-Basalt"

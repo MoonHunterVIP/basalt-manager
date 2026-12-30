@@ -16,14 +16,14 @@
 //! Под-партия 5b: список, чистка, удаление, кэш списка релизов. Закачка и
 //! переключение (актиизация) — под-партия 5c.
 
-use crate::{fork, paths, payload, proc, server, settings, state, update};
+use crate::{fork, paths, payload, proc, settings, state, update};
 use crate::paths::current_paths;
 use crate::util::now_f;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 /// Python: VER_KEEP — сколько архивов нужного форка храним.
 const VER_KEEP: usize = 3;
@@ -371,7 +371,7 @@ pub fn startup_warm() {
 pub(crate) fn tag_fork_error(gf: &Value, tag: &str) -> Option<String> {
     let can_install = gf.get("can_install").and_then(|v| v.as_bool()).unwrap_or(false);
     if !can_install {
-        let msg = gf.get("message").and_then(|v| v.as_str()).unwrap_or("");
+        let msg = fork::message_text(gf);
         return Some(if msg.is_empty() {
             "Видеокарта не определена".to_string()
         } else {
@@ -490,10 +490,11 @@ fn ver_error(app: &state::App, msg: String) {
     v.phase = None;
 }
 
-/// Сервер жив? (Python: `server_pid() or ping(f"{basalt_url()}/health")`).
+/// Сервер жив? Только процесс Basalt: свой PIDFILE или внешний процесс с путём
+/// движка в командной строке. Ответ HTTP на том же порту от чужого приложения
+/// движок не занимает — откат и замена файлов ему не мешают.
 fn server_running(p: &paths::Paths) -> bool {
     proc::server_pid(p).is_some()
-        || proc::health_ok(&server::basalt_url(p), Duration::from_secs(1), "")
 }
 
 /// Python: `start_activate` — откат движка к версии из хранилища: подмена
@@ -611,8 +612,13 @@ fn activate_worker(app: &Arc<state::App>, tag: &str, rel: &Path) {
         payload::swap_payload(&root, &p.engine)?;
         let _ = fs::remove_dir_all(&t);
         update::remember_installed(app, tag);
+        // Окружение пересобираем, только когда в новом дереве есть из чего:
+        // без uv.lock/requirements.txt попытка честно провалится и добавит в
+        // отчёт длинное «окружение не обновлено», которого пользователь не
+        // просил — в дереве движка зависимостей просто нет.
+        let new_lock = payload::env_lock(&p.engine);
         let mut msg = format!("Движок откачен к {tag}.");
-        if payload::env_lock(&p.engine) != old_lock || !payload::env_ready(&p.engine) {
+        if new_lock.is_some() && (new_lock != old_lock || !payload::env_ready(&p.engine)) {
             {
                 let mut v = ver_lock(app);
                 v.phase = Some("env".into());
@@ -694,7 +700,7 @@ pub(crate) fn start_version_switch(app: &Arc<state::App>, tag: &str) -> (bool, S
         Some(r) if !r.is_empty() => r,
         _ => {
             release();
-            let msg = gf.get("message").and_then(|v| v.as_str()).unwrap_or("");
+            let msg = fork::message_text(&gf);
             return (
                 false,
                 if msg.is_empty() { "Видеокарта не определена".into() } else { msg.to_string() },

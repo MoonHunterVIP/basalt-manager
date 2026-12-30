@@ -274,6 +274,419 @@ DESC_QWEN36 = {
 }
 NONE = {lang: None for lang in LANGS}
 
+# ------------------------------------------------- переводы описаний каталога
+# desc/req/warn части паков приходят с Hugging Face по-русски: своей правки в
+# OVERRIDES у них нет, поэтому язык для них берём отсюда. Ключ — русская строка
+# каталога как есть; если языка в таблице нет, оставляем русский (выдумывать
+# текст за автора пака панель не вправе, а русскую строку в чужом интерфейсе
+# показывает хотя бы честно).
+
+CAT_TR = {
+    # --- desc: кванты и семьи
+    "4 бита повышенной точности (XL) — лучший баланс качества и размера в этой линейке.": {
+        "en": "4-bit high-precision (XL) — the best quality/size balance in this line.",
+        "es": "4 bits de alta precisión (XL): el mejor equilibrio entre calidad y tamaño de esta gama.",
+        "it": "4 bit ad alta precisione (XL): il miglior equilibrio tra qualità e dimensioni in questa gamma.",
+        "ko": "4비트 고정밀(XL) — 이 라인업에서 품질과 크기 균형이 가장 좋습니다.",
+        "tr": "Yüksek hassasiyetli 4 bit (XL) — bu seride kalite ile boyut dengesinin en iyisi.",
+        "zh": "4 位高精度（XL）—— 该系列中质量与体积的最佳平衡。",
+    },
+    "4-битная квантизация с плавающей точкой (NVFP4) — качество выше, чем у STQ, но пак тяжелее.": {
+        "en": "4-bit floating-point quantization (NVFP4) — better quality than STQ, but a heavier pack.",
+        "es": "Cuantización de 4 bits en punto flotante (NVFP4): más calidad que STQ, pero un paquete más pesado.",
+        "it": "Quantizzazione a 4 bit in virgola mobile (NVFP4): qualità superiore a STQ, ma pacchetto più pesante.",
+        "ko": "4비트 부동소수점 양자화(NVFP4) — STQ보다 품질이 높지만 팩이 더 무겁습니다.",
+        "tr": "4 bit kayan nokta niceleme (NVFP4) — STQ'dan daha iyi kalite, ama daha ağır paket.",
+        "zh": "4 位浮点量化（NVFP4）—— 质量高于 STQ，但模型包更大。",
+    },
+    "5 бит повышенной точности (XL) — ощутимо ближе к оригиналу, чем 4-битные паки.": {
+        "en": "5-bit high-precision (XL) — noticeably closer to the original than 4-bit packs.",
+        "es": "5 bits de alta precisión (XL): notablemente más cerca del original que los paquetes de 4 bits.",
+        "it": "5 bit ad alta precisione (XL): nettamente più vicino all'originale dei pacchetti a 4 bit.",
+        "ko": "5비트 고정밀(XL) — 4비트 팩보다 원본에 확실히 가깝습니다.",
+        "tr": "Yüksek hassasiyetli 5 bit (XL) — 4 bit paketlerden belirgin şekilde orijinale yakın.",
+        "zh": "5 位高精度（XL）—— 比 4 位模型包明显更接近原始模型。",
+    },
+    "6 бит повышенной точности (XL) — качество почти как у оригинала.": {
+        "en": "6-bit high-precision (XL) — quality almost on par with the original.",
+        "es": "6 bits de alta precisión (XL): calidad casi igual a la del original.",
+        "it": "6 bit ad alta precisione (XL): qualità quasi come l'originale.",
+        "ko": "6비트 고정밀(XL) — 품질이 원본과 거의 같습니다.",
+        "tr": "Yüksek hassasiyetli 6 bit (XL) — kalite neredeyse orijinal gibi.",
+        "zh": "6 位高精度（XL）—— 质量几乎与原始模型相当。",
+    },
+    "8 бит — максимальная точность линейки, практически оригинальная модель.": {
+        "en": "8 bits — the line's maximum precision, practically the original model.",
+        "es": "8 bits: la precisión máxima de la gama, prácticamente el modelo original.",
+        "it": "8 bit: la precisione massima della gamma, praticamente il modello originale.",
+        "ko": "8비트 — 이 라인업의 최고 정밀도, 사실상 원본 모델입니다.",
+        "tr": "8 bit — serinin en yüksek hassasiyeti, fiilen orijinal model.",
+        "zh": "8 位—— 该系列的最高精度，几乎是原始模型。",
+    },
+    "8-битная квантизация — максимальное качество в линейке Qwen4.": {
+        "en": "8-bit quantization — the highest quality in the Qwen4 line.",
+        "es": "Cuantización de 8 bits: la máxima calidad de la gama Qwen4.",
+        "it": "Quantizzazione a 8 bit: la qualità massima della gamma Qwen4.",
+        "ko": "8비트 양자화 — Qwen4 라인업에서 최고 품질입니다.",
+        "tr": "8 bit niceleme — Qwen4 serisinin en yüksek kalitesi.",
+        "zh": "8 位量化—— Qwen4 系列的最高质量。",
+    },
+    "Baidu ERNIE 5.5 Flash — только текст, без vision.": {
+        "en": "Baidu ERNIE 5.5 Flash — text only, no vision.",
+        "es": "Baidu ERNIE 5.5 Flash: solo texto, sin visión.",
+        "it": "Baidu ERNIE 5.5 Flash: solo testo, senza visione.",
+        "ko": "Baidu ERNIE 5.5 Flash — 텍스트 전용, 비전 없음.",
+        "tr": "Baidu ERNIE 5.5 Flash — yalnızca metin, vizyon yok.",
+        "zh": "Baidu ERNIE 5.5 Flash—— 仅文本，无视觉。",
+    },
+    "MoE-модель с vision — пак по умолчанию в линейке Gemma.": {
+        "en": "MoE model with vision — the default pack in the Gemma line.",
+        "es": "Modelo MoE con visión: el paquete predeterminado de la gama Gemma.",
+        "it": "Modello MoE con visione: il pacchetto predefinito della gamma Gemma.",
+        "ko": "비전이 있는 MoE 모델 — Gemma 라인업의 기본 팩입니다.",
+        "tr": "Vizyonlu MoE modeli — Gemma serisinin varsayılan paketi.",
+        "zh": "带视觉的 MoE 模型—— Gemma 系列的默认模型包。",
+    },
+    "NVFP4 с 8-битной декомпрессией (DQ8) — точнее, чем DQ6_K, и чуть тяжелее его.": {
+        "en": "NVFP4 with 8-bit dequantization (DQ8) — more precise than DQ6_K, and a little heavier.",
+        "es": "NVFP4 con dequantización de 8 bits (DQ8): más preciso que DQ6_K y algo más pesado.",
+        "it": "NVFP4 con dequantizzazione a 8 bit (DQ8): più preciso di DQ6_K e un po' più pesante.",
+        "ko": "8비트 역양자화(DQ8)가 적용된 NVFP4 — DQ6_K보다 정확하고 약간 더 무겁습니다.",
+        "tr": "8 bit ters nicelemeli (DQ8) NVFP4 — DQ6_K'ten daha hassas, biraz daha ağır.",
+        "zh": "带 8 位反量化的 NVFP4（DQ8）—— 比 DQ6_K 更精确，也略大一些。",
+    },
+    "Qwen3.8 27B без цензуры (квантизация NVFP4).": {
+        "en": "Uncensored Qwen3.8 27B (NVFP4 quantization).",
+        "es": "Qwen3.8 27B sin censura (cuantización NVFP4).",
+        "it": "Qwen3.8 27B senza censura (quantizzazione NVFP4).",
+        "ko": "검열 없는 Qwen3.8 27B (NVFP4 양자화).",
+        "tr": "Sansürsüz Qwen3.8 27B (NVFP4 niceleme).",
+        "zh": "无审查的 Qwen3.8 27B（NVFP4 量化）。",
+    },
+    "Qwen3.8 Flash-Next без цензуры, квант тяжелее (DQ8).": {
+        "en": "Uncensored Qwen3.8 Flash-Next, heavier quant (DQ8).",
+        "es": "Qwen3.8 Flash-Next sin censura, cuantización más pesada (DQ8).",
+        "it": "Qwen3.8 Flash-Next senza censura, quantizzazione più pesante (DQ8).",
+        "ko": "검열 없는 Qwen3.8 Flash-Next, 더 무거운 양자화(DQ8).",
+        "tr": "Sansürsüz Qwen3.8 Flash-Next, daha ağır niceleme (DQ8).",
+        "zh": "无审查的 Qwen3.8 Flash-Next，量化更大（DQ8）。",
+    },
+    "Qwen3.8 Flash-Next без цензуры.": {
+        "en": "Uncensored Qwen3.8 Flash-Next.",
+        "es": "Qwen3.8 Flash-Next sin censura.",
+        "it": "Qwen3.8 Flash-Next senza censura.",
+        "ko": "검열 없는 Qwen3.8 Flash-Next.",
+        "tr": "Sansürsüz Qwen3.8 Flash-Next.",
+        "zh": "无审查的 Qwen3.8 Flash-Next。",
+    },
+    "Tencent Hy4 flash — быстрая MoE-модель с длинным контекстом.": {
+        "en": "Tencent Hy4 flash — a fast MoE model with a long context.",
+        "es": "Tencent Hy4 flash: un modelo MoE rápido con contexto largo.",
+        "it": "Tencent Hy4 flash: un modello MoE veloce con contesto lungo.",
+        "ko": "Tencent Hy4 flash — 긴 컨텍스트를 지원하는 빠른 MoE 모델.",
+        "tr": "Tencent Hy4 flash — uzun bağlamlı hızlı bir MoE modeli.",
+        "zh": "Tencent Hy4 flash—— 支持长上下文的快速 MoE 模型。",
+    },
+    "Вариант без цензуры (база OpenUncensored): квантизация NVFP4, добавлены ускорители генерации.": {
+        "en": "Uncensored variant (OpenUncensored base): NVFP4 quantization, generation accelerators added.",
+        "es": "Variante sin censura (base OpenUncensored): cuantización NVFP4, con aceleradores de generación.",
+        "it": "Variante senza censura (base OpenUncensored): quantizzazione NVFP4, con acceleratori di generazione.",
+        "ko": "검열 없는 변형(OpenUncensored 기반): NVFP4 양자화, 생성 가속기가 추가됨.",
+        "tr": "Sansürsüz varyant (OpenUncensored tabanı): NVFP4 niceleme, üretim hızlandırıcıları eklendi.",
+        "zh": "无审查版本（基于 OpenUncensored）：NVFP4 量化，并加入生成加速器。",
+    },
+    "Вариант без цензуры (база Uncensored от kitaniai): квантизация NVFP4, таблица n-gram в Q8_0, добавлены ускорители генерации.": {
+        "en": "Uncensored variant (kitaniai's Uncensored base): NVFP4 quantization, n-gram table in Q8_0, generation accelerators added.",
+        "es": "Variante sin censura (base Uncensored de kitaniai): cuantización NVFP4, tabla n-gram en Q8_0, con aceleradores de generación.",
+        "it": "Variante senza censura (base Uncensored di kitaniai): quantizzazione NVFP4, tabella n-gram in Q8_0, con acceleratori di generazione.",
+        "ko": "검열 없는 변형(kitaniai의 Uncensored 기반): NVFP4 양자화, n-gram 표는 Q8_0, 생성 가속기 추가.",
+        "tr": "Sansürsüz varyant (kitaniai'nin Uncensored tabanı): NVFP4 niceleme, n-gram tablosu Q8_0, üretim hızlandırıcıları eklendi.",
+        "zh": "无审查版本（kitaniai 的 Uncensored 基座）：NVFP4 量化，n-gram 表为 Q8_0，并加入生成加速器。",
+    },
+    "Квант класса 1,5 бита — на ступень выше минимального: подсчёт такой же лёгкий, качество чуть лучше.": {
+        "en": "1.5-bit class quant — one step above the minimum: just as cheap to compute, slightly better quality.",
+        "es": "Cuantización de clase 1,5 bits: un escalón sobre la mínima, el coste de cálculo es igual y la calidad algo mejor.",
+        "it": "Quantizzazione di classe 1,5 bit: un gradino sopra la minima, calcolo leggero uguale, qualità appena migliore.",
+        "ko": "1.5비트급 양자화 — 최소급보다 한 단계 위: 연산 부담은 같고 품질이 조금 낫습니다.",
+        "tr": "1,5 bit sınıfı niceleme — en küçüğün bir üstü: hesaplama aynı hafiflikte, kalite biraz daha iyi.",
+        "zh": "1.5 位级量化—— 比最低档高一级：计算开销相同，质量略好。",
+    },
+    "Квант класса 2 бита — между минимальным IQ1_M и максимальным NVFP4.": {
+        "en": "2-bit class quant — between the minimal IQ1_M and the top NVFP4.",
+        "es": "Cuantización de clase 2 bits: entre la mínima IQ1_M y la máxima NVFP4.",
+        "it": "Quantizzazione di classe 2 bit: tra la minima IQ1_M e la massima NVFP4.",
+        "ko": "2비트급 양자화 — 최소급 IQ1_M과 최고급 NVFP4 사이.",
+        "tr": "2 bit sınıfı niceleme — en küçük IQ1_M ile en büyük NVFP4 arasında.",
+        "zh": "2 位级量化—— 介于最小的 IQ1_M 与最高的 NVFP4 之间。",
+    },
+    "Квант класса 2 бита — следующий шаг по качеству после IQ1_M.": {
+        "en": "2-bit class quant — the next quality step after IQ1_M.",
+        "es": "Cuantización de clase 2 bits: el siguiente paso de calidad tras IQ1_M.",
+        "it": "Quantizzazione di classe 2 bit: il passo successivo in qualità dopo IQ1_M.",
+        "ko": "2비트급 양자화 — IQ1_M 다음 품질 단계.",
+        "tr": "2 bit sınıfı niceleme — IQ1_M'den sonraki kalite adımı.",
+        "zh": "2 位级量化—— IQ1_M 之后的下一个质量档位。",
+    },
+    "Квант класса 3 бита — первый в линейке, который идёт близко к оригиналу.": {
+        "en": "3-bit class quant — the first in the line that gets close to the original.",
+        "es": "Cuantización de clase 3 bits: la primera de la gama que se acerca al original.",
+        "it": "Quantizzazione di classe 3 bit: la prima della gamma che si avvicina all'originale.",
+        "ko": "3비트급 양자화 — 원본에 근접하는 이 라인업의 첫 단계.",
+        "tr": "3 bit sınıfı niceleme — orijinale yaklaşan serinin ilk kademesi.",
+        "zh": "3 位级量化—— 该系列中第一个接近原始模型的档位。",
+    },
+    "Компактный MoE — один из самых лёгких паков в каталоге.": {
+        "en": "Compact MoE — one of the lightest packs in the catalog.",
+        "es": "MoE compacto: uno de los paquetes más ligeros del catálogo.",
+        "it": "MoE compatto: uno dei pacchetti più leggeri del catalogo.",
+        "ko": "컴팩트 MoE — 카탈로그에서 가장 가벼운 팩 중 하나.",
+        "tr": "Kompakt MoE — katalogdaki en hafif paketlerden biri.",
+        "zh": "紧凑型 MoE—— 目录中最轻的模型包之一。",
+    },
+    "Максимальное качество в линейке DeepSeek V4.1 Flash.": {
+        "en": "The highest quality in the DeepSeek V4.1 Flash line.",
+        "es": "La máxima calidad de la gama DeepSeek V4.1 Flash.",
+        "it": "La qualità massima della gamma DeepSeek V4.1 Flash.",
+        "ko": "DeepSeek V4.1 Flash 라인업에서 최고 품질.",
+        "tr": "DeepSeek V4.1 Flash serisinin en yüksek kalitesi.",
+        "zh": "DeepSeek V4.1 Flash 系列的最高质量。",
+    },
+    "Минимальный квант (класс 1 бита) — самый лёгкий подсчёт в линейке, для слабых ПК.": {
+        "en": "Minimal quant (1-bit class) — the lightest compute in the line, for weak PCs.",
+        "es": "Cuantización mínima (clase 1 bit): el cálculo más ligero de la gama, para PCs modestos.",
+        "it": "Quantizzazione minima (classe 1 bit): il calcolo più leggero della gamma, per PC modesti.",
+        "ko": "최소급 양자화(1비트급) — 이 라인업에서 가장 가벼운 연산, 저사양 PC용.",
+        "tr": "En küçük niceleme (1 bit sınıfı) — serinin en hafif hesabı, düşük güçlü PC'ler için.",
+        "zh": "最低档量化（1 位级）—— 该系列计算开销最小，适合低配电脑。",
+    },
+    "Пак по умолчанию в линейке — максимальное качество.": {
+        "en": "The line's default pack — maximum quality.",
+        "es": "El paquete predeterminado de la gama: máxima calidad.",
+        "it": "Il pacchetto predefinito della gamma: qualità massima.",
+        "ko": "라인업의 기본 팩 — 최대 품질.",
+        "tr": "Serinin varsayılan paketi — en yüksek kalite.",
+        "zh": "该系列的默认模型包—— 最高质量。",
+    },
+    "Пак по умолчанию для DeepSeek V4.1 Flash.": {
+        "en": "The default pack for DeepSeek V4.1 Flash.",
+        "es": "El paquete predeterminado para DeepSeek V4.1 Flash.",
+        "it": "Il pacchetto predefinito per DeepSeek V4.1 Flash.",
+        "ko": "DeepSeek V4.1 Flash의 기본 팩.",
+        "tr": "DeepSeek V4.1 Flash için varsayılan paket.",
+        "zh": "DeepSeek V4.1 Flash 的默认模型包。",
+    },
+    "Плотная модель с vision — самая большая в линейке Gemma.": {
+        "en": "Dense model with vision — the largest in the Gemma line.",
+        "es": "Modelo denso con visión: el más grande de la gama Gemma.",
+        "it": "Modello denso con visione: il più grande della gamma Gemma.",
+        "ko": "비전이 있는 조밀한 모델 — Gemma 라인업에서 가장 큽니다.",
+        "tr": "Vizyonlu yoğun model — Gemma serisinin en büyüğü.",
+        "zh": "带视觉的密集模型—— Gemma 系列中最大的一个。",
+    },
+    "Плотная модель, только текст — самая маленькая в линейке Gemma.": {
+        "en": "Dense model, text only — the smallest in the Gemma line.",
+        "es": "Modelo denso, solo texto: el más pequeño de la gama Gemma.",
+        "it": "Modello denso, solo testo: il più piccolo della gamma Gemma.",
+        "ko": "텍스트 전용 조밀한 모델 — Gemma 라인업에서 가장 작습니다.",
+        "tr": "Yoğun model, yalnızca metin — Gemma serisinin en küçüğü.",
+        "zh": "仅文本的密集模型—— Gemma 系列中最小的一个。",
+    },
+    "Плотная модель: в каждом токене участвуют все 27 млрд параметров.": {
+        "en": "Dense model: all 27 billion parameters take part in every token.",
+        "es": "Modelo denso: los 27 000 millones de parámetros participan en cada token.",
+        "it": "Modello denso: tutti i 27 miliardi di parametri partecipano a ogni token.",
+        "ko": "조밀한 모델: 모든 270억 개 매개변수가 각 토큰에 참여합니다.",
+        "tr": "Yoğun model: her token için 27 milyar parametrenin tamamı çalışır.",
+        "zh": "密集模型：每个 token 都动用全部 270 亿参数。",
+    },
+    "Сбалансированный квант — середина между качеством и размером файла.": {
+        "en": "Balanced quant — the middle ground between quality and file size.",
+        "es": "Cuantización equilibrada: punto medio entre calidad y tamaño de archivo.",
+        "it": "Quantizzazione bilanciata: via di mezzo tra qualità e dimensione del file.",
+        "ko": "균형 잡힌 양자화 — 품질과 파일 크기의 중간 지점.",
+        "tr": "Dengeli niceleme — kalite ile dosya boyutu arasında orta yol.",
+        "zh": "均衡量化—— 质量与文件体积之间的折中。",
+    },
+    "Умная квантизация (STQ), максимальная точность линейки — ближе всего к оригиналу.": {
+        "en": "Smart quantization (STQ), the line's top precision — closest to the original.",
+        "es": "Cuantización inteligente (STQ), la precisión máxima de la gama: la más cercana al original.",
+        "it": "Quantizzazione smart (STQ), la precisione massima della gamma: la più vicina all'originale.",
+        "ko": "스마트 양자화(STQ), 이 라인업의 최고 정밀도 — 원본에 가장 가까움.",
+        "tr": "Akıllı niceleme (STQ), serinin en yüksek hassasiyeti — orijinale en yakını.",
+        "zh": "智能量化（STQ），该系列的最高精度—— 最接近原始模型。",
+    },
+    "Умная квантизация (STQ), файл ещё меньше — качество чуть ниже версии под 12 ГБ.": {
+        "en": "Smart quantization (STQ), an even smaller file — quality slightly below the 12 GB version.",
+        "es": "Cuantización inteligente (STQ), archivo aún menor: calidad algo inferior a la versión de 12 GB.",
+        "it": "Quantizzazione smart (STQ), file ancora più piccolo: qualità appena sotto la versione da 12 GB.",
+        "ko": "스마트 양자화(STQ), 파일이 더 작음 — 품질은 12 GB 버전보다 조금 낮음.",
+        "tr": "Akıllı niceleme (STQ), dosya daha küçük — kalite 12 GB sürümünden biraz düşük.",
+        "zh": "智能量化（STQ），文件更小—— 质量略低于 12 GB 版本。",
+    },
+    "Умная квантизация (STQ): веса сжаты почти без потери точности — качество близко к оригинальной модели, файл меньше.": {
+        "en": "Smart quantization (STQ): weights compressed with almost no precision loss — quality close to the original model, smaller file.",
+        "es": "Cuantización inteligente (STQ): pesos comprimidos casi sin pérdida de precisión; calidad cercana al modelo original y archivo menor.",
+        "it": "Quantizzazione smart (STQ): pesi compressi quasi senza perdita di precisione: qualità vicina al modello originale, file più piccolo.",
+        "ko": "스마트 양자화(STQ): 가중치를 거의 손실 없이 압축 — 품질은 원본 모델에 가깝고 파일은 더 작습니다.",
+        "tr": "Akıllı niceleme (STQ): ağırlıklar neredeyse hassasiyet kaybı olmadan sıkıştırılır — kalite orijinale yakın, dosya daha küçük.",
+        "zh": "智能量化（STQ）：权重几乎无损压缩—— 质量接近原始模型，文件更小。",
+    },
+    "Файнтюн «Unbound» + дополнительный слой PLE (Q8_0) — тяжелее, качество выше.": {
+        "en": "\"Unbound\" fine-tune + an extra PLE layer (Q8_0) — heavier, higher quality.",
+        "es": "Ajuste «Unbound» + capa PLE adicional (Q8_0): más pesado, mayor calidad.",
+        "it": "Fine-tune «Unbound» + layer PLE aggiuntivo (Q8_0): più pesante, qualità superiore.",
+        "ko": "「Unbound」 파인튜닝 + 추가 PLE 레이어(Q8_0) — 더 무겁지만 품질이 높음.",
+        "tr": "\"Unbound\" ince ayarı + ek PLE katmanı (Q8_0) — daha ağır, daha yüksek kalite.",
+        "zh": "「Unbound」微调 + 额外 PLE 层（Q8_0）—— 体积更大，质量更高。",
+    },
+    "Файнтюн «Unbound» — без цензуры.": {
+        "en": "\"Unbound\" fine-tune — uncensored.",
+        "es": "Ajuste «Unbound»: sin censura.",
+        "it": "Fine-tune «Unbound»: senza censura.",
+        "ko": "「Unbound」 파인튜닝 — 검열 없음.",
+        "tr": "\"Unbound\" ince ayarı — sansürsüz.",
+        "zh": "「Unbound」微调—— 无审查。",
+    },
+    "Файнтюн без цензуры (аблитерация), квантизация MXFP8 — максимальное качество.": {
+        "en": "Uncensored fine-tune (abliteration), MXFP8 quantization — maximum quality.",
+        "es": "Ajuste sin censura (ablitación), cuantización MXFP8: máxima calidad.",
+        "it": "Fine-tune senza censura (abliterazione), quantizzazione MXFP8: qualità massima.",
+        "ko": "검열 없는 파인튜닝(abliteration), MXFP8 양자화 — 최대 품질.",
+        "tr": "Sansürsüz ince ayar (abliteration), MXFP8 niceleme — en yüksek kalite.",
+        "zh": "无审查微调（abliteration），MXFP8 量化—— 最高质量。",
+    },
+    "Файнтюн без цензуры (аблитерация): модель не отказывает в вопросах.": {
+        "en": "Uncensored fine-tune (abliteration): the model doesn't refuse questions.",
+        "es": "Ajuste sin censura (ablitación): el modelo no rechaza las preguntas.",
+        "it": "Fine-tune senza censura (abliterazione): il modello non rifiuta le domande.",
+        "ko": "검열 없는 파인튜닝(abliteration): 모델이 질문을 거부하지 않습니다.",
+        "tr": "Sansürsüz ince ayar (abliteration): model soruları reddetmez.",
+        "zh": "无审查微调（abliteration）：模型不会拒绝提问。",
+    },
+    "Файнтюн без цензуры (квантизация NVFP4).": {
+        "en": "Uncensored fine-tune (NVFP4 quantization).",
+        "es": "Ajuste sin censura (cuantización NVFP4).",
+        "it": "Fine-tune senza censura (quantizzazione NVFP4).",
+        "ko": "검열 없는 파인튜닝(NVFP4 양자화).",
+        "tr": "Sansürsüz ince ayar (NVFP4 niceleme).",
+        "zh": "无审查微调（NVFP4 量化）。",
+    },
+    # --- req: что нужно паку
+    "Квантизация NVFP4+DQ6_K; контекст 262K, vision.": {
+        "en": "NVFP4+DQ6_K quantization; 262K context, vision.",
+        "es": "Cuantización NVFP4+DQ6_K; contexto de 262K, visión.",
+        "it": "Quantizzazione NVFP4+DQ6_K; contesto 262K, visione.",
+        "ko": "NVFP4+DQ6_K 양자화, 컨텍스트 262K, 비전.",
+        "tr": "NVFP4+DQ6_K niceleme; 262K bağlam, vizyon.",
+        "zh": "NVFP4+DQ6_K 量化；上下文 262K，带视觉。",
+    },
+    "Контекст 1M, vision.": {
+        "en": "1M context, vision.",
+        "es": "Contexto de 1M, visión.",
+        "it": "Contesto 1M, visione.",
+        "ko": "컨텍스트 1M, 비전.",
+        "tr": "1M bağlam, vizyon.",
+        "zh": "上下文 1M，带视觉。",
+    },
+    "Контекст 1M; для мощных серверов.": {
+        "en": "1M context; for powerful servers.",
+        "es": "Contexto de 1M; para servidores potentes.",
+        "it": "Contesto 1M; per server potenti.",
+        "ko": "컨텍스트 1M; 강력한 서버용.",
+        "tr": "1M bağlam; güçlü sunucular için.",
+        "zh": "上下文 1M；适用于高性能服务器。",
+    },
+    "Контекст 262K, vision (картинки).": {
+        "en": "262K context, vision (images).",
+        "es": "Contexto de 262K, visión (imágenes).",
+        "it": "Contesto 262K, visione (immagini).",
+        "ko": "컨텍스트 262K, 비전(이미지).",
+        "tr": "262K bağlam, vizyon (görüntüler).",
+        "zh": "上下文 262K，视觉（图片）。",
+    },
+    "Контекст 262K, vision.": {
+        "en": "262K context, vision.",
+        "es": "Contexto de 262K, visión.",
+        "it": "Contesto 262K, visione.",
+        "ko": "컨텍스트 262K, 비전.",
+        "tr": "262K bağlam, vizyon.",
+        "zh": "上下文 262K，视觉。",
+    },
+    "Плотная модель — тяжёлая для домашних ПК.": {
+        "en": "Dense model — heavy for home PCs.",
+        "es": "Modelo denso: pesado para PCs domésticos.",
+        "it": "Modello denso: pesante per PC domestici.",
+        "ko": "조밀한 모델 — 가정용 PC에는 무겁습니다.",
+        "tr": "Yoğun model — ev PC'leri için ağır.",
+        "zh": "密集模型—— 对家用电脑负担较重。",
+    },
+    "Тяжелее обычного NVFP4.": {
+        "en": "Heavier than regular NVFP4.",
+        "es": "Más pesado que el NVFP4 habitual.",
+        "it": "Più pesante dell'NVFP4 normale.",
+        "ko": "일반 NVFP4보다 무겁습니다.",
+        "tr": "Normal NVFP4'ten daha ağır.",
+        "zh": "比普通 NVFP4 更大。",
+    },
+    # --- warn: чем пак неудобен
+    "Генерация медленнее, чем у паков STQ.": {
+        "en": "Generation is slower than STQ packs.",
+        "es": "La generación es más lenta que en los paquetes STQ.",
+        "it": "La generazione è più lenta dei pacchetti STQ.",
+        "ko": "생성 속도가 STQ 팩보다 느립니다.",
+        "tr": "Üretim, STQ paketlerinden yavaş.",
+        "zh": "生成速度比 STQ 模型包慢。",
+    },
+    "Качество заметно ниже, чем у старших квантов.": {
+        "en": "Quality is noticeably below the larger quants.",
+        "es": "Calidad notablemente inferior a las cuantizaciones superiores.",
+        "it": "Qualità nettamente inferiore alle quantizzazioni superiori.",
+        "ko": "상위 양자화보다 품질이 확연히 낮습니다.",
+        "tr": "Kalite, üst nicelemelerden belirgin şekilde düşük.",
+        "zh": "质量明显低于更高档的量化。",
+    },
+    "Качество ниже, чем у старших квантов; нужен быстрый SSD.": {
+        "en": "Quality below the larger quants; a fast SSD is needed.",
+        "es": "Calidad inferior a las cuantizaciones superiores; se necesita un SSD rápido.",
+        "it": "Qualità inferiore alle quantizzazioni superiori; serve un SSD veloce.",
+        "ko": "상위 양자화보다 품질이 낮고 빠른 SSD가 필요합니다.",
+        "tr": "Kalite üst nicelemelerden düşük; hızlı bir SSD gerekir.",
+        "zh": "质量低于更高档的量化；需要快速 SSD。",
+    },
+    "Медленнее паков, целиком влезающих в видеопамять.": {
+        "en": "Slower than packs that fit entirely in VRAM.",
+        "es": "Más lento que los paquetes que caben enteros en la VRAM.",
+        "it": "Più lento dei pacchetti che stanno interamente in VRAM.",
+        "ko": "전체적으로 VRAM에 들어가는 팩보다 느립니다.",
+        "tr": "Tamamen VRAM'e sığan paketlerden yavaş.",
+        "zh": "比能完全装入显存的模型包更慢。",
+    },
+    "На картах 12 ГБ — будет медленно.": {
+        "en": "On 12 GB cards — will be slow.",
+        "es": "En tarjetas de 12 GB — será lento.",
+        "it": "Su schede da 12 GB — sarà lento.",
+        "ko": "12 GB 카드에서는 느림.",
+        "tr": "12 GB kartlarda — yavaş olacak.",
+        "zh": "在 12 GB 显卡上—— 会很慢。",
+    },
+    "На картах 12 ГБ — медленнее.": {
+        "en": "On 12 GB cards — slower.",
+        "es": "En tarjetas de 12 GB — más lento.",
+        "it": "Su schede da 12 GB — più lento.",
+        "ko": "12 GB 카드에서는 더 느림.",
+        "tr": "12 GB kartlarda — daha yavaş.",
+        "zh": "在 12 GB 显卡上—— 更慢。",
+    },
+}
+
+
+def cat_tr(text, lang: str):
+    """Описание пака на языке панели; без перевода в таблице — как прислал автор."""
+    if not text or lang == "ru":
+        return text
+    return CAT_TR.get(text, {}).get(lang) or text
+
+
 OVERRIDES = {
     "Qwen4-35B-A3B-MXFP8.basalt": {"req": REQ_1M, "warn": SLOW_REGULAR},
     "Qwen4-35B-A3B-abliterated-MXFP8.basalt": {"req": NONE, "warn": SLOW_REGULAR},
@@ -796,15 +1209,18 @@ def build_catalog(lang: str, base_entries: list) -> list:
     for e in base_entries:
         ov = OVERRIDES.get(e["file"], {})
         ne = dict(e)
-        if "desc" in ov:
-            ne["desc"] = ov["desc"][lang]
-        if "req" in ov:
-            ne["req"] = ov["req"][lang]
-        if "warn" in ov:
-            ne["warn"] = ov["warn"][lang]
+        # своей правки нет — берём перевод русской строки каталога (CAT_TR)
+        for k in ("desc", "req", "warn"):
+            if k in ov:
+                ne[k] = ov[k][lang]
+            else:
+                ne[k] = cat_tr(ne.get(k), lang)
         m = mem_for(e, lang)
         ne["mem"] = {"total": m["total"], "note": m["note"]}
         ne["mem_bytes"] = m["mem_bytes"]
+        # размер на диске — десятичные единицы, и они зависят от языка:
+        # в русской базе написано «80.3 ГБ», в английском — «80.3 GB»
+        ne["human"] = human(e["bytes"], lang)
         # статическая рекомендация убрана: плашку в UI рисует железо
         # (mem_bytes против VRAM+RAM этого ПК), не флаг из каталога
         ne["rec"] = False

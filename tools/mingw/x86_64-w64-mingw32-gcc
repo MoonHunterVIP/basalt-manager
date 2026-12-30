@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 # Обёртка x86_64-w64-mingw32-gcc для кросс-сборки под Windows без установленного
-# mingw на хосте: вызов пробрасывается в fedora-контейнер distrobox «winebox»
-# (там стоит mingw64-gcc). Домашний каталог контейнер видит по тому же пути
-# ($HOME смонтирован один в один), поэтому абсолютные пути аргументов — что
-# rustc (линкер по умолчанию для цели x86_64-pc-windows-gnu), что cc-rs
-# (сборка ring для windows-цели) — работают как есть.
+# mingw на хосту. Компилятор ищется в двух местах, в порядке предпочтения:
+#
+#   1. distrobox-контейнер «winebox» (fedora, dnf mingw64-gcc) — вызов
+#      пробрасывается туда. Домашний каталог контейнер видит по тому же пути
+#      ($HOME смонтирован один в один), поэтому абсолютные пути аргументов —
+#      что rustc (линкер по умолчанию для цели x86_64-pc-windows-gnu), что
+#      cc-rs (сборка ring для windows-цели) — работают как есть.
+#   2. $HOME/toolchain/root-mingw — набор deb-пакетов mingw-w64, распакованных
+#      без root (`dpkg -x gcc-mingw-w64-x86-64-posix … ~/toolchain/root-mingw`).
+#      Годится там, где контейнерного рантайма нет (и там, где нет root).
 #
 # Зачем это нужно: rustls (через ureq) тянет ring — C-код, который cc-rs
 # компилирует под целевую платформу ещё на стадии check/build. Без обёртки
@@ -15,4 +20,17 @@
 # (он смонтирован 1:1) — при вызове по имени поиск в контейнерном PATH нашёл
 # бы ЭТУ САМУЮ обёртку (tools/mingw от хоста) и замкнул бы рекурсию.
 set -euo pipefail
-exec distrobox enter winebox -- /usr/bin/x86_64-w64-mingw32-gcc "$@"
+
+if command -v distrobox >/dev/null 2>&1 && distrobox list --no-color 2>/dev/null | grep -qw winebox; then
+  exec distrobox enter winebox -- /usr/bin/x86_64-w64-mingw32-gcc "$@"
+fi
+
+LOCAL="${HOME}/toolchain/root-mingw/usr/bin/x86_64-w64-mingw32-gcc-posix"
+if [[ -x "$LOCAL" ]]; then
+  exec "$LOCAL" "$@"
+fi
+
+echo "x86_64-w64-mingw32-gcc: не найден ни контейнер winebox, ни $LOCAL" >&2
+echo "нужен контейнер distrobox с mingw64-gcc либо распакованные без root deb-пакеты" >&2
+echo "mingw-w64 в ~/toolchain/root-mingw (см. tools/build-windows.sh)" >&2
+exit 127

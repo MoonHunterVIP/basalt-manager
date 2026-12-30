@@ -2,7 +2,7 @@
 //! headroom в стиле Strata (резерв VRAM/ОЗУ + потоки), проверка kv/видения
 //! и тело для `config::launch_config`.
 //!
-//! Поля тела — те же, что отправляет карточка «Запуск» панели (page-*.html,
+//! Поля тела — те же, что отправляет карточка «Запуск» панели (`js/launch.js`,
 //! `launchParams()`): file, alias, max_context, kv, vram_reserve_mib,
 //! ram_reserve_mib, pool_workers, vision.
 

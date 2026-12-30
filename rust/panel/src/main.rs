@@ -57,7 +57,7 @@ struct Args {
 
 fn usage() -> String {
     "\
-usage: basalt-manager [-h] [--port PORT] [--no-browser] [--no-tray] [--install]
+usage: basalt-manager [-h] [--version] [--port PORT] [--no-browser] [--no-tray] [--install]
                  [--uninstall] [--launch] [--purge] [--models] [--engine] [--full] [--autostart]
                  [--lang {ru,en,es,it,ko,tr,zh}]
 
@@ -66,6 +66,7 @@ Basalt Manager — локальная панель сервера Basalt (Linux 
 
 опции:
   -h, --help            этот текст
+  --version             версия менеджера и выход
   --port PORT           порт веб-панели менеджера (по умолчанию 8090)
   --no-browser          не открывать браузер автоматически
   --no-tray             не показывать значок в системном трее
@@ -122,6 +123,10 @@ fn parse_args() -> Args {
         match arg.as_str() {
             "-h" | "--help" => {
                 println!("{}", usage());
+                std::process::exit(0);
+            }
+            "--version" => {
+                println!("Basalt Manager {}", state::MANAGER_VERSION);
                 std::process::exit(0);
             }
             "--port" => match value() {

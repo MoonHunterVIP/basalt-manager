@@ -5,10 +5,9 @@
 //! Порядок выбора форка и тексты сообщений совпадают дословно — по ним панель
 //! решает, глушить ли кнопку «Запустить» и что писать в баннере.
 
-use crate::{hw, paths, settings};
+use crate::{hw, msg, paths, settings};
 use serde_json::{json, Value};
-use std::collections::HashMap;
-use std::fs;
+use std::collections::HashMap;use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -534,7 +533,10 @@ fn sm(cc: Option<&str>) -> String {
     }
 }
 
-/// (короткий статус, готовый текст для панели) — тексты те же, что в Python.
+/// (статус, шаблон сообщения, аргументы шаблона) — текст берётся из `msg`,
+/// а значения подставляет и интерфейс, и журнал. Так одна фраза живёт в одном
+/// месте и переводится словарём, а путь к папке движка остаётся путём.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn fork_state_msg(
     state: &str,
     gpus: &[GpuRow],
@@ -543,7 +545,7 @@ pub(crate) fn fork_state_msg(
     drv: Option<&str>,
     bin_cc: Option<&str>,
     engine_dir: &Path,
-) -> (String, String) {
+) -> (String, &'static str, Value) {
     let name0 = gpus.first().and_then(|g| g.name.clone());
     let cc = gpus.first().and_then(|g| g.cc.clone());
     let gpu = match name0 {
@@ -558,39 +560,30 @@ pub(crate) fn fork_state_msg(
         }
     };
     let cc_s = cc.as_deref();
+    let mut args = serde_json::Map::new();
+    let mut arg = |k: &str, v: String| {
+        args.insert(k.to_string(), json!(v));
+    };
+    arg("gpu", gpu.clone());
+    arg("cc", sm(cc_s));
+    arg("fork", fork_name(want));
+    arg("driver_min", DRIVER_MIN.to_string());
+    if let Some(d) = drv {
+        arg("driver", d.to_string());
+    }
 
     if state == "ok" {
-        return (
-            state.to_string(),
-            format!(
-                "Видеокарта {gpu} (архитектура {}) — движок {}",
-                sm(cc_s),
-                fork_name(want)
-            ),
-        );
+        return (state.to_string(), msg::FORK_OK, Value::Object(args));
     }
-    let drv_bad = driver_too_old(drv);
-    let drv_hint = match (drv_bad, drv) {
-        (true, Some(d)) => format!("Драйвер NVIDIA {d} старше ветки R{DRIVER_MIN} — обновите его."),
-        _ => format!("Установите драйвер NVIDIA ветки R{DRIVER_MIN} или новее."),
-    };
     if state == "no_gpu" {
-        return (state.to_string(), format!(
-            "Не можем определить видеокарту: утилита nvidia-smi не найдена — \
-             похоже, нет драйвера NVIDIA. {drv_hint} Установка и запуск движка \
-             недоступны; перезапустите менеджер после установки драйвера."));
+        return (state.to_string(), msg::FORK_NO_GPU, Value::Object(args));
     }
     if state == "unknown_gpu" {
-        return (state.to_string(), format!(
-            "Не можем определить архитектуру видеокарты {gpu}: nvidia-smi не \
-             сообщает compute capability, а в списке карт этой модели нет. \
-             {drv_hint} Установка и запуск движка недоступны."));
+        return (state.to_string(), msg::FORK_UNKNOWN_GPU, Value::Object(args));
     }
     if state == "unsupported" {
-        let drv_txt = match (drv_bad, drv) {
-            (true, Some(d)) => format!(" Кроме того, драйвер NVIDIA {d} старше ветки R{DRIVER_MIN}."),
-            _ => String::new(),
-        };
+        // перечень готовых сборок — названия форков, архитектуры и модели карт:
+        // данные, а не текст интерфейса, поэтому переводить их не нужно
         let sup = ENGINE_FORKS
             .iter()
             .map(|f| {
@@ -599,32 +592,20 @@ pub(crate) fn fork_state_msg(
             })
             .collect::<Vec<String>>()
             .join("; ");
-        let cc_txt = if cc.is_some() { format!(" (архитектура {})", sm(cc_s)) } else { String::new() };
-        return (state.to_string(), format!(
-            "Видеокарта {gpu}{cc_txt} не поддерживается.{drv_txt} \
-             Готовые сборки движка есть только для: {sup}."));
+        arg("forks", sup);
+        let tpl = if cc.is_some() { msg::FORK_UNSUPPORTED } else { msg::FORK_UNSUPPORTED_NOCC };
+        return (state.to_string(), tpl, Value::Object(args));
     }
     if state == "arm_no_build" {
-        return (state.to_string(), format!(
-            "Эта карта ({gpu}, {}) требует Arm64-архивов, а {} собирается только \
-             под x86-64: на Arm64 выпускается только Basalt для Blackwell \
-             (DGX Spark, RTX Spark).",
-            sm(cc_s),
-            fork_name(want)));
+        return (state.to_string(), msg::FORK_ARM_NO_BUILD, Value::Object(args));
     }
     if state == "mismatch" {
-        return (state.to_string(), format!(
-            "Похоже, видеокарту сменили: в папке {} лежит {} ({}), а сейчас стоит \
-             {} ({}) — ей нужен {}. Запуск заблокирован: движок собран под другую \
-             архитектуру и на этой карте не заработает.",
-            engine_dir.display(),
-            fork_name(inst),
-            sm(bin_cc),
-            gpu,
-            sm(cc_s),
-            fork_name(want)));
+        arg("engine_dir", engine_dir.display().to_string());
+        arg("installed", fork_name(inst));
+        arg("installed_cc", sm(bin_cc));
+        return (state.to_string(), msg::FORK_MISMATCH, Value::Object(args));
     }
-    (state.to_string(), String::new())
+    (state.to_string(), "", Value::Object(args))
 }
 
 /// Кэш сверки (TTL) и отметки «Пропустить» — как `_GPU_FORK_CACHE`.
@@ -672,16 +653,12 @@ pub fn gpu_fork(p: &paths::Paths, st: &Value, refresh: bool) -> Value {
     };
 
     let installed = if engine_installed(p) { installed_fork(p, st) } else { None };
-    let mut warn: Option<String> = None;
+    let mut warns: Vec<&'static str> = Vec::new();
     if state == "ok" && installed.is_some() && installed.as_deref() != want {
         state = "mismatch";
     }
     if (state == "ok" || state == "mismatch") && drv.is_some() && driver_too_old(drv.as_deref()) {
-        warn = Some(format!(
-            "Драйвер NVIDIA {} старше ветки R{DRIVER_MIN}: движок собран под CUDA 13 \
-             и на этом драйвере не запустится — обновите драйвер.",
-            drv.as_deref().unwrap_or("")
-        ));
+        warns.push(msg::FORK_DRIVER_OLD);
     }
     let distinct: usize = {
         let mut v: Vec<String> = gpus.iter().filter_map(|g| g.cc.clone()).collect();
@@ -690,17 +667,11 @@ pub fn gpu_fork(p: &paths::Paths, st: &Value, refresh: bool) -> Value {
         v.len()
     };
     if (state == "ok" || state == "mismatch") && distinct > 1 {
-        let extra = "В системе несколько карт разных архитектур: движок использует \
-                     первую ({name}) — остальные будут простаивать.";
-        let extra = extra.replace("{name}", name.as_deref().unwrap_or(""));
-        warn = Some(match warn {
-            Some(w) => format!("{w} {extra}"),
-            None => extra,
-        });
+        warns.push(msg::FORK_MULTI_GPU);
     }
 
     let bin_cc = if engine_installed(p) { binary_cc(p) } else { None };
-    let (state_s, message) = fork_state_msg(state, &gpus, installed.as_deref(), want, drv.as_deref(), bin_cc.as_deref(), &p.engine);
+    let (state_s, template, msg_args) = fork_state_msg(state, &gpus, installed.as_deref(), want, drv.as_deref(), bin_cc.as_deref(), &p.engine);
     let gpu_json: Vec<Value> = gpus.iter().map(|g| g.to_json()).collect();
 
     let info = json!({
@@ -720,8 +691,12 @@ pub fn gpu_fork(p: &paths::Paths, st: &Value, refresh: bool) -> Value {
         "needs_switch": state == "mismatch",
         "driver": drv,
         "driver_min": DRIVER_MIN,
-        "driver_warn": warn,
-        "message": message,
+        // «message» и «warnings» — шаблоны из `msg`, «args» — значения для них:
+        // интерфейс переводит шаблон и подставляет аргументы, поэтому язык
+        // меняет фразу целиком, а карта и пути остаются как есть
+        "message": template,
+        "warnings": warns,
+        "args": msg_args,
         "checked": now,
         "engine": engine_installed(p),
     });
@@ -746,6 +721,25 @@ pub fn gpu_fork(p: &paths::Paths, st: &Value, refresh: bool) -> Value {
     info
 }
 
+/// Русский текст причины из раздела `fork`: шаблон и его аргументы, которые
+/// собрал `gpu_fork`. Нужен там, где перевод не нужен — журналу, терминалу и
+/// ошибкам действий; интерфейс же берёт шаблон и переводит его.
+pub fn message_text(gf: &Value) -> String {
+    let args = gf.get("args").cloned().unwrap_or(Value::Null);
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(t) = gf.get("message").and_then(|v| v.as_str()) {
+        if !t.is_empty() {
+            parts.push(msg::fill(t, &args));
+        }
+    }
+    for w in gf.get("warnings").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+        if let Some(t) = w.as_str() {
+            parts.push(msg::fill(t, &args));
+        }
+    }
+    parts.join(" ")
+}
+
 /// Python: `fork_gate` — разрешено ли действие на этом железе.
 /// `what`="start" — запуск движка, "install" — установка/обновление/переключение.
 /// Кэш карты сбрасывается намеренно (refresh=true): карта — единственное, что
@@ -759,12 +753,9 @@ pub fn fork_gate(p: &paths::Paths, st: &Value, what: &str, action: &str) -> (boo
     if allowed {
         return (true, None);
     }
-    let msg = info
-        .get("message")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or("Видеокарта не определена");
-    (false, Some(format!("{msg} ({action} невозможен)")))
+    let msg = message_text(&info);
+    let reason = if msg.is_empty() { "Видеокарта не определена".to_string() } else { msg };
+    (false, Some(format!("{reason} ({action} невозможен)")))
 }
 
 /// Ключ предупреждения о видеокарте/форке или None, если предупреждать не о чём.

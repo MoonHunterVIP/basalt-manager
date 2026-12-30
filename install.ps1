@@ -9,9 +9,10 @@
 # What it does, in order (and nothing more):
 #   1. checks the platform (Windows x64) and fetches install-manifest.txt from the release folder;
 #   2. downloads the terminal exe named in the manifest and checks its SHA-256;
-#   3. puts the terminal in %LOCALAPPDATA%\Basalt\manager\bin\basalt.exe (the same
-#      facility folder the Setup.exe panel uses, so state and logs are shared) and adds that
-#      bin directory to the user PATH (to not touch PATH: $env:BASALT_NO_PATH='1');
+#   3. puts the terminal in <Basalt root>\manager\bin\basalt.exe (the same folder the
+#      Setup.exe panel uses, so state and logs are shared; the root is
+#      %LOCALAPPDATA%\Programs\Basalt by default) and adds that bin directory to the user
+#      PATH (to not touch PATH: $env:BASALT_NO_PATH='1');
 #   4. prints what to run.
 #
 # The engine and the models are NOT part of this: the panel's first-run wizard (or
@@ -19,7 +20,8 @@
 #
 # Settings (all optional): $env:BASALT_FEED — release folder URL (default GitHub
 # Releases MoonHunterVIP/basalt-manager); $env:BASALT_DATA_DIR — install folder
-# (default %LOCALAPPDATA%\Basalt\manager).
+# (default <Basalt root>\manager, i.e. %LOCALAPPDATA%\Programs\Basalt\manager; an
+# already installed panel is found and its folder is reused).
 & {   # child scope: `irm | iex` runs in the caller's scope — script variables must not overwrite it
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -114,7 +116,19 @@ Write-Host "  Папка релиза: $feed"
 if (-not $env:BASALT_DATA_DIR -and -not $env:LOCALAPPDATA) {
     Die 'Windows не сказал, где ваша пользовательская папка. Укажите $env:BASALT_DATA_DIR, например $env:BASALT_DATA_DIR=''C:\BasaltManager'', и повторите.'
 }
-$data = if ($env:BASALT_DATA_DIR) { $env:BASALT_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'Basalt\manager' }
+# Папка программы: тот же каталог, что у панели из Setup.exe, — <корень>\manager, где
+# корень по умолчанию %LOCALAPPDATA%\Programs\Basalt (paths.rs::win_basalt_root).
+$basaltRootDefault = Join-Path $env:LOCALAPPDATA 'Programs\Basalt'
+$data = if ($env:BASALT_DATA_DIR) {
+    $env:BASALT_DATA_DIR
+} elseif (Test-Path (Join-Path $basaltRootDefault 'manager')) {
+    Join-Path $basaltRootDefault 'manager'
+} elseif (Test-Path (Join-Path $env:LOCALAPPDATA 'Basalt\manager')) {
+    # панель 1.2 стоит в %LOCALAPPDATA%\Basalt\manager — терминал кладём туда же
+    Join-Path $env:LOCALAPPDATA 'Basalt\manager'
+} else {
+    Join-Path $basaltRootDefault 'manager'
+}
 $work = Join-Path ([IO.Path]::GetTempPath()) ("basalt-install-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
@@ -143,7 +157,7 @@ try {
     if ($got -ne $tsha) { Die "терминал не совпадает с контрольной суммой релиза (получено $got, ожидалось $tsha). Ничего не установлено." }
     Write-Host '  Контрольная сумма терминала — ок.'
 
-    # ---- in place: %LOCALAPPDATA%\Basalt\manager\bin (same folder as the Setup.exe panel)
+    # ---- in place: <Basalt root>\manager\bin (same folder as the Setup.exe panel)
     $bin = Join-Path $data 'bin'
     try {
         New-Item -ItemType Directory -Force -Path $bin | Out-Null

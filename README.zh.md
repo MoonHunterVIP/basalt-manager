@@ -43,7 +43,7 @@
 
 * **检测 NVIDIA 显卡世代**并选择匹配的引擎分支（Ampere / Ada / Blackwell）——
   从分支的 Release 下载、解压并生成启动脚本；
-* **从 Hugging Face 下载模型**——53 个模型包（9 个模型家族，含来自额外仓库的
+* **从 Hugging Face 下载模型**——63 个模型包（11 个模型家族，含来自额外仓库的
   社区模型包）的目录；断点续传，支持暂停 / 继续；
 * **启动和停止服务器**并实时显示监控：生成和读取速度、显存、GPU 负载、CPU、
   内存和磁盘——本机与引擎；
@@ -68,7 +68,7 @@
   不影响模型和设置——模型文件夹是独立的。
 - **更新。** 引擎和面板本身都会与 GitHub Release 核对：面板下载适配其系统和
   架构的文件并可自我更新。
-- **模型仅来自 Hugging Face。** 53 个 `.basalt` 模型包（9 个模型家族，含来自
+- **模型仅来自 Hugging Face。** 63 个 `.basalt` 模型包（11 个模型家族，含来自
   额外仓库的社区模型包）的目录，含七种语言的描述和要求；「VRAM+RAM」列显示
   模型包的专家大小——如果 VRAM+RAM 更小，专家将从 SSD 读取；
   通过 `BASALTMF` 头校验已下载包的完整性并与仓库比对。
@@ -116,7 +116,7 @@
 - **检查不是一次性的。** 首次安装、每次管理器启动以及每次安装或启动引擎前
   都会验证显卡。
 - **引擎文件夹只能整体迁移。** Linux 上所有构建位于 `~/Basalt`；Windows 上位于
-  `%LOCALAPPDATA%\Basalt\engine`；模型文件夹（`%LOCALAPPDATA%\Basalt\models`）是独立的——切换版本或分支不影响模型
+  `%LOCALAPPDATA%\Programs\Basalt\engine`；模型文件夹（`%LOCALAPPDATA%\Programs\Basalt\models`）是独立的——切换版本或分支不影响模型
   和设置。
 - **如果更换了显卡**，管理器显示文件夹中保存的是其他架构的构建，«运行»按钮
   变为不可用，并提议安装适配您显卡的引擎。«跳过»按钮只是关闭警告——启动仍然
@@ -151,7 +151,7 @@
 运行适配你系统的安装程序。首次运行向导会检测你的 GPU、安装匹配的引擎构建并
 连接模型。面板是单个二进制文件——无需系统 Python。
 
-<sub>文件：`Basalt-Manager-1.2-Windows-Setup.exe` · `Basalt-Manager-1.2-Linux-x86_64.AppImage` · `Basalt-Manager-1.2-Linux-x86_64.tar.gz`</sub>
+<sub>文件：`Basalt-Manager-2.0-Windows-Setup.exe` · `Basalt-Manager-2.0-Linux-x86_64.AppImage` · `Basalt-Manager-2.0-Linux-x86_64.tar.gz`</sub>
 
 [完整安装指南](docs/INSTALL.md)——AppImage、便携 tar.gz、系统副本、卸载。
 
@@ -234,16 +234,15 @@ basalt-manager-panel [--port PORT] [--lang LANG] [--no-browser] [--no-tray]
 
 | 内容 | Linux | Windows |
 | --- | --- | --- |
-| 面板程序 | `~/.local/lib/basalt-manager`（已安装副本） | `%LOCALAPPDATA%\Basalt\manager` |
-| 面板状态（设置、日志、缓存） | `~/.local/share/basalt-manager` | `%LOCALAPPDATA%\Basalt\state` |
-| 引擎（构建、启动脚本） | `~/Basalt` | `%LOCALAPPDATA%\Basalt\engine` |
-| 模型（默认） | `~/Basalt/models` | `%LOCALAPPDATA%\Basalt\models` |
+| 面板程序 | `~/.local/lib/basalt-manager`（已安装副本） | `%LOCALAPPDATA%\Programs\Basalt\manager` |
+| 面板状态（设置、日志、缓存） | `~/.local/share/basalt-manager` | `%LOCALAPPDATA%\Programs\Basalt\state` |
+| 引擎（构建、启动脚本） | `~/Basalt` | `%LOCALAPPDATA%\Programs\Basalt\engine` |
+| 模型（默认） | `~/Basalt/models` | `%LOCALAPPDATA%\Programs\Basalt\models` |
 | 引擎版本归档 | 面板状态中 | 面板状态中 |
 
-在 Windows 上，所有内容都位于同一个 `%LOCALAPPDATA%\Basalt` 文件夹下（`manager`、`engine`、`models`、`state`）。引擎和模型文件夹可在设置中（«存储»）迁移：迁移模型会将文件复制到新磁盘并检查完整性。面板状态由二进制文件、已安装副本和 AppImage 共享。
+在 Windows 上，所有内容都位于同一个文件夹，默认为 `%LOCALAPPDATA%\Programs\Basalt`（`manager` 程序、`engine` 引擎、`models` 模型、`state` 设置与日志）。安装向导会询问该根目录，程序也能自己找到它：exe 位于 `manager` 子文件夹时，其上级目录即为根目录。1.2 版安装到 `%LOCALAPPDATA%\Basalt` 的副本继续使用原有数据 —— 2.0 安装程序识别该根目录并把程序安装到同一处。引擎和模型文件夹可在设置中（«存储»）迁移：迁移模型会将文件复制到新磁盘并检查完整性。面板状态由二进制文件、已安装副本和 AppImage 共享。
 
-> **从旧版 Windows 布局升级（不会自动迁移）。** 以前的版本将设置和日志放在 `%LOCALAPPDATA%\basalt-manager`，把引擎直接放在 `%LOCALAPPDATA%\Basalt` 中。这些文件夹保持原样，不会自动迁移。模型本来就在 `%LOCALAPPDATA%\Basalt\models`，因此仍可见；请用首次运行向导重新安装引擎（或手动把旧引擎文件移到 `%LOCALAPPDATA%\Basalt\engine`），不再需要后手动删除旧的 `%LOCALAPPDATA%\basalt-manager` 和 `Basalt` 根目录中的旧引擎文件。Linux 路径未变。
-
+> **1.0/1.1 与 1.2 版的 Windows 安装。** 1.2 版安装保留原有根目录：程序由自身位置（所在 `manager` 文件夹的上级）推导根目录，因此它的 `engine`、`models`、`state` 都在原处，2.0 安装向导也会建议同一个目录。1.0/1.1 版（设置在 `%LOCALAPPDATA%\basalt-manager`，引擎文件散放在 `Basalt` 根目录）不会自动迁移：若希望该 `models` 文件夹继续作为模型目录，请在向导中把根目录指向 `%LOCALAPPDATA%\Basalt`，并重新安装引擎（根目录中的旧文件随后可删除）；或者自行把模型复制到新根目录的 `<root>\models`。不再需要的 `%LOCALAPPDATA%\basalt-manager` 请手动删除。Linux 路径未变。
 ## 更新
 
 * **引擎**——«主页»标签页：检查适配您显卡的分支 Release、磁盘上的版本列表、

@@ -731,7 +731,7 @@ pub(crate) fn write_run_scripts(engine: &Path) -> std::io::Result<()> {
 pub(crate) fn tree_matches_gpu(gf: &Value, root: &Path) -> Option<String> {
     let want = gf.get("fork").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
     let Some(want) = want else {
-        let msg = gf.get("message").and_then(|v| v.as_str()).unwrap_or("");
+        let msg = fork::message_text(gf);
         return Some(if msg.is_empty() {
             "Видеокарта не определена".to_string()
         } else {

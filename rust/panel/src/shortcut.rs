@@ -18,12 +18,36 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 /// Python: `_desktop_file` — путь .desktop-файла ярлыка в меню приложений.
+/// Файлы меню приложений — забота Linux: на Windows ярлык живёт в «Пуске»
+/// (см. `windows_lnk`), поэтому и пути здесь только unix-ные.
+#[cfg(unix)]
 pub(crate) fn desktop_file() -> PathBuf {
     paths::home()
         .join(".local")
         .join("share")
         .join("applications")
         .join("basalt-manager.desktop")
+}
+
+/// До 2.0 установщик писал ярлык с подчёркиванием в имени
+/// (basalt_manager.desktop). Пользователю не важно, какая версия поставила
+/// ярлык, — поэтому любой из двух файлов считается ярлыком: проверка видит
+/// оба, «Создать ярлык» ставит новый и убирает старый, удаление снимает оба.
+#[cfg(unix)]
+pub(crate) fn desktop_file_legacy() -> PathBuf {
+    paths::home()
+        .join(".local")
+        .join("share")
+        .join("applications")
+        .join("basalt_manager.desktop")
+}
+
+/// Существующий файл ярлыка (новый или оставшийся от старых установок).
+#[cfg(unix)]
+pub(crate) fn desktop_file_any() -> Option<PathBuf> {
+    [desktop_file(), desktop_file_legacy()]
+        .into_iter()
+        .find(|p| p.is_file())
 }
 
 /// Python: `_windows_lnk` — путь .lnk ярлыка в меню «Пуск» Windows.
@@ -155,10 +179,15 @@ fn install_linux_shortcut(remove: bool, script: Option<&Path>) -> (bool, String)
     let target = desktop_file();
     let icons_app = user_icons().join("scalable").join("apps");
     if remove {
-        if target.exists() {
-            let _ = fs::remove_file(&target);
-            let _ = fs::remove_file(icons_app.join("basalt-manager.svg"));
-            let _ = fs::remove_file(icons_app.join("basalt.svg")); // старые установки
+        let had = desktop_file_any().is_some();
+        for f in [desktop_file(), desktop_file_legacy()] {
+            if f.exists() {
+                let _ = fs::remove_file(&f);
+            }
+        }
+        let _ = fs::remove_file(icons_app.join("basalt-manager.svg"));
+        let _ = fs::remove_file(icons_app.join("basalt.svg")); // старые установки
+        if had {
             refresh_async();
             return (true, "Ярлык убран из меню приложений".to_string());
         }
@@ -206,6 +235,12 @@ fn install_linux_shortcut(remove: bool, script: Option<&Path>) -> (bool, String)
             .unwrap_or_default()
     );
     let _ = fs::write(&target, entry.as_bytes());
+    // старый ярлык от до-2.0 установщика убираем, чтобы в меню не появилось
+    // два одинаковых пункта
+    let legacy = desktop_file_legacy();
+    if legacy.is_file() {
+        let _ = fs::remove_file(&legacy);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

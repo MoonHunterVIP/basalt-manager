@@ -15,7 +15,7 @@
 //! Хуки окружения для чёрных тестов (как `BASALT_HF_BASE` у загрузчика):
 //! `BASALT_GH_BASE` — база GitHub API, `BASALT_RAW_BASE` — база raw-файлов.
 
-use crate::{dl, fork, paths, proc, payload, server, settings, sha, state, versions};
+use crate::{dl, fork, paths, proc, payload, settings, sha, state, versions};
 use crate::paths::current_paths;
 use crate::util::now_f;
 use serde_json::{json, Value};
@@ -464,7 +464,7 @@ pub fn gh_check(app: &state::App, force: bool) -> Value {
     let Some(repo) = want_repo.filter(|r| !r.is_empty()) else {
         // карта не определена/не поддерживается: в сеть не идём, карточка
         // покажет причину из gf["message"]
-        let msg = gf.get("message").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let msg = fork::message_text(&gf);
         let mut u = upd_lock(app);
         u.latest = None;
         u.asset = None;
@@ -780,9 +780,9 @@ pub fn start_update(app: &Arc<state::App>) -> (bool, String) {
         release();
         return (false, why.unwrap_or_default());
     }
-    if proc::server_pid(&p).is_some()
-        || proc::health_ok(&server::basalt_url(&p), Duration::from_secs(1), "")
-    {
+    // тот же принцип, что и в update: блокирует только процесс Basalt
+    // (pidfile/внешний по командной строке), а не любой ответ на порту
+    if proc::server_pid(&p).is_some() {
         release();
         return (false, "Остановите сервер Basalt перед обновлением".into());
     }
@@ -900,9 +900,11 @@ fn update_worker(app: &Arc<state::App>, name: &str, url: &str, total: i64, lates
             return Err(format!("установить нельзя: {why}"));
         }
         phase("swap");
-        if proc::server_pid(&p).is_some()
-            || proc::health_ok(&server::basalt_url(&p), Duration::from_secs(1), "")
-        {
+        // занятость решаем по процессу Basalt (pidfile + внешний с путём движка
+        // в командной строке): на том же порту может отвечать чужое приложение
+        // (другой движок, самопальный сервер) — файлы движка при этом свободны,
+        // и блокировать обновление по одному лишь ответу на /health нельзя
+        if proc::server_pid(&p).is_some() {
             return Err("сервер Basalt запущен — остановите его и повторите".into());
         }
         let had_old = p.engine.join("bin").is_dir();

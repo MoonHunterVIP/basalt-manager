@@ -271,12 +271,24 @@ pub fn start_server(app: &state::App, p: &paths::Paths) -> (bool, String) {
     // конфиг мог остаться с дублем алиасов от старой версии менеджера —
     // движок откажется стартовать; чиним до чтения конфига
     crate::config::ensure_unique_aliases(p);
-    if !proc::adopted_server_pids(p).is_empty() || proc::health_ok(&basalt_url(p), Duration::from_secs(1), "") {
+    let externals = proc::adopted_server_pids(p);
+    if !externals.is_empty() {
         return (
             false,
             "Сервер уже работает (запущен извне — терминал или run.sh). \
              Остановите его и запустите заново — менеджер возьмёт управление"
                 .into(),
+        );
+    }
+    if proc::health_ok(&basalt_url(p), Duration::from_secs(1), "") {
+        return (
+            false,
+            format!(
+                "По адресу {} отвечает другое приложение: порт занят, процесс Basalt не найден. \
+                 Остановите это приложение или смените порт в разделе «Раздача»",
+                basalt_url(p)
+            )
+            .into(),
         );
     }
     let st = settings::load(&p.settings);
@@ -663,7 +675,10 @@ pub fn control_model(p: &paths::Paths, file: Option<&str>, unload: bool) -> (boo
     // /v1/load держит ответ до конца свопа (модель может грузиться минуты),
     // поэтому для загрузки таймаут длинный, а его наступение — не ошибка:
     // если сервер жив, запрос принят и прогресс виден в карточке.
-    let timeout = if unload { Duration::from_secs(10) } else { Duration::from_secs(45) };
+    // 150 c: пак в 45+ ГиБ грузится и по две минуты; 6 c на health-проверку:
+    // пока движок катает веса, его тред health отвечает с задержкой, и короткий
+    // таймаут превращал успешно идущую загрузку в «движок не ответил».
+    let timeout = if unload { Duration::from_secs(10) } else { Duration::from_secs(150) };
     let resp = proc::http_post_json_auth(
         &format!("{}{}", basalt_url(p), path),
         &body,
@@ -679,7 +694,7 @@ pub fn control_model(p: &paths::Paths, file: Option<&str>, unload: bool) -> (boo
                 None => "Загружаем выбранную модель…".into(),
             },
         ),
-        None if !unload && proc::health_ok(&basalt_url(p), Duration::from_secs(2), &net.key) => (
+        None if !unload && proc::health_ok(&basalt_url(p), Duration::from_secs(6), &net.key) => (
             true,
             "Модель загружается — прогресс показывает карточка запуска".into(),
         ),
@@ -715,7 +730,9 @@ pub fn stop_server(app: &state::App, p: &paths::Paths, term_wait: u64, kill_wait
         if proc::health_ok(&basalt_url(p), Duration::from_secs(1), "") {
             return (
                 false,
-                "Сервер отвечает, но его процесс не найден — остановите его вручную".into(),
+                "На адресе сервера отвечает другое приложение — процесс Basalt не найден, \
+                 останавливать нечего. Освободите порт или смените его в разделе «Раздача»"
+                    .into(),
             );
         }
         return (false, "Сервер не запущен".into());

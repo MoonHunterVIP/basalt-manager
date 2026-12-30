@@ -1,6 +1,6 @@
 [package]
 name = "basalt-cli"
-version = "1.2.0"
+version = "2.0.0"
 description = "Basalt terminal — команда basalt: запуск, мониторинг, модели и клиенты сервера Basalt"
 edition = "2021"
 rust-version = "1.77"

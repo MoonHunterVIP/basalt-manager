@@ -230,13 +230,13 @@ def run_checks(panel, home, dead_port):
     check(f"  удалено: {launcher}\n" in out, "удалён лончер")
     check(f"  удалено: {desktop}\n" in out, "удалён ярлык")
     check(f"  удалено: {autostart_file}\n" in out, "удалена запись autostart")
-    check(f"  сохранено: {xdg_state} (настройки и логи)\n" in out,
-          "строка «сохранено»")
+    check(f"  сохранено: {xdg_state} (настройки)\n" in out,
+          "строка «сохранено»: логи удаляются всегда, поэтому без «и логи»")
     check(f"            удалить: --purge или вручную rm -rf {xdg_state}\n" in out,
           "подсказка про --purge")
     check(f"  модели сохранены: {models_dir}\n" in out, "строка «модели сохранены»")
-    check("Движок (~/Basalt) и конфиги клиентов не тронуты.\n" in out,
-          "финальная строка")
+    check("Конфиги клиентов не тронуты.\n" in out,
+          "финальная строка (движок назван строкой «движок сохранён»)")
     check(not lib.exists() and not launcher.exists() and not desktop.exists()
           and not autostart_file.exists(), "копия, лончер, ярлык, autostart удалены")
     check(xdg_state.is_dir() and models_dir.is_dir(), "состояние и модели целы")
@@ -248,7 +248,7 @@ def run_checks(panel, home, dead_port):
     check(rc == 0, f"переустановка код {rc}: {err}")
     rc, out, err = run_cli(["--uninstall", "--purge", "--models"], home)
     check(rc == 0, f"CLI --purge --models код {rc}: {err}")
-    check(f"  удалено: {xdg_state} (настройки и логи)\n" in out, "состояние удалено")
+    check(f"  удалено: {xdg_state} (настройки)\n" in out, "состояние удалено")
     check(f"  удалено: {models_dir} (модели)\n" in out, "модели удалены")
     check("  сохранено:" not in out and "  модели сохранены:" not in out,
           "нет строк «сохранено»")

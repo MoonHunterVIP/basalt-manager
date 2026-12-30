@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
-# Обёртка x86_64-w64-mingw32-objdump (дизассемблер/дамп секций) — иногда
-# нужен сборочным скриптам. См. шапку gcc-обёртки.
+# Обёртка x86_64-w64-mingw32-objdump (см. шапку x86_64-w64-mingw32-gcc):
+# сборка windows-цели спрашивает disassembly у тулчейна цели.
 set -euo pipefail
-exec distrobox enter winebox -- /usr/bin/x86_64-w64-mingw32-objdump "$@"
+
+if command -v distrobox >/dev/null 2>&1 && distrobox list --no-color 2>/dev/null | grep -qw winebox; then
+  exec distrobox enter winebox -- /usr/bin/x86_64-w64-mingw32-objdump "$@"
+fi
+
+LOCAL="${HOME}/toolchain/root-mingw/usr/bin/x86_64-w64-mingw32-objdump"
+[[ -x "$LOCAL" ]] || { echo "x86_64-w64-mingw32-objdump: ни winebox, ни $LOCAL" >&2; exit 127; }
+exec "$LOCAL" "$@"

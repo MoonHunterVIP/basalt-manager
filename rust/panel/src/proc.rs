@@ -406,21 +406,24 @@ fn metrics_cache() -> &'static Mutex<(f64, Option<Value>)> {
 
 /// Прямой read-only запрос /metrics; при ошибке — None (кэш 1.5 с).
 pub fn engine_metrics(p: &paths::Paths, st: &Value) -> Option<Value> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static FETCHING: AtomicBool = AtomicBool::new(false);
-    let now = hw::now_s();
-    {
+    // Пока запрос не закончен, остальные ждут его результат в очереди, а не
+    // получают пустой кэш: интерфейс опрашивает /api/state и /api/metrics
+    // одним тактом, а на занятом движке /metrics отвечает не мгновенно —
+    // прежний singleflight в этот момент отдавал None, и блок «движок» мигал.
+    static FETCH_QUEUE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let fresh = |max_age: f64| -> Option<Option<Value>> {
+        let now = hw::now_s();
         let c = metrics_cache().lock().unwrap_or_else(|e| e.into_inner());
-        if c.1.is_some() && now - c.0 < 1.5 {
-            return c.1.clone();
-        }
+        (c.1.is_some() && now - c.0 < max_age).then(|| c.1.clone())
+    };
+    if let Some(cached) = fresh(1.5) {
+        return cached;
     }
-    // singleflight: параллельный запрос не дублирует HTTP — берёт устаревший кэш
-    if FETCHING.swap(true, Ordering::SeqCst) {
-        let c = metrics_cache().lock().unwrap_or_else(|e| e.into_inner());
-        return c.1.clone();
+    let _q = FETCH_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    // пока ждали очереди, кэш мог обновиться тем, кто был раньше нас
+    if let Some(cached) = fresh(1.5) {
+        return cached;
     }
-    let _g = hw::FetchGuard(&FETCHING);
     let net = settings::net_settings(st, &p.key);
     let url = format!("http://127.0.0.1:{}/metrics", net.port);
     let bearer = if net.key.is_empty() { None } else { Some(net.key.as_str()) };

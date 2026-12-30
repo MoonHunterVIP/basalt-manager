@@ -23,24 +23,31 @@ the right engine build and hooks up a model.
 
 ### Windows
 
-**Installer (recommended).** Run `Basalt-Manager-1.2-Windows-Setup.exe` — it copies the
-program into `%LOCALAPPDATA%\Basalt\manager`, creates a Start-menu shortcut and offers
-autostart. Launch `BasaltManager.exe` from the Start menu.
+**Installer (recommended).** Run `Basalt-Manager-2.0-Windows-Setup.exe`. The wizard asks for
+one Basalt root — by default `%LOCALAPPDATA%\Programs\Basalt`, the place where a user
+application keeps its own data — and any other folder (another disk, for example) is fine.
+Inside that root the program goes to `manager`, and the manager keeps the engine, the models
+and the state in `engine`, `models` and `state` next to it. One task page offers three
+checks: «Autostart» (on), «Run Basalt Manager» and «Read README» (both off by default). The
+installer adds the Start-menu shortcut and the tray icon entry. Upgrading from 1.2 keeps its
+root and therefore its settings and models — the wizard only offers the folder it used.
 
-**Portable.** `Basalt-Manager-1.2-Windows-Portable.zip` — an archive with the portable
+**Portable.** `Basalt-Manager-2.0-Windows-Portable.zip` — an archive with the portable
 file and `WebView2Loader.dll`; nothing is installed, run it from anywhere.
 
-On Windows everything lives under one `%LOCALAPPDATA%\Basalt` folder: the program in
-`manager`, the engine in `engine`, models in `models`, and state (settings, logs, caches)
-in `state`.
+On Windows everything lives under that one root folder (`manager`, `engine`, `models`,
+`state`). The program derives the root from its own location: an exe in a folder called
+`manager` takes its parent, so the installer and the manager cannot disagree about paths.
 
-> **Upgrading from the old Windows layout (no automatic migration).** Previous builds kept
-> state in `%LOCALAPPDATA%\basalt-manager` and the engine directly in
-> `%LOCALAPPDATA%\Basalt`. Those folders are left untouched and are not migrated. Models
-> already live in `%LOCALAPPDATA%\Basalt\models`, so they stay visible; install the engine
-> again with the first-run wizard (or move the old engine files by hand into
-> `%LOCALAPPDATA%\Basalt\engine`), and delete the obsolete `%LOCALAPPDATA%\basalt-manager`
-> and old engine files in the `Basalt` root manually when no longer needed. Linux paths
+> **Windows installs of 1.0/1.1 and 1.2.** A 1.2 copy keeps its own root: the program
+> derives the root from its own location (the parent of the `manager` folder it sits in),
+> so its `engine`, `models` and `state` stay where they are, and the 2.0 wizard offers that
+> same folder. Installs of 1.0/1.1 — settings in `%LOCALAPPDATA%\basalt-manager`, engine
+> files loose in the `Basalt` root — are not migrated. Point the wizard at
+> `%LOCALAPPDATA%\Basalt` if you want its `models` folder to stay the model folder, and
+> install the engine again (the old loose files can then be deleted); or copy the models
+> into `<root>\models` of the new root yourself. Delete the obsolete
+> `%LOCALAPPDATA%\basalt-manager` once you no longer need it. Linux paths are unchanged.
 > are unchanged.
 
 ### Linux
@@ -49,22 +56,22 @@ in `state`.
 needed — works on a clean system and on immutable ones (Bazzite, Silverblue):
 
 ```bash
-chmod +x Basalt-Manager-1.2-Linux-x86_64.AppImage
-./Basalt-Manager-1.2-Linux-x86_64.AppImage
+chmod +x Basalt-Manager-2.0-Linux-x86_64.AppImage
+./Basalt-Manager-2.0-Linux-x86_64.AppImage
 ```
 
 AppImage mounts its content via FUSE. If FUSE is unavailable in the image (a message
 about `libfuse` / `failed to mount`), run without mounting:
 
 ```bash
-APPIMAGE_EXTRACT_AND_RUN=1 ./Basalt-Manager-1.2-Linux-x86_64.AppImage
+APPIMAGE_EXTRACT_AND_RUN=1 ./Basalt-Manager-2.0-Linux-x86_64.AppImage
 ```
 
 **Method 2 — portable tar.gz.** Unpack and run the binary:
 
 ```bash
-tar xzf Basalt-Manager-1.2-Linux-x86_64.tar.gz
-cd Basalt-Manager-1.2-Linux-x86_64
+tar xzf Basalt-Manager-2.0-Linux-x86_64.tar.gz
+cd Basalt-Manager-2.0-Linux-x86_64
 ./basalt-manager-panel            # panel at http://127.0.0.1:8090
 ```
 
@@ -103,7 +110,7 @@ irm -TimeoutSec 120 https://github.com/MoonHunterVIP/basalt-manager/releases/lat
 ```
 
 The installer downloads the terminal, checks its SHA-256 against the release manifest and
-puts it in `~/.local/bin` (Linux) or `%LOCALAPPDATA%\Basalt\manager\bin` (Windows). It
+puts it in `~/.local/bin` (Linux) or `%LOCALAPPDATA%\Programs\Basalt\manager\bin` (Windows). It
 asks whether to add that directory to your PATH — if you say no, run the terminal by its
 full path. A foreign program named `basalt` is moved aside, never deleted. On Windows,
 open a new terminal afterwards. Then:
@@ -145,12 +152,14 @@ models and engine are removed only when you confirm the question or pass a flag:
 | `--full` | settings, models and engine cleanly, no questions |
 
 Client application configs are never touched. On Windows you can also use
-«Apps → Basalt Manager → Uninstall» — it asks three questions: settings, models and engine;
-logs are deleted automatically, and the root `%LOCALAPPDATA%\Basalt` folder is removed only
-when all three answers are yes (the program folder itself is always removed).
+«Apps → Basalt Manager → Uninstall». Before anything disappears from the disk it shows one
+form with three checks — settings, models and engine — all three off by default; a silent
+uninstall keeps them too. Logs (`*.log` in the state folder) are always removed, and the
+Basalt root folder is removed only when nothing is left under it (the program folder itself
+is always removed).
 
 **Terminal.** Delete the `basalt` binary (`~/.local/bin/basalt` on Linux,
-`%LOCALAPPDATA%\Basalt\manager\bin\basalt.exe` on Windows) and, if you added it, the
+`%LOCALAPPDATA%\Programs\Basalt\manager\bin\basalt.exe` on Windows) and, if you added it, the
 PATH line in `~/.bashrc` / `~/.profile` (Linux) or in the user PATH (Windows).
 
 ## Installation problems

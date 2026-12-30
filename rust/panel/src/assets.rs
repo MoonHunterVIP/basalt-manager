@@ -1,28 +1,29 @@
-//! Статические ассеты: семь страниц интерфейса, значок панели, каталоги
-//! моделей и словарь псевдонимов.
+//! Статические ассеты: веб-интерфейс 2.0, значок панели, каталоги моделей и
+//! словарь псевдонимов.
 //!
-//! Страницы кладёт сюда `build.rs`: он подставляет блок логотипов и жмёт gzip,
-//! поэтому в бинарнике лежат уже готовые к отдаче байты — обычная версия и
-//! версия с `Content-Encoding: gzip` (выбор по `Accept-Encoding`, как в
-//! Python-версии, где страница тоже уходит сжатой, если браузер его принимает).
+//! Интерфейс 2.0 — один набор файлов (`assets/web/**`), а не семь копий
+//! страницы по числу языков: язык переключает клиент, подгружая словарь
+//! `i18n/<язык>.json`. Страница, стили и модули при этом остаются одной и той
+//! же парой байт для любого языка, поэтому и в бинарнике они лежат один раз
+//! (в 1.x каждая копия весела ~200 КБ, и семикратный размер платился за текст,
+//! который можно было перевести на клиенте).
+//!
+//! `build.rs` укладывает все файлы в один блок `web.bundle` и описывает его в
+//! `web.index.json` (путь → `Content-Type` и границы несжатого и gzip-тел).
+//! Формат выбран вместо генерации Rust-кода: добавить файл интерфейса — это
+//! просто файл в `assets/web`, правок в коде не требуется. Байты готовы к
+//! отдаче, в том числе с `Content-Encoding: gzip` (выбор по `Accept-Encoding`,
+//! как в Python-версии).
 
-/// Одна страница в двух видах: обычном и gzip (байты из `OUT_DIR`).
-macro_rules! page {
-    ($code:literal, $plain:ident, $gz:ident) => {
-        const $plain: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/page-", $code, ".html.plain"));
-        const $gz: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/page-", $code, ".html.gz"));
-    };
-}
+use std::collections::HashMap;
+use std::io::Write;
+use std::sync::OnceLock;
 
-page!("ru", PAGE_RU, PAGE_RU_GZ);
-page!("en", PAGE_EN, PAGE_EN_GZ);
-page!("es", PAGE_ES, PAGE_ES_GZ);
-page!("it", PAGE_IT, PAGE_IT_GZ);
-page!("ko", PAGE_KO, PAGE_KO_GZ);
-page!("tr", PAGE_TR, PAGE_TR_GZ);
-page!("zh", PAGE_ZH, PAGE_ZH_GZ);
+const WEB_BUNDLE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/web.bundle"));
+const WEB_INDEX: &str = include_str!(concat!(env!("OUT_DIR"), "/web.index.json"));
 
-/// Каталог моделей по языкам: `catalog-<язык>.json` кладёт `tools/extract-pages.py`.
+/// Каталог моделей по языкам: `catalog-<язык>.json` — его читает сама панель
+/// (`/api/state`), а не браузер, поэтому он вне веб-блока.
 macro_rules! catalog {
     ($code:literal, $name:ident) => {
         const $name: &str = include_str!(concat!(env!("OUT_DIR"), "/catalog-", $code, ".json"));
@@ -42,32 +43,95 @@ const ALIAS_BY_FILE: &str = include_str!(concat!(env!("OUT_DIR"), "/alias-by-fil
 
 const ICON_SVG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/mark.svg"));
 
-/// Языки интерфейса: код, подпись для переключателя, имя файла страницы.
-/// Порядок и набор совпадают с `UI_LANGS` и `const LANGS` из JS Python-версии
-/// (проверяет тест `языков_семь_и_они_те_же`). Подписи страниц не используют —
-/// они уже вшиты в HTML; понадобятся меню трейя в партии 6.
-#[allow(dead_code)]
-pub const LANGS: [(&str, &str, &str); 7] = [
-    ("ru", "Русский", "page-ru.html"),
-    ("en", "English", "page-en.html"),
-    ("es", "Español", "page-es.html"),
-    ("it", "Italiano", "page-it.html"),
-    ("ko", "한국어", "page-ko.html"),
-    ("tr", "Türkçe", "page-tr.html"),
-    ("zh", "中文", "page-zh.html"),
-];
+/// Файл веб-интерфейса в двух видах: обычном и gzip.
+pub struct Web {
+    pub ctype: &'static str,
+    pub plain: &'static [u8],
+    pub gzip: &'static [u8],
+    /// Смещение кода языка в `<html lang="…">` (только у страницы, см. `page`).
+    lang_at: Option<usize>,
+}
 
-/// Страница языка в двух видах: (обычная, gzip). Неизвестный язык — русский.
-pub fn page(lang: &str) -> (&'static [u8], &'static [u8]) {
-    match lang {
-        "en" => (PAGE_EN, PAGE_EN_GZ),
-        "es" => (PAGE_ES, PAGE_ES_GZ),
-        "it" => (PAGE_IT, PAGE_IT_GZ),
-        "ko" => (PAGE_KO, PAGE_KO_GZ),
-        "tr" => (PAGE_TR, PAGE_TR_GZ),
-        "zh" => (PAGE_ZH, PAGE_ZH_GZ),
-        _ => (PAGE_RU, PAGE_RU_GZ),
+/// Разбор реестра выполняется один раз на весь процесс: блок лежит в бинарнике,
+/// значит и набор файлов неизменяем.
+static WEB: OnceLock<HashMap<&'static str, Web>> = OnceLock::new();
+
+/// Число/строка из своего же реестра: отсутствие поля — ошибка сборки, а не
+/// пользовательская, поэтому паника с текстом допустима.
+fn field<'a>(e: &'a serde_json::Value, key: &str, file: &str) -> &'a serde_json::Value {
+    e.get(key).unwrap_or_else(|| panic!("web.index.json: у записи «{file}» нет поля {key} (сборка build.rs)"))
+}
+fn web_map() -> &'static HashMap<&'static str, Web> {
+    WEB.get_or_init(|| {
+        let index: serde_json::Value = serde_json::from_str(WEB_INDEX)
+            .unwrap_or_else(|e| panic!("web.index.json испорчен (сборка build.rs): {e}"));
+        let entries = index.as_array().unwrap_or_else(|| panic!("web.index.json — не массив"));
+        let mut map = HashMap::with_capacity(entries.len());
+        for e in entries {
+            let path = field(e, "path", "?").as_str().unwrap_or("?");
+            let ctype = field(e, "ctype", path).as_str().unwrap_or("text/plain; charset=utf-8");
+            // границы тел проверяются здесь же: испорченный реестр должен быть
+            // слышно по имени файла, а не по панике при первом запросе
+            let slice = |key: &str| -> &'static [u8] {
+                let r = field(e, key, path).as_array().unwrap_or_else(|| panic!("web.index.json: {path}.{key} — не пара чисел"));
+                let (off, len) = (r[0].as_u64().unwrap_or(0) as usize, r[1].as_u64().unwrap_or(0) as usize);
+                WEB_BUNDLE.get(off..off + len)
+                    .unwrap_or_else(|| panic!("{path}: границы {off}+{len} вышли за web.bundle"))
+            };
+            // в реестре пути без ведущего слэша — так они выглядят как имена
+            // файлов в assets/web; в адресе слэш есть
+            let url: &'static str = Box::leak(format!("/{path}").into_boxed_str());
+            let lang_at = e.get("langAt").and_then(|v| v.as_u64()).map(|v| v as usize);
+            map.insert(url, Web { ctype: Box::leak(ctype.to_string().into_boxed_str()), plain: slice("plain"), gzip: slice("gzip"), lang_at });
+        }
+        map
+    })
+}
+
+/// Файл веб-интерфейса по адресу запроса. Корень и `/index.html` — это
+/// `app.html`; `/` — единственное исключение, где адрес не совпадает с именем
+/// файла. Подняться выше корня ассетов нельзя (`../` и `%2e%2e` сюда не
+/// доходят: запросы за пределы встроенного набора просто не имеют записи).
+pub fn web(path: &str) -> Option<&'static Web> {
+    let map = web_map();
+    let file = match path {
+        "/" | "/index.html" | "/app.html" => return map.get("/app.html"),
+        other => other,
+    };
+    if !file.starts_with('/') || file.contains("..") {
+        return None;
     }
+    map.get(file)
+}
+
+/// Страница на языке: те же байты `app.html`, что отдаёт `web("/")`, но в
+/// `<html lang="…">` стоит код запрошенного языка. Интерфейс один на все
+/// языки, поэтому меняются ровно два байта (коды языков панели — двухбуквенные,
+/// это проверяет `build.rs`), а gzip пересобирается здесь: семь копий страницы
+/// в бинарнике стоили бы ~0.6 МБ, как в 1.x. Готовый вариант хранится на язык,
+/// страница отдаётся раз на открытие окна.
+pub fn page(lang: &str) -> Option<&'static Web> {
+    const LANGS: [&str; 7] = ["ru", "en", "es", "it", "ko", "tr", "zh"];
+    static CACHE: [OnceLock<&'static Web>; 7] = [
+        OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new(),
+        OnceLock::new(), OnceLock::new(), OnceLock::new(),
+    ];
+    let i = LANGS.iter().position(|c| *c == lang)?;
+    Some(CACHE[i].get_or_init(|| {
+        let f = web("/").expect("страница встроена в сборку (build.rs)");
+        let at = f.lang_at.expect("build.rs не нашёл в странице <html lang=…>");
+        let mut plain = f.plain.to_vec();
+        plain[at..at + 2].copy_from_slice(lang.as_bytes());
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        gz.write_all(&plain).expect("gzip страницы");
+        let gz = gz.finish().expect("gzip страницы");
+        Box::leak(Box::new(Web {
+            ctype: f.ctype,
+            plain: Box::leak(plain.into_boxed_slice()),
+            gzip: Box::leak(gz.into_boxed_slice()),
+            lang_at: f.lang_at,
+        }))
+    }))
 }
 
 /// Каталог моделей на языке (JSON-массив в строке).
@@ -94,9 +158,9 @@ pub(crate) fn icon() -> &'static [u8] {
     ICON_SVG
 }
 
-/// Принимает ли браузер gzip (`Accept-Encoding`), — страница лежит уже
-/// сжатой, см. `build.rs`. Язык так не выбираем: в Python он берётся из
-/// `?lang=` и настроек, и мы держим ту же логику.
+/// Принимает ли браузер gzip (`Accept-Encoding`), — файл лежит уже сжатым,
+/// см. `build.rs`. Язык так не выбираем: в Python он берётся из `?lang=` и
+/// настроек, и мы держим ту же логику.
 pub(crate) fn accepts_gzip(accept_encoding: Option<&str>) -> bool {
     accept_encoding
         .unwrap_or("")
@@ -110,32 +174,76 @@ mod tests {
     use super::*;
 
     #[test]
-    fn языков_семь_и_они_те_же() {
-        let codes: Vec<&str> = LANGS.iter().map(|l| l.0).collect();
-        assert_eq!(codes, crate::settings::UI_LANGS.to_vec());
+    fn интерфейс_отдаётся_из_одного_набора_файлов() {
+        let index = web("/").expect("корневая страница не найдена");
+        assert!(index.ctype.starts_with("text/html"), "у корня не HTML");
+        assert!(index.plain.len() > 10_000, "страница подозрительно маленькая");
+        assert!(&index.gzip[..2] == &[0x1f, 0x8b], "gzip-тело не gzip");
+        assert!(index.gzip.len() * 2 < index.plain.len(), "gzip не жмётся");
+        for path in ["/app.css", "/js/core.js", "/js/logos.js"] {
+            let f = web(path).unwrap_or_else(|| panic!("{path} не отдаётся"));
+            assert!(!f.plain.is_empty(), "{path} пустой");
+            assert!(!f.gzip.is_empty(), "{path}: нет gzip");
+        }
+        // язык больше не выбирается на сервере: словарь есть для каждого языка
+        for code in crate::settings::UI_LANGS.iter().filter(|c| **c != "ru") {
+            let f = web(&format!("/i18n/{code}.json")).unwrap_or_else(|| panic!("словарь {code} не найден"));
+            assert!(f.plain.starts_with(b"{"), "{code}: словарь не JSON-объект");
+        }
+    }
+
+    /// Язык в разметке: панель меняет в `<html lang=…>` ровно два байта, поэтому
+    /// страница любого языка обязана совпадать с эталонной побайтово, кроме этих
+    /// двух, а её gzip — распаковываться в исправленное тело.
+    #[test]
+    fn страница_на_языке_отличается_только_кодом_языка() {
+        use std::io::Read;
+        let base = web("/").expect("корневая страница не найдена");
+        let at = base.lang_at.expect("build.rs не записал смещение кода языка");
+        for code in crate::settings::UI_LANGS {
+            let p = page(code).unwrap_or_else(|| panic!("нет страницы для {code}"));
+            assert_eq!(p.plain.len(), base.plain.len(), "{code}: длина страницы изменилась");
+            let diff: Vec<usize> =
+                (0..p.plain.len()).filter(|i| p.plain[*i] != base.plain[*i]).collect();
+            assert!(
+                diff.iter().all(|i| (at..at + 2).contains(i)),
+                "{code}: меняются байты вне кода языка — {diff:?}"
+            );
+            let text = String::from_utf8(p.plain.to_vec()).expect("страница не UTF-8");
+            assert!(
+                text.contains(&format!("<html lang=\"{code}\"")),
+                "{code}: в разметке нет <html lang=\"{code}\">"
+            );
+            let mut out = Vec::new();
+            flate2::read::GzDecoder::new(&p.gzip[..])
+                .read_to_end(&mut out)
+                .expect("gzip страницы не читается");
+            assert_eq!(out, p.plain, "{code}: gzip не совпадает с телом");
+        }
+        assert!(page("de").is_none(), "языка панели нет — и страницы нет");
     }
 
     #[test]
-    fn страницы_и_каталоги_не_пустые() {
-        for (code, _, _) in LANGS.iter() {
-            let (plain, gz) = page(code);
-            let (n, g) = (plain.len(), gz.len());
-            assert!(n > 50_000, "{code}: страница {n} байт");
-            assert!(g > 1_000, "{code}: gzip {g} байт");
+    fn за_пределы_ассетов_не_выйти() {
+        assert!(web("/../etc/passwd").is_none());
+        assert!(web("app.html").is_none(), "адрес без ведущего слэша — не файл");
+        assert!(web("/js/../../Cargo.toml").is_none());
+        assert!(web("/нет-такого").is_none());
+    }
+
+    #[test]
+    fn блок_логотипов_подставлен() {
+        let js = std::str::from_utf8(web("/js/logos.js").unwrap().plain).unwrap();
+        assert!(!js.contains("/*__LOGOS__*/{}"), "плейсхолдер логотипов не заменён");
+        assert!(js.contains("data:image"), "в logos.js нет ни одного знака");
+    }
+
+    #[test]
+    fn каталоги_не_пустые() {
+        for code in crate::settings::UI_LANGS.iter() {
             assert!(catalog(code).trim_start().starts_with('['), "{code}: каталог не массив");
         }
-        // сжатая версия действительно меньше и это настоящий gzip (1f 8b)
-        let (plain, gz) = page("ru");
-        assert!(gz.len() * 2 < plain.len(), "gzip не жмётся: {} против {}", gz.len(), plain.len());
-        assert_eq!(&gz[..2], &[0x1f, 0x8b]);
-    }
-
-    #[test]
-    fn неизвестный_язык_это_русский() {
-        // Сравниваем содержимое, а не адрес: const-срезы PAGE_RU компилятор
-        // вправе продублировать в каждой точке использования.
-        assert_eq!(page("kk").0, PAGE_RU, "kk должен отдавать русский");
-        assert_eq!(catalog("de"), CATALOG_RU);
+        assert_eq!(catalog("de"), CATALOG_RU, "неизвестный язык должен отдавать русский");
     }
 
     #[test]

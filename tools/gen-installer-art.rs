@@ -10,10 +10,17 @@
 //   /tmp/opencode/gen-art [каталог_арта]        # по умолчанию installer/art
 //
 // Результаты:
-//   wizard.bmp       — картинка мастера Inno (164×314, 24-бит BMP): фон панели
-//                      (#0a0d12 → #0e1219), логотип 120px, ember-полоса внизу;
-//   wizard-small.bmp — маленькая картинка мастера (55×55): логотип на фоне
-//                      панели (классический стиль ставит её в угол мастера);
+//   wizard.bmp       — картинка мастера Inno (656×1256, 24-бит BMP). Inno держит
+//                      пропорции 164:314 (левая картинка страниц «Добро
+//                      пожаловать» и «Установка завершена»), а область картинки
+//                      при 250% DPI — 534×1022, поэтому рисуем в 4 раза больше
+//                      классики: downsampling даёт чёткость на любом DPI.
+//                      Состав: фон панели (#0a0d12 → #0e1219) с дизерингом,
+//                      сетка сот как на карте эксперта, логотип с ember-
+//                      свечением, ember-полоса внизу;
+//   wizard-small.bmp — маленькая картинка мастера (176×176, квадрат — область
+//                      58×58 при 100% DPI и 159×159 при 250%): логотип в шапке
+//                      внутренних страниц;
 //   icon.ico         — значок 256px (BMP-in-ICO, 32bpp с альфой) — SetupIconFile
 //                      установщика и ресурс MAINICONexe (installer/icon.rc);
 //   info.txt         — страница «Что устанавливается» (InfoBeforeFile): RU+EN,
@@ -35,17 +42,23 @@ const MARK_RING: [((f64, f64), (u8, u8, u8)); 6] = [
 const MARK_CENTER: (f64, f64) = (32.0, 32.0); // гексагон с градиентом ember
 const EMBER: [(u8, u8, u8); 3] = [(255, 197, 102), (242, 102, 43), (201, 70, 28)];
 
-/// Шесть вершин правильного «остриём кверху» гексагона с центром (cx, cy).
-fn hex_points(cx: f64, cy: f64) -> [(f64, f64); 6] {
-    let w = SIDE * 3.0f64.sqrt() / 2.0;
+/// Шесть вершин правильного «остриём кверху» гексагона с центром (cx, cy)
+/// и стороной `side`.
+fn hexagon(cx: f64, cy: f64, side: f64) -> [(f64, f64); 6] {
+    let w = side * 3.0f64.sqrt() / 2.0;
     [
-        (cx, cy - SIDE),
-        (cx + w, cy - SIDE / 2.0),
-        (cx + w, cy + SIDE / 2.0),
-        (cx, cy + SIDE),
-        (cx - w, cy + SIDE / 2.0),
-        (cx - w, cy - SIDE / 2.0),
+        (cx, cy - side),
+        (cx + w, cy - side / 2.0),
+        (cx + w, cy + side / 2.0),
+        (cx, cy + side),
+        (cx - w, cy + side / 2.0),
+        (cx - w, cy - side / 2.0),
     ]
+}
+
+/// Гексагоны логотипа: поле 64×64, сторона SIDE (как в svg и tray.rs).
+fn hex_points(cx: f64, cy: f64) -> [(f64, f64); 6] {
+    hexagon(cx, cy, SIDE)
 }
 
 /// Точка внутри выпуклого многоугольника (трассировка лучом вправо).
@@ -84,6 +97,17 @@ fn lerp3(a: (u8, u8, u8), b: (u8, u8, u8), t: f64) -> (u8, u8, u8) {
         py_round(a.1 as f64 + ((b.1 as f64) - (a.1 as f64)) * t) as u8,
         py_round(a.2 as f64 + ((b.2 as f64) - (a.2 as f64)) * t) as u8,
     )
+}
+
+/// Смешивает пиксель с цветом `src` поверх текущего: a — прозрачность 0..1.
+fn blend(px: &mut [u8; 3], src: (u8, u8, u8), a: f64) {
+    if a <= 0.0 {
+        return;
+    }
+    let a = a.min(1.0);
+    for (ch, src) in px.iter_mut().zip([src.0, src.1, src.2]) {
+        *ch = py_round(*ch as f64 * (1.0 - a) + src as f64 * a) as u8;
+    }
 }
 
 /// Рендерит логотип заданного размера в RGBA (суперсэмплинг 2×2); результат
@@ -249,39 +273,103 @@ fn main() {
         .unwrap_or_else(|| "installer/art".to_string());
     std::fs::create_dir_all(&dir).expect("каталог арта");
 
-    // 1. wizard.bmp — 164×314: градиент фона панели, логотип 120px, ember-полоса
-    let (w, h) = (164usize, 314usize);
+    // 1. wizard.bmp — 1664×640 (внешний баннер современного стиля мастера):
+    //    градиент фона панели, сетка сот, логотип 320px с ember-свечением,
+    //    ember-полоса внизу
+    let (w, h) = (656usize, 1256usize);
     let top = [10u8, 13u8, 18u8]; // #0a0d12
     let bot = [14u8, 18u8, 25u8]; // #0e1219
     let mut px = vec![[0u8; 3]; w * h];
+    // Диффузия по ±0.5 LSB: фон — почти чёрный градиент всего в 4 уровня на
+    // канал, без шума по вертикали идут заметные полосы (640 px высоты).
+    let mut noise = 0x9e37_79b9u32;
     for y in 0..h {
         let t = y as f64 / (h - 1) as f64;
         for x in 0..w {
+            noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let d = ((noise >> 13) as f64 / 262144.0) - 0.5; // -0.5 .. +0.5
             px[y * w + x] = [
-                py_round(top[0] as f64 + (bot[0] - top[0]) as f64 * t) as u8,
-                py_round(top[1] as f64 + (bot[1] - top[1]) as f64 * t) as u8,
-                py_round(top[2] as f64 + (bot[2] - top[2]) as f64 * t) as u8,
+                py_round(top[0] as f64 + (bot[0] - top[0]) as f64 * t + d) as u8,
+                py_round(top[1] as f64 + (bot[1] - top[1]) as f64 * t + d) as u8,
+                py_round(top[2] as f64 + (bot[2] - top[2]) as f64 * t + d) as u8,
             ];
         }
     }
-    // логотип: по центру по X, сверху; альфа-смешивание (прозрачные — пропуск)
-    let logo = render_icon(120);
-    let (lx, ly) = ((w - 120) / 2, 48usize);
-    for y in 0..120 {
-        for x in 0..120 {
-            let i = (y * 120 + x) * 4;
+    // Сетка сот — та же геометрия, что на карте экспертов панели: соты
+    // «остриём кверху», ряды со сдвигом на полсоты. Рисуем тонкую обводку
+    // только внутри прямоугольника соты (проверять по всему полю — лишнее).
+    // Палитра и яркость линии берутся из колец логотипа, поэтому узор читается
+    // как часть бренда, а не как случайный шум.
+    let cell = w as f64 / 12.0; // сторона соты: 12 сот по ширине картинки
+    let stroke = w as f64 / 410.0; // толщина обводки (~1.6 px у классики)
+    let hex_w = cell * 3.0f64.sqrt();
+    let mut row = 0usize;
+    let mut seed = 0x5eed_1234u32; // детерминированный ПСЧ: арт воспроизводим
+    let mut cy = cell * 0.5;
+    while cy < h as f64 + cell {
+        let offset = if row % 2 == 1 { hex_w / 2.0 } else { 0.0 };
+        let mut cx = -hex_w + offset;
+        while cx < w as f64 + hex_w {
+            seed = seed
+                .wrapping_mul(1_664_525)
+                .wrapping_add(1_013_904_223);
+            let col = MARK_RING[((seed >> 16) % MARK_RING.len() as u32) as usize].1;
+            let alpha = 0.08 + ((seed >> 8) & 0x3f) as f64 * 0.0022; // 0.08..0.22
+            let outer = hexagon(cx, cy, cell);
+            let inner = hexagon(cx, cy, cell - stroke);
+            let x0 = (cx - hex_w / 2.0 - 1.0).max(0.0) as usize;
+            let x1 = (cx + hex_w / 2.0 + 1.0).min(w as f64 - 1.0) as usize;
+            let y0 = (cy - cell - 1.0).max(0.0) as usize;
+            let y1 = (cy + cell + 1.0).min(h as f64 - 1.0) as usize;
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let (vx, vy) = (x as f64 + 0.5, y as f64 + 0.5);
+                    if inside(vx, vy, &outer) && !inside(vx, vy, &inner) {
+                        blend(&mut px[y * w + x], col, alpha);
+                    }
+                }
+            }
+            cx += hex_w;
+        }
+        cy += cell * 1.5;
+        row += 1;
+    }
+    // Мягкое ember-свечение под логотипом: квадратичное затухание от центра
+    let logo_size = w * 5 / 8;
+    let (lx, ly) = ((w - logo_size) / 2, (h - logo_size) / 2 - h / 16);
+    let gcx = lx as f64 + logo_size as f64 / 2.0;
+    let gcy = ly as f64 + logo_size as f64 / 2.0;
+    let radius = logo_size as f64 * 1.15;
+    for y in 0..h {
+        for x in 0..w {
+            let dx = x as f64 - gcx;
+            let dy = y as f64 - gcy;
+            let d = (dx * dx + dy * dy).sqrt() / radius;
+            if d >= 1.0 {
+                continue;
+            }
+            blend(&mut px[y * w + x], EMBER[1], (1.0 - d) * (1.0 - d) * 0.30);
+        }
+    }
+    // логотип: альфа-смешивание (прозрачные пиксели фона не трогаем)
+    let logo = render_icon(logo_size);
+    for y in 0..logo_size {
+        for x in 0..logo_size {
+            let i = (y * logo_size + x) * 4;
             if logo[i + 3] == 0 {
                 continue;
             }
             let a = logo[i + 3] as f64 / 255.0;
             let p = &mut px[(ly + y) * w + (lx + x)];
-            for (ch, src) in p.iter_mut().zip([logo[i], logo[i + 1], logo[i + 2]]) {
-                *ch = py_round(*ch as f64 * (1.0 - a) + src as f64 * a) as u8;
-            }
+            blend(
+                p,
+                (logo[i], logo[i + 1], logo[i + 2]),
+                a,
+            );
         }
     }
     // ember-полоса внизу (градиент EMBER по ширине)
-    for y in (h - 4)..h {
+    for y in (h - w / 40)..h {
         for x in 0..w {
             let t = x as f64 / (w - 1) as f64;
             let c = if t < 0.5 {
@@ -294,24 +382,34 @@ fn main() {
     }
     write_bmp(&std::path::Path::new(&dir).join("wizard.bmp"), w, h, &px);
 
-    // 2. wizard-small.bmp — 55×55 (WizardSmallImageFile): логотип 48px по
-    //    центру на фоне панели (классический стиль Inno ставит её в угол
-    //    мастера — небольшой брендинг рядом с заголовком страниц)
-    let (sw, sh) = (55usize, 55usize);
+    // 2. wizard-small.bmp — 176×176 (WizardSmallImageFile): логотип по центру
+    //    на фоне панели + тонкая ember-рамка снизу. Квадрат: Inno сохраняет
+    //    пропорции, а область под 250% DPI — 159×159, поэтому рисуем с запасом.
+    let (sw, sh) = (176usize, 176usize);
     let mut spx = vec![[10u8, 13u8, 18u8]; sw * sh]; // #0a0d12
-    let logo_s = render_icon(48);
-    let (lx, ly) = ((sw - 48) / 2, (sh - 48) / 2);
-    for y in 0..48 {
-        for x in 0..48 {
-            let i = (y * 48 + x) * 4;
+    let small = sw * 3 / 4;
+    let logo_s = render_icon(small);
+    let (lx, ly) = ((sw - small) / 2, (sh - small) / 2);
+    for y in 0..small {
+        for x in 0..small {
+            let i = (y * small + x) * 4;
             if logo_s[i + 3] == 0 {
                 continue;
             }
             let a = logo_s[i + 3] as f64 / 255.0;
             let p = &mut spx[(ly + y) * sw + (lx + x)];
-            for (ch, src) in p.iter_mut().zip([logo_s[i], logo_s[i + 1], logo_s[i + 2]]) {
-                *ch = py_round(*ch as f64 * (1.0 - a) + src as f64 * a) as u8;
-            }
+            blend(p, (logo_s[i], logo_s[i + 1], logo_s[i + 2]), a);
+        }
+    }
+    for y in (sh - sh / 35)..sh {
+        for x in 0..sw {
+            let t = x as f64 / (sw - 1) as f64;
+            let c = if t < 0.5 {
+                lerp3(EMBER[0], EMBER[1], t / 0.5)
+            } else {
+                lerp3(EMBER[1], EMBER[2], (t - 0.5) / 0.5)
+            };
+            spx[y * sw + x] = [c.0, c.1, c.2];
         }
     }
     write_bmp(&std::path::Path::new(&dir).join("wizard-small.bmp"), sw, sh, &spx);
@@ -340,9 +438,9 @@ fn main() {
         "Менеджер определяет вашу видеокарту, устанавливает подходящий движок, скачивает модели, запускает сервер и показывает мониторинг — всё в одном окне.\n",
         "\n",
         "Что произойдёт во время установки:\n",
-        "• Программа установится в папку, выбранную на следующем шаге мастера.\n",
+        "• На следующем шаге мастер спрашивает корневую папку Basalt. В неё лягут подпапки manager (программа), engine (движок) и models (модели); настройки и журнал — в state. По умолчанию это %LOCALAPPDATA%\\Programs\\Basalt.\n",
         "• Ярлык будет создан в меню «Пуск».\n",
-        "• Автозапуск при входе — по желанию: отметьте задачу «Автозапуск» на странице выбора задач.\n",
+        "• На странице задач отметьте нужное: «Автозапуск» (значок в трее, без окна браузера), «Запустить Basalt Manager» и «Прочитать README». Две последние по умолчанию сняты.\n",
         "\n",
         "Обратите внимание:\n",
         "• Движок и модели не входят в установщик: при первом запуске панель предложит скачать сборку движка под вашу видеокарту, модели скачиваются в разделе «Модели».\n",
@@ -354,9 +452,9 @@ fn main() {
         "The manager detects your graphics card, installs a matching engine, downloads models, starts the server and shows monitoring — all in one window.\n",
         "\n",
         "What happens during setup:\n",
-        "• The program is installed into the folder you choose on the next wizard step.\n",
+        "• The next wizard step asks for the Basalt root folder. It gets manager (the program), engine and models subfolders; settings and logs go to state. The default is %LOCALAPPDATA%\\Programs\\Basalt.\n",
         "• A shortcut is created in the Start menu.\n",
-        "• Autostart at login is optional: tick the \"Autostart\" task on the task selection page.\n",
+        "• On the tasks page tick what you need: \"Autostart\" (a tray icon, no browser window), \"Start Basalt Manager\" and \"Read the README\". The last two are off by default.\n",
         "\n",
         "Please note:\n",
         "• The engine and models are not part of the installer: on first launch the panel offers to download an engine build for your graphics card; models are downloaded in the \"Models\" section.\n",

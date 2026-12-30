@@ -66,7 +66,6 @@ Linux — GTK3 + WebKit2GTK через dlopen/dlsym (деvel-пакетов не
 
     export PATH="$HOME/.cargo/bin:$PATH"
     cd rust
-    python3 ../tools/extract-pages.py      # ассеты из basalt-manager2.py (идемпотентно)
     cargo build --release -j 2             # -j 1…2: берегём память машины
     cargo test --release -j 2              # юнит-тесты
     python3 ../tests/rusttest.py           # паритет с Python-панелью (нужен собранный бинарь)
@@ -105,10 +104,16 @@ distrobox-контейнере `winebox`; smoke под Wine — префиксы
 
     Cargo.toml        профиль release: opt-level="s", lto="fat", strip, panic="unwind"
     panel/            само ядро панели
-    panel/assets/     страницы, каталоги, логотипы — выгружает tools/extract-pages.py
-    panel/build.rs    подстановка логотипов и gzip страниц на этапе сборки
+    panel/assets/web/ один набор интерфейса: app.html, app.css, js/*.js,
+                      i18n/<lang>.json (словаря ru нет — ключом является сама
+                      русская фраза); язык переключает клиент
+    panel/assets/     каталоги моделей по языкам (gen-catalog.py), logos.json,
+                      mark.svg, ui-langs.json, alias-by-file.json
+    panel/build.rs    упаковка веб-ассетов в web.bundle + web.index.json (gzip),
+                      подстановка логотипов в js/logos.js и проверка страницы
+                      (check_html) на этапе сборки
     panel/src/        модули: assets clients community config dl fmt fork http
-                      hw install manager models paths payload proc server
+                      hw install manager models msg paths payload proc server
                       settings sha shortcut state tray update versions window
                       win (win.rs — только Windows-цель; community.rs — семьи,
                       тексты и столбик памяти community-паков; window.rs —
@@ -118,8 +123,13 @@ distrobox-контейнере `winebox`; smoke под Wine — префиксы
 
 Установщик Windows (партия W6, в корне репозитория):
 
-    installer/BasaltManager-Setup.iss  скрипт Inno Setup (per-user, ru+en)
+    installer/BasaltManager-Setup.iss  скрипт Inno Setup (per-user, ru+en);
+                                       корень {app} = %LOCALAPPDATA%\Programs\Basalt,
+                                       внутри manager / engine / models / state
     installer/icon.rc                  ресурсы exe: значок + VERSIONINFO
+    tools/iss-check.py                 статика .iss без компилятора (BOM,
+                                       begin/end, {cm:} ↔ [CustomMessages],
+                                       задачи, наличие файлов из [Files])
     installer/art/                     арт мастера/значок/страница (коммитится)
     installer/dist/                    staging установки (BasaltManager.exe), в git не входит
     tools/gen-installer-art.rs         генератор арта (одноразовый, stdlib)

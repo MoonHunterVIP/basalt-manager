@@ -1,0 +1,1139 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basalt Manager</title>
+<meta name="description" content="Basalt Manager: пульт запуска модели, карта экспертов, каталог паков, доступ по API, журнал и настройки.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+<script>
+  /* Тема применяется до первой отрисовки — иначе при светлой теме страница
+     мигает тёмной. Выбор живёт в localStorage: панель открыта и в браузере,
+     и в нативном окне, а тема — настройка окна, не компьютера. */
+  (function () {
+    try {
+      var q = new URLSearchParams(location.search);
+      var t = q.get("theme") || localStorage.getItem("basalt-theme");
+      if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+      else if (window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches) document.documentElement.dataset.theme = "light";
+    } catch (e) {}
+  })();
+</script>
+</head>
+<body>
+
+<a class="skip-link" href="#main">Перейти к содержимому</a>
+
+<!-- ================= SVG-спрайт ================= -->
+<svg class="sprite" aria-hidden="true" focusable="false" width="0" height="0">
+  <defs>
+    <linearGradient id="logo-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff8a4c"/><stop offset="1" stop-color="#e8481a"/>
+    </linearGradient>
+    <linearGradient id="spark-fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="var(--accent)" stop-opacity=".38"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <symbol id="i-logo" viewBox="0 0 34 38">
+    <path d="M17 2.2 31.6 10.6v16.8L17 35.8 2.4 27.4V10.6Z" fill="none" stroke="currentColor" stroke-width="2"/>
+    <path d="M17 9.8 24.6 14.2v9.6L17 28.2l-7.6-4.4v-9.6Z" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="1.4"/>
+    <path d="M17 15.4 20.2 17.3v3.4L17 22.6l-3.2-1.9v-3.4Z" fill="currentColor"/>
+  </symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.2V21h13V9.2"/><path d="M9.5 21v-6h5v6"/></symbol>
+  <symbol id="i-models" viewBox="0 0 24 24"><path d="M12 2.5 20 7v10l-8 4.5L4 17V7Z"/><path d="M12 11 4 7m8 4 8-4m-8 4v10"/></symbol>
+  <!-- API = консоль/терминал: глобус на 16 px читался как «веб/языки» -->
+  <symbol id="i-api" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="m6.5 9.5 3 2.5-3 2.5M12.5 14.5h5"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 12a7.4 7.4 0 0 0-.1-1.2l2-1.5-2-3.4-2.4.9a7.3 7.3 0 0 0-2.1-1.2L14.2 3h-4.4l-.6 2.6a7.3 7.3 0 0 0-2.1 1.2l-2.4-.9-2 3.4 2 1.5a7.4 7.4 0 0 0 0 2.4l-2 1.5 2 3.4 2.4-.9a7.3 7.3 0 0 0 2.1 1.2l.6 2.6h4.4l.6-2.6a7.3 7.3 0 0 0 2.1-1.2l2.4.9 2-3.4-2-1.5c.06-.4.1-.8.1-1.2Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.2M12 19.8V22M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2 12h2.2M19.8 12H22M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 19.5h16"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 5.2v13.6L19 12Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5 21.5 20h-19Z"/><path d="M12 9.5v5M12 17.2h.01"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M4 12h16m0 0-6-6m6 6-6 6"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M20 12H4m0 0 6-6m-6 6 6 6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6l2.5 2.4"/><path d="M20.5 3.5v5h-5"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"/><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 20 6v6c0 4.6-3.2 7.7-8 9-4.8-1.3-8-4.4-8-9V6Z"/><path d="m8.2 12.2 2.7 2.7 5-5.4"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-3 3 3 3m-6 0 2.5 2.5"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+  <!-- Видеокарта: карта + вентилятор с осью по центру + прорези. Раньше кружок со
+       смещённой точкой походил на «объектив и вспышку» (камера), а ножки — на штатив. -->
+  <symbol id="i-gpu" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="9" cy="12" r="3.4"/><circle cx="9" cy="12" r="1" fill="currentColor" stroke="none"/><path d="M15.5 9.8h4M15.5 14.2h4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4.5l2 2.5H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6h.01"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-9 9M9 5H5v14h14v-4"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M2.5 12h4l2.5-7 5 14 2.5-7h5"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 12.5 9 5 9-5M3 16.5l9 5 9-5"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3 9.5a14 14 0 0 1 18 0M6.2 13a9.4 9.4 0 0 1 11.6 0M9.4 16.4a4.4 4.4 0 0 1 5.2 0"/><circle cx="12" cy="19.4" r="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.5v2.5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.7"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M9.8 6A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-3 3.9M6.1 7.6A15.6 15.6 0 0 0 2.5 12S6 18.5 12 18.5a9.3 9.3 0 0 0 3.5-.7M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+  <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M14 4.5c2.7-1.3 5-1 5.5-.5s.8 2.8-.5 5.5c-1.2 2.5-3.6 5-7 7l-4-4c2-3.4 4.5-5.8 6-8Z"/><path d="m8 12.5-3.2.6-1 2.7 3.5.2M11.5 16l-.6 3.2-2.7 1-.2-3.5"/><circle cx="15.2" cy="8.8" r="1.5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5.3l3.5 2"/></symbol>
+  <symbol id="i-drive" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 14h18M7 17h.01M10.5 17h.01"/></symbol>
+  <symbol id="i-ram" viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10" rx="2"/><path d="M6 10v4M10 10v4M14 10v4M18 10v4M5 17v2.5M9.5 17v2.5M14.5 17v2.5M19 17v2.5"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9.5 3v4M14.5 3v4M9.5 17v4M14.5 17v4M3 9.5h4M3 14.5h4M17 9.5h4M17 14.5h4"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h5M11 16.5h5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9.5a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6ZM10 19.5a2.2 2.2 0 0 0 4 0"/></symbol>
+  <symbol id="i-restart" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14.2-5M20 4v4.5h-4.5M20 12a8 8 0 0 1-14.2 5M4 20v-4.5h4.5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8.5 8-4 4 4 4M15.5 8l4 4-4 4M13.5 5l-3 14"/></symbol>
+</svg>
+
+<div class="app">
+  <!-- ================= САЙДБАР ================= -->
+  <aside class="sidebar" aria-label="Навигация">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><svg class="ic ic-logo"><use href="#i-logo"/></svg></span>
+      <span class="brand-text">
+        <strong>Basalt Manager</strong>
+        <small>локальный сервер LLM</small>
+      </span>
+    </div>
+
+    <nav class="side-nav" id="side-nav" aria-label="Разделы">
+      <button class="nav-item is-active" type="button" data-view="main" aria-current="page">
+        <svg class="ic"><use href="#i-home"/></svg><span>Главная</span>
+      </button>
+      <button class="nav-item" type="button" data-view="models">
+        <svg class="ic"><use href="#i-models"/></svg><span>Модели</span>
+        <span class="nav-badge" id="nav-models-badge">4</span>
+      </button>
+      <button class="nav-item" type="button" data-view="api">
+        <svg class="ic"><use href="#i-api"/></svg><span>API</span>
+      </button>
+      <button class="nav-item" type="button" data-view="log">
+        <svg class="ic"><use href="#i-log"/></svg><span>Журнал</span>
+        <span class="nav-dot" title="Идёт запись"></span>
+      </button>
+      <button class="nav-item" type="button" data-view="settings">
+        <svg class="ic"><use href="#i-settings"/></svg><span>Настройки</span>
+      </button>
+    </nav>
+
+    <div class="side-card status-card" id="side-status">
+      <div class="side-card-title">Состояние</div>
+      <div class="status-row">
+        <span class="status-k">Сервер</span>
+        <span class="status-v" id="side-server">—</span>
+      </div>
+      <div class="status-row">
+        <span class="status-k">Модель</span>
+        <span class="status-v mono" id="side-model">—</span>
+      </div>
+      <div class="status-mini" id="side-speed">—</div>
+    </div>
+
+    <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Переключить тему">
+      <span class="theme-ico" id="theme-ico"><svg class="ic"><use href="#i-moon"/></svg></span>
+      <span class="theme-label" id="theme-label">Тёмная тема</span>
+      <span class="theme-hint">сменить</span>
+    </button>
+
+    <div class="side-card specs-card">
+      <div class="side-card-title">Этот ПК</div>
+      <dl class="specs">
+        <div><dt>ОС</dt><dd id="sp-os">—</dd></div>
+        <div><dt>Ядро</dt><dd id="sp-kern">—</dd></div>
+        <div><dt>ЦП</dt><dd id="sp-cpu">—</dd></div>
+        <div><dt>ОЗУ</dt><dd id="sp-ram">—</dd></div>
+        <div><dt>GPU</dt><dd id="sp-gpu">—</dd></div>
+        <div id="sp-cc-row"><dt>CC</dt><dd class="mono" id="sp-cc">—</dd></div>
+        <div><dt>Диск</dt><dd id="sp-disk">—</dd></div>
+      </dl>
+    </div>
+
+    <div class="side-foot">
+      <span id="foot-mgr-ver">Basalt Manager</span>
+      <span id="foot-engine-ver">—</span>
+    </div>
+  </aside>
+
+  <!-- ================= ОСНОВНАЯ ОБЛАСТЬ ================= -->
+  <div class="main-col">
+    <header class="topbar">
+      <div class="topbar-title">
+        <span class="eyebrow" id="page-eyebrow">Пульт управления</span>
+        <h1 id="page-title">Главная</h1>
+        <p id="page-sub">Запуск модели, живая карта экспертов и мониторинг компьютера</p>
+      </div>
+      <div class="topbar-actions">
+        <div class="top-state" id="top-state"><i class="dot ok"></i><span>Сервер работает</span></div>
+      </div>
+    </header>
+
+    <main id="main" tabindex="-1">
+
+      <!-- ================= ГЛАВНАЯ ================= -->
+      <section class="view" id="view-main" data-view="main" aria-labelledby="h-main">
+        <h2 class="sr-only" id="h-main">Главная</h2>
+
+        <!-- Пульт запуска -->
+        <article class="card launch-card">
+          <div class="launch-head">
+            <div class="launch-title">
+              <span class="kicker"><svg class="ic"><use href="#i-rocket"/></svg> Пульт запуска</span>
+              <h3>Запуск модели</h3>
+              <p>Модель, контекст и распределение ресурсов — в одном месте. Изменения применятся после перезапуска.</p>
+            </div>
+            <div class="launch-badges">
+              <span class="badge rec"><svg class="ic"><use href="#i-sparkles"/></svg> Рекомендовано для этого ПК</span>
+              <span class="badge neutral mono" id="launch-size">—</span>
+            </div>
+          </div>
+
+          <div class="launch-fields">
+            <div class="field">
+              <label for="q-model">Модель</label>
+              <div class="select-wrap">
+                <select id="q-model"></select>
+                <svg class="ic"><use href="#i-chevron"/></svg>
+              </div>
+              <span class="hint" id="q-model-note">—</span>
+            </div>
+            <div class="field">
+              <label for="q-ctx">Контекст</label>
+              <div class="select-wrap">
+                <select id="q-ctx" aria-describedby="ctx-hint"></select>
+                <svg class="ic"><use href="#i-chevron"/></svg>
+              </div>
+              <span class="hint" id="ctx-hint">—</span>
+            </div>
+          </div>
+
+          <div class="field-block">
+            <div class="field-block-head">
+              <span class="field-label">Управление компьютером</span>
+              <span class="hint" id="vram-hint">Модель получает всю память — на другие задачи ресурсов не останется</span>
+            </div>
+            <div class="choice-grid" id="vram-seg" role="radiogroup" aria-label="Управление компьютером">
+              <button class="choice-card" type="button" role="radio" aria-checked="false" data-v="res">
+                <span class="choice-radio" aria-hidden="true"></span>
+                <span class="choice-body">
+                  <strong>Оставить запас для моей работы</strong>
+                  <small id="mode-res-sub">—</small>
+                  <span class="meter" aria-hidden="true"><i id="mode-res-meter"></i></span>
+                </span>
+                <span class="choice-tag">Повседневный</span>
+              </button>
+              <button class="choice-card is-on" type="button" role="radio" aria-checked="true" data-v="full">
+                <span class="choice-radio" aria-hidden="true"></span>
+                <span class="choice-body">
+                  <strong>Полная производительность</strong>
+                  <small id="mode-full-sub">—</small>
+                  <span class="meter" aria-hidden="true"><i id="mode-full-meter"></i></span>
+                </span>
+                <span class="choice-tag">Максимум скорости</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="option-rows">
+            <div class="option-row">
+              <span class="option-label"><svg class="ic"><use href="#i-layers"/></svg> KV-кэш</span>
+              <div class="seg mini" id="kv-seg" role="radiogroup" aria-label="Формат KV-кэша">
+                <button type="button" role="radio" aria-checked="false" data-k="fp16">fp16</button>
+                <button type="button" role="radio" aria-checked="false" data-k="f32">f32</button>
+                <button type="button" role="radio" aria-checked="false" data-k="int8">int8</button>
+                <button type="button" role="radio" aria-checked="false" data-k="fp8">fp8</button>
+                <button type="button" role="radio" aria-checked="true" data-k="nvfp4" class="is-on">nvfp4</button>
+                <button type="button" role="radio" aria-checked="false" data-k="k8v4">k8v4</button>
+                <button type="button" role="radio" aria-checked="false" data-k="k8v5">k8v5</button>
+              </div>
+              <span class="hint" id="kv-hint">nvfp4 — KV-кэш в 4 бита: экономит VRAM, качество почти как fp16</span>
+            </div>
+            <div class="option-row">
+              <span class="option-label"><svg class="ic"><use href="#i-eye"/></svg> Видение</span>
+              <button class="switch" type="button" role="switch" aria-checked="true" id="q-vision" aria-label="Понимание изображений">
+                <span class="switch-thumb"></span>
+              </button>
+              <span class="hint" id="vision-hint">Модель понимает изображения — кодировщик включится при необходимости</span>
+            </div>
+          </div>
+
+          <div class="launch-foot">
+            <div class="status-cluster" aria-live="polite">
+              <span class="pill ok" id="q-status"><i class="dot"></i><span id="q-status-text">Сервер работает</span></span>
+              <span class="pill warn" id="q-load" hidden><span class="spinner" aria-hidden="true"></span><span id="q-load-text">Загрузка модели…</span></span>
+              <span class="pill warn" id="q-dirty"><i class="dot"></i>Параметры изменены</span>
+            </div>
+            <div class="launch-actions">
+              <button class="btn ghost" type="button" id="open-basalt">
+                Интерфейс Basalt <svg class="ic"><use href="#i-external"/></svg>
+              </button>
+              <button class="btn subtle" type="button" id="q-unload" hidden>Выгрузить</button>
+              <button class="btn primary" type="button" id="q-btn">Применить и перезапустить</button>
+            </div>
+          </div>
+        </article>
+
+        <!-- Движок в реальном времени -->
+        <div class="section-head">
+          <div>
+            <span class="eyebrow">Движок в реальном времени</span>
+            <h2>Нейросеть под микроскопом</h2>
+          </div>
+          <div class="engine-id">
+            <span class="pill neutral mono" id="engine-ver-pill">—</span>
+            <span class="engine-id-text" id="engine-gpu-note">—</span>
+          </div>
+        </div>
+
+        <div class="live-grid">
+          <!-- Карта экспертов -->
+          <article class="card map-card" aria-labelledby="map-title">
+            <div class="map-head">
+              <div>
+                <div class="map-title-row">
+                  <h3 id="map-title">Карта экспертов</h3>
+                  <span class="badge neutral mono" id="map-meta">—</span>
+                </div>
+                <p class="map-sub" id="map-sub">Метрики движка недоступны — как только модель начнёт отвечать, карта оживёт.</p>
+              </div>
+              <div class="map-controls">
+                <span class="live-pill" id="map-live"><i class="dot"></i><span>ожидание запросов</span></span>
+                <button class="icon-btn" type="button" id="map-pause" aria-label="Приостановить анимацию карты" title="Пауза">
+                  <svg class="ic"><use href="#i-pause"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="map-legend" id="map-legend" aria-label="Условные обозначения карты">
+              <span class="leg-item" data-tier="0"><i class="leg-hex t0"></i>VRAM <b id="leg-t0">—</b></span>
+              <span class="leg-item" data-tier="1"><i class="leg-hex t1"></i>PCIe / соседняя карта <b id="leg-t1">—</b></span>
+              <span class="leg-item" data-tier="2"><i class="leg-hex t2"></i>ОЗУ <b id="leg-t2">—</b></span>
+              <span class="leg-item" data-tier="3"><i class="leg-hex t3"></i>SSD <b id="leg-t3">—</b></span>
+              <span class="leg-heat" title="Яркость соты показывает, как часто движок обращается к этому эксперту: тусклые почти не участвуют в генерации, яркие работают почти во каждом токене">
+                <b>Яркость соты</b><span>как часто обращается движок:</span><span>реже</span><i></i><span>чаще</span>
+              </span>
+            </div>
+
+            <div class="map-wrap">
+              <div id="expert-map" class="expert-map" tabindex="0" role="group"
+                   aria-label="Карта экспертов: 576 сот. Стрелки влево и вправо выбирают соту, сведения показываются под картой."></div>
+              <div id="map-tip" class="map-tip" hidden></div>
+              <div id="map-idle" class="map-idle" hidden>
+                <span class="map-idle-ico"><svg class="ic"><use href="#i-play"/></svg></span>
+                <strong id="map-idle-title">Модель выгружена</strong>
+                <p id="map-idle-text">Запустите модель — и карта оживёт: будет видно, как маршрутизация перескакивает между экспертами.</p>
+              </div>
+            </div>
+
+            <div class="map-foot">
+              <div class="map-detail" id="map-detail" aria-live="polite">—</div>
+              <div class="map-request" id="map-request">
+                <span>Эксперты по памяти</span>
+                <div class="split-bar" aria-hidden="true"><i class="t0"></i><i class="t1"></i><i class="t2"></i><i class="t3"></i></div>
+                <b>данных нет</b>
+              </div>
+            </div>
+
+            <details class="map-help">
+              <summary>Как читать карту</summary>
+              <div class="map-help-body">
+                <p data-t>Движок присылает в <code>/metrics</code> срез <code>experts_map</code>: для каждой соты — уровень памяти (<code>tier</code>), число обращений в секунду (<code>routed</code>) и затухающие обращения за последние секунды (<code>recent</code>). Плитка цвета — это «дом» эксперта: VRAM, соседняя видеокарта, RAM или SSD.</p>
+                <p>Яркость соты растёт, когда нейросеть выбирает её экспертов, и медленно гаснет. Вспышки и волны — это отдельные обращения, а не отдельные запросы. Для плотных моделей без экспертов тот же рисунок показывает слои весов и проход по ним.</p>
+              </div>
+            </details>
+          </article>
+
+          <!-- Метрики движка -->
+          <div class="engine-metrics">
+            <article class="metric-card">
+              <div class="metric-top"><span class="metric-label">Генерация токенов</span><span class="metric-tag">сейчас</span></div>
+              <div class="metric-value"><span id="mv-engen">—</span><small>ток/с</small></div>
+              <div class="spark-wrap" data-chart="decode" data-label="Генерация токенов" data-unit="ток/с">
+                <svg class="spark" viewBox="0 0 120 34" preserveAspectRatio="none" aria-hidden="true">
+                  <path class="spark-area" data-area="decode"></path><polyline class="spark-line" data-line="decode"></polyline>
+                </svg>
+                <span class="spark-cursor"></span><span class="spark-dot"></span>
+                <span class="spark-tip"></span>
+              </div>
+              <div class="metric-foot"><span id="foot-decode">—</span><span class="metric-up" id="delta-decode" hidden></span></div>
+            </article>
+
+            <article class="metric-card">
+              <div class="metric-top"><span class="metric-label">Чтение промпта</span><span class="metric-tag">prefill</span></div>
+              <div class="metric-value"><span id="mv-engread">—</span><small>ток/с</small></div>
+              <div class="spark-wrap" data-chart="prefill" data-label="Чтение промпта" data-unit="ток/с">
+                <svg class="spark" viewBox="0 0 120 34" preserveAspectRatio="none" aria-hidden="true">
+                  <path class="spark-area" data-area="prefill"></path><polyline class="spark-line" data-line="prefill"></polyline>
+                </svg>
+                <span class="spark-cursor"></span><span class="spark-dot"></span>
+                <span class="spark-tip"></span>
+              </div>
+              <div class="metric-foot"><span id="foot-prefill">—</span><span class="metric-up" id="delta-prefill" hidden></span></div>
+            </article>
+
+            <article class="metric-card">
+              <div class="metric-top"><span class="metric-label" id="lbl-expv">Эксперты в VRAM</span><span class="metric-tag ok" id="exp-vram-tag">—</span></div>
+              <div class="metric-value"><span id="mv-eexpv">—</span><small id="unit-expv">—</small></div>
+              <div class="bar" role="progressbar" aria-label="Эксперты в VRAM" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="ebar-expv" style="width:0%"></i></div>
+              <div class="metric-foot"><span id="mc-eexpv">—</span></div>
+            </article>
+
+            <article class="metric-card">
+              <div class="metric-top"><span class="metric-label" id="lbl-expr">Эксперты в ОЗУ</span><span class="metric-tag" id="exp-ram-tag">—</span></div>
+              <div class="metric-value"><span id="mv-eexpr">0</span><small id="unit-expr">—</small></div>
+              <div class="bar" role="progressbar" aria-label="Эксперты в ОЗУ" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="ebar-expr" class="ram" style="width:0%"></i></div>
+              <div class="metric-foot"><span id="mc-eexpr">—</span></div>
+            </article>
+
+            <article class="metric-card queue-card">
+              <div class="queue-stats">
+                <div><span>Запросов сейчас</span><b id="mv-active">0</b></div>
+                <div><span>Экспертов вне кэша</span><b id="mv-ssd">0</b></div>
+                <div><span>KV-кэш, токены</span><b id="mv-kv">—</b></div>
+                <div><span>Фаза движка</span><b id="mv-phase">нет данных</b></div>
+              </div>
+              <div class="queue-note" id="queue-note"><svg class="ic"><use href="#i-info"/></svg> <span id="queue-note-text">модель не запущена — экспертные слоты свободны</span></div>
+            </article>
+          </div>
+        </div>
+
+        <!-- Железо -->
+        <article class="card hw-card">
+          <div class="card-head">
+            <div>
+              <span class="kicker"><svg class="ic"><use href="#i-chip"/></svg> Железо этого ПК</span>
+              <p class="card-sub">Загрузка компонентов в реальном времени · наведите курсор на график, чтобы увидеть значение в любой момент</p>
+            </div>
+            <span class="pill neutral mono" id="hw-gpu-pill"><svg class="ic"><use href="#i-gpu"/></svg> —</span>
+          </div>
+          <div class="hw-grid">
+            <div class="hw-tile">
+              <div class="hw-top"><span>Процессор</span><span class="hw-detail" id="hw-cpu-detail">—</span></div>
+              <div class="hw-value"><span id="hw-cpu">24</span><small>%</small></div>
+              <div class="spark-wrap" data-chart="cpu" data-label="Процессор" data-unit="%">
+                <svg class="spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><path class="spark-area" data-area="cpu"></path><polyline class="spark-line" data-spark="cpu"></polyline></svg>
+                <span class="spark-cursor"></span><span class="spark-dot"></span>
+                <span class="spark-tip"></span>
+              </div>
+              <div class="hw-sub" id="hw-cpu-model">—</div>
+            </div>
+            <div class="hw-tile">
+              <div class="hw-top"><span>Системная память</span><span class="hw-detail" id="hw-ram-detail">—</span></div>
+              <div class="hw-value"><span id="hw-ram">0</span><small id="hw-ram-total">—</small></div>
+              <div class="bar thin"><i id="hw-ram-bar" style="width:0"></i></div>
+              <div class="hw-sub" id="hw-ram-sub">—</div>
+            </div>
+            <div class="hw-tile">
+              <div class="hw-top"><span>Видеокарта</span><span class="hw-detail" id="hw-gpu-detail">—</span></div>
+              <div class="hw-value"><span id="hw-gpu">97</span><small>%</small></div>
+              <div class="spark-wrap" data-chart="gpu" data-label="Видеокарта" data-unit="%">
+                <svg class="spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><path class="spark-area" data-area="gpu"></path><polyline class="spark-line" data-spark="gpu"></polyline></svg>
+                <span class="spark-cursor"></span><span class="spark-dot"></span>
+                <span class="spark-tip"></span>
+              </div>
+              <div class="hw-sub" id="hw-gpu-sub">—</div>
+            </div>
+            <div class="hw-tile">
+              <div class="hw-top"><span>Видеопамять</span><span class="hw-detail" id="hw-vram-total">—</span></div>
+              <div class="hw-value"><span id="hw-vram">0</span><small>ГБ</small></div>
+              <div class="bar thin"><i id="hw-vram-bar" style="width:0"></i></div>
+              <div class="hw-sub" id="hw-vram-sub">—</div>
+            </div>
+            <div class="hw-tile">
+              <div class="hw-top"><span>Диск</span><span class="hw-detail" id="hw-disk-detail">—</span></div>
+              <div class="hw-value"><span id="hw-disk">0</span><small>МБ/с</small></div>
+              <div class="spark-wrap" data-chart="disk" data-label="Диск" data-unit="МБ/с" data-digits="1">
+                <svg class="spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><path class="spark-area" data-area="disk"></path><polyline class="spark-line" data-spark="disk"></polyline></svg>
+                <span class="spark-cursor"></span><span class="spark-dot"></span>
+                <span class="spark-tip"></span>
+              </div>
+              <div class="hw-sub" id="hw-disk-sub">—</div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- ================= МОДЕЛИ ================= -->
+      <section class="view" id="view-models" data-view="models" aria-labelledby="h-models" hidden>
+        <h2 class="sr-only" id="h-models">Модели</h2>
+
+        <div class="page-head">
+          <div>
+            <p class="lede">Каталог обновляется с Hugging Face: перед установкой пак проверяется по контрольной
+            сумме, а не только по размеру. Файлы складываются в папку моделей, её можно поменять в любой момент.</p>
+          </div>
+          <div class="stat-chips">
+            <div class="stat-chip"><span>Установлено</span><strong id="stat-installed">0</strong><small id="stat-installed-size">—</small></div>
+            <div class="stat-chip"><span>Свободно на диске</span><strong id="stat-free">—</strong><small id="stat-free-sub">по данным панели</small></div>
+            <div class="stat-chip"><span>VRAM + ОЗУ</span><strong id="stat-mem">—</strong><small id="stat-mem-sub">—</small></div>
+          </div>
+        </div>
+
+        <!-- Активные загрузки -->
+        <article class="card download-card" id="download-card" hidden aria-labelledby="dl-title">
+          <div class="card-head">
+            <div>
+              <span class="kicker"><svg class="ic"><use href="#i-download"/></svg> Загрузки</span>
+              <h3 id="dl-title">Скачивание моделей</h3>
+            </div>
+            <div class="dl-head-right">
+              <span class="pill neutral mono" id="dl-total-speed">—</span>
+              <button class="btn small danger-ghost" type="button" id="dl-stop-all">Остановить все</button>
+            </div>
+          </div>
+          <div id="dl-list" class="dl-list"></div>
+        </article>
+
+        <div class="tabs-row">
+          <div class="tabs" role="tablist" aria-label="Разделы моделей">
+            <button class="tab is-active" type="button" role="tab" id="tab-catalog" aria-selected="true" aria-controls="mtab-catalog" data-mtab="catalog">Каталог <span class="tab-count" id="tab-catalog-count">—</span></button>
+            <button class="tab" type="button" role="tab" id="tab-installed" aria-selected="false" aria-controls="mtab-installed" data-mtab="installed" tabindex="-1">Установленные <span class="tab-count" id="tab-installed-count">0</span></button>
+          </div>
+          <div class="tabs-note" id="models-tabs-note">Поиск, семейства и версии квантования</div>
+        </div>
+
+        <!-- Каталог -->
+        <div id="mtab-catalog" role="tabpanel" aria-labelledby="tab-catalog">
+          <div class="catalog-tools card">
+            <div class="search-field">
+              <svg class="ic"><use href="#i-search"/></svg>
+              <input type="search" id="cat-search" placeholder="Поиск по имени, описанию или требованиям…" aria-label="Поиск по каталогу">
+            </div>
+            <div class="select-wrap small">
+              <select id="cat-family" aria-label="Семейство моделей"></select>
+              <svg class="ic"><use href="#i-chevron"/></svg>
+            </div>
+            <div class="seg mini" id="cat-kind" role="radiogroup" aria-label="Тип пака">
+              <button type="button" role="radio" aria-checked="true" class="is-on" data-kind="all">Все</button>
+              <button type="button" role="radio" aria-checked="false" data-kind="original">Оригинальные</button>
+              <button type="button" role="radio" aria-checked="false" data-kind="unc">Uncensored</button>
+            </div>
+            <div class="select-wrap small">
+              <select id="cat-sort" aria-label="Сортировка">
+                <option value="fit">Сначала подходящие</option>
+                <option value="size">Сначала компактные</option>
+                <option value="name">По имени</option>
+              </select>
+              <svg class="ic"><use href="#i-chevron"/></svg>
+            </div>
+            <button class="btn subtle small" type="button" id="mu-btn" title="Сверить паки каталога с Hugging Face">
+              <svg class="ic"><use href="#i-refresh"/></svg> Сверить с Hugging Face
+            </button>
+          </div>
+
+          <div id="cat-recs"></div>
+          <div id="cat-list" class="cat-list"></div>
+        </div>
+
+        <!-- Установленные -->
+        <div id="mtab-installed" role="tabpanel" aria-labelledby="tab-installed" hidden>
+          <article class="card storage-strip">
+            <div class="storage-ico"><svg class="ic"><use href="#i-folder"/></svg></div>
+            <div class="storage-info">
+              <span class="kicker">Папка моделей</span>
+              <code id="installed-folder">—</code>
+              <p id="storage-summary">—</p>
+            </div>
+            <div class="storage-actions">
+              <button class="btn subtle small" type="button" id="open-folder-btn"><svg class="ic"><use href="#i-folder"/></svg> Открыть папку</button>
+              <button class="btn subtle small" type="button" id="change-folder-btn">Изменить папку…</button>
+            </div>
+          </article>
+          <div class="installed-list-head"><svg class="ic"><use href="#i-models"/></svg> Модели в этой папке</div>
+          <div id="installed-list" class="installed-list"></div>
+        </div>
+      </section>
+
+      <!-- ================= API ================= -->
+      <section class="view" id="view-api" data-view="api" aria-labelledby="h-api" hidden>
+        <h2 class="sr-only" id="h-api">API</h2>
+
+        <div class="page-head">
+          <div>
+            <p class="lede">По умолчанию сервер слушает только этот компьютер. Доступ из домашней сети
+            включается вместе с API-ключом — без ключа он не откроется.</p>
+          </div>
+          <div class="access-summary" id="access-summary">
+            <span class="pill neutral"><svg class="ic"><use href="#i-lock"/></svg> Только этот ПК</span>
+            <span class="pill warn-soft" id="summary-key"><svg class="ic"><use href="#i-key"/></svg> Ключ выключен</span>
+            <span class="pill neutral mono">127.0.0.1:8080</span>
+          </div>
+        </div>
+
+        <article class="card access-card">
+          <div class="access-grid">
+            <section class="access-col" aria-labelledby="acc-net-title">
+              <h3 id="acc-net-title"><svg class="ic"><use href="#i-wifi"/></svg> Сеть</h3>
+              <div class="set-row" data-search="публичный доступ локальная сеть lan домашняя сеть wifi доступ из сети 0.0.0.0">
+                <div class="set-info">
+                  <div class="set-title">Публичный доступ <span class="badge neutral">домашняя сеть</span></div>
+                  <div class="set-desc" id="pub-hint">Сервер доступен только с этого компьютера.</div>
+                </div>
+                <div class="set-ctl">
+                  <button class="switch" type="button" role="switch" aria-checked="false" id="pub-sw" aria-label="Публичный доступ из домашней сети"><span class="switch-thumb"></span></button>
+                </div>
+              </div>
+              <div class="set-row" data-search="порт порта порты портов сервера сервер api 8080 port слушает сеть">
+                <div class="set-info">
+                  <div class="set-title">Порт сервера</div>
+                  <div class="set-desc">Этот порт слушает движок Basalt.</div>
+                </div>
+                <div class="set-ctl">
+                  <input type="number" id="net-port" class="input mono narrow" value="8080" min="1024" max="65535" aria-label="Порт сервера">
+                </div>
+              </div>
+              <div class="set-row" data-search="адрес для подключения url адрес v1 openai совместимость скопировать http">
+                <div class="set-info">
+                  <div class="set-title">Адрес для подключения</div>
+                  <div class="set-desc" id="net-url-note">Адрес для этого ПК</div>
+                </div>
+                <div class="set-ctl">
+                  <code class="code-pill" id="net-url-val">http://127.0.0.1:8080/v1</code>
+                  <button class="icon-btn" type="button" id="copy-url" aria-label="Копировать адрес" title="Копировать"><svg class="ic"><use href="#i-copy"/></svg></button>
+                </div>
+              </div>
+              <div class="alert warn" id="pub-warning" hidden>
+                <svg class="ic"><use href="#i-warn"/></svg>
+                <div data-t><b>Доступ из домашней сети включён.</b> Устройства в вашей сети смогут обращаться к модели по HTTP без шифрования. Используйте только доверенную сеть и обязательно оставьте включённым API-ключ.</div>
+              </div>
+            </section>
+
+            <section class="access-col" aria-labelledby="acc-key-title">
+              <h3 id="acc-key-title"><svg class="ic"><use href="#i-key"/></svg> Защита</h3>
+              <div class="set-row" data-search="api ключ ключа ключей ключу access key токен токена защита авторизация basalt-1234567890ab">
+                <div class="set-info">
+                  <div class="set-title">API-ключ <span class="pill neutral" id="key-state">выключен</span></div>
+                  <div class="set-desc" data-t>Формат: <code>basalt-</code> + 12 символов. Ключ передаётся движку через файл и не светится в аргументах процесса.</div>
+                </div>
+                <div class="set-ctl">
+                  <button class="switch" type="button" role="switch" aria-checked="false" id="key-sw" aria-label="Включить API-ключ"><span class="switch-thumb"></span></button>
+                </div>
+              </div>
+              <div class="key-box" id="key-tools">
+                <input type="password" id="net-key" class="input mono" autocomplete="off" aria-label="API-ключ" placeholder="Ключ появится после включения">
+                <button class="icon-btn" type="button" id="key-show" aria-label="Показать ключ" title="Показать"><svg class="ic"><use href="#i-eye"/></svg></button>
+                <button class="icon-btn" type="button" id="key-copy" aria-label="Копировать ключ" title="Копировать"><svg class="ic"><use href="#i-copy"/></svg></button>
+                <button class="btn subtle small" type="button" id="key-gen"><svg class="ic"><use href="#i-refresh"/></svg> Новый</button>
+              </div>
+              <div class="set-row" data-search="автоперегенерация конфигов конфиг конфигурация клиенты клиент клиента клиентов aider cline continue подключение приложений перегенерация">
+                <div class="set-info">
+                  <div class="set-title">Автоперегенерация конфигов</div>
+                  <div class="set-desc">После закачки модели, сохранения параметров и смены сети менеджер обновит конфиги уже подключённых клиентов.</div>
+                </div>
+                <div class="set-ctl">
+                  <button class="switch" type="button" role="switch" aria-checked="true" id="cc-auto-sw" aria-label="Автоперегенерация конфигов"><span class="switch-thumb"></span></button>
+                </div>
+              </div>
+              <div class="alert info">
+                <svg class="ic"><use href="#i-shield"/></svg>
+                <div data-t><b>Защита от случайного открытия.</b> При включении публичного доступа без ключа менеджер сам создаст и включит API-ключ — движок не откроется в сеть без пароля.</div>
+              </div>
+            </section>
+          </div>
+
+          <div class="access-foot">
+            <div class="alert warn alert-action" id="net-restart" hidden><svg class="ic"><use href="#i-warn"/></svg><span>Настройки сети изменены — перезапустите сервер, чтобы они применились.</span><button class="btn subtle small" type="button" id="net-restart-btn">Перезапустить сервер</button></div>
+            <button class="btn primary" type="button" id="net-save">Сохранить настройки</button>
+          </div>
+        </article>
+
+        <article class="card clients-card">
+          <div class="card-head">
+            <div>
+              <span class="kicker"><svg class="ic"><use href="#i-code"/></svg> Клиентские приложения</span>
+              <h3>Подключение приложений</h3>
+              <p class="card-sub">В каждый конфиг попадают все скачанные модели — переключение в приложении не требует перегенерации. Перед записью создаётся резервная копия, чужие настройки сохраняются.</p>
+            </div>
+            <span class="pill neutral" id="clients-count-pill">—</span>
+          </div>
+          <div id="client-grid" class="client-grid"></div>
+          <div class="note-inline">
+            <svg class="ic"><use href="#i-info"/></svg>
+            <span data-t><b>«Этот ПК»</b> — запишет конфиг в правильное место приложения (путь указан в карточке). <b>«Другой ПК»</b> — сохранит готовый конфиг и README в папке <code>basalt-clients</code> внутри «Загрузок». Ключ хранится только в ваших локальных файлах.</span>
+          </div>
+        </article>
+      </section>
+
+      <!-- ================= ЖУРНАЛ ================= -->
+      <section class="view" id="view-log" data-view="log" aria-labelledby="h-log" hidden>
+        <h2 class="sr-only" id="h-log">Журнал</h2>
+
+        <div class="page-head">
+          <div>
+            <p class="lede">Последние строки вывода процесса Basalt. Панель читает хвост файла журнала,
+            поэтому журнал доступен и после остановки модели. Временных меток движок не пишет —
+            уровень строки берётся из её текста.</p>
+          </div>
+          <div class="stat-chips">
+            <div class="stat-chip"><span>Строк</span><strong id="log-count">0</strong><small>в показанном хвосте</small></div>
+            <div class="stat-chip"><span>Ошибок</span><strong id="log-errors">0</strong><small id="log-warns">предупреждений: 0</small></div>
+          </div>
+        </div>
+
+        <article class="card log-card">
+          <div class="log-tools">
+            <div class="search-field compact">
+              <svg class="ic"><use href="#i-search"/></svg>
+              <input type="search" id="log-search" placeholder="Найти в журнале…" aria-label="Поиск по журналу">
+            </div>
+            <div class="seg mini" id="log-level" role="radiogroup" aria-label="Фильтр по уровню">
+              <button type="button" role="radio" aria-checked="true" class="is-on" data-level="all">Все</button>
+              <button type="button" role="radio" aria-checked="false" data-level="info">Инфо</button>
+              <button type="button" role="radio" aria-checked="false" data-level="warn">Предупреждения</button>
+              <button type="button" role="radio" aria-checked="false" data-level="error">Ошибки</button>
+            </div>
+            <label class="mini-check"><input type="checkbox" id="log-follow" checked> Следить за концом</label>
+            <span class="grow"></span>
+            <button class="btn subtle small" type="button" id="log-copy"><svg class="ic"><use href="#i-copy"/></svg> Копировать</button>
+            <button class="btn subtle small danger-ghost" type="button" id="log-clear"><svg class="ic"><use href="#i-trash"/></svg> Очистить</button>
+          </div>
+          <div class="terminal" id="log-term" tabindex="0" role="log" aria-label="Журнал сервера" aria-live="off"></div>
+          <div class="log-foot"><span id="log-live"><i class="dot ok"></i><span>Сервер работает</span></span><span class="mono" id="log-file">server.log</span></div>
+        </article>
+      </section>
+
+      <!-- ================= НАСТРОЙКИ ================= -->
+      <section class="view" id="view-settings" data-view="settings" aria-labelledby="h-settings" hidden>
+        <h2 class="sr-only" id="h-settings">Настройки</h2>
+
+        <div class="page-head">
+          <div>
+            <p class="lede">Интерфейс, движок, хранилище и обновления. Поиск идёт сразу по всем разделам
+            и показывает, где живёт нужная настройка.</p>
+          </div>
+        </div>
+
+        <div class="settings-layout">
+          <div class="set-nav-wrap">
+            <div class="set-nav" id="set-tabs" role="tablist" aria-orientation="vertical" aria-label="Разделы настроек">
+              <button class="set-tab is-active" type="button" role="tab" id="st-general" aria-selected="true" aria-controls="sp-general" data-panel="sp-general" tabindex="0">
+                <svg class="ic"><use href="#i-sliders"/></svg><span>Общие</span>
+              </button>
+              <button class="set-tab" type="button" role="tab" id="st-engine" aria-selected="false" aria-controls="sp-engine" data-panel="sp-engine" tabindex="-1">
+                <svg class="ic"><use href="#i-chip"/></svg><span>Движок</span><span class="tab-dot" title="Доступно обновление"></span>
+              </button>
+              <button class="set-tab" type="button" role="tab" id="st-storage" aria-selected="false" aria-controls="sp-storage" data-panel="sp-storage" tabindex="-1">
+                <svg class="ic"><use href="#i-folder"/></svg><span>Хранилище</span>
+              </button>
+              <button class="set-tab" type="button" role="tab" id="st-updates" aria-selected="false" aria-controls="sp-updates" data-panel="sp-updates" tabindex="-1">
+                <svg class="ic"><use href="#i-refresh"/></svg><span>Обновления</span>
+              </button>
+              <button class="set-tab" type="button" role="tab" id="st-about" aria-selected="false" aria-controls="sp-about" data-panel="sp-about" tabindex="-1">
+                <svg class="ic"><use href="#i-info"/></svg><span>О программе</span>
+              </button>
+            </div>
+            <div class="set-side-note">
+              <svg class="ic"><use href="#i-shield"/></svg>
+              <p data-t>Настройки сохраняются в <code>settings.json</code>. Ошибки записи теперь показываются явно — «Сохранено» появляется только после реальной записи на диск.</p>
+            </div>
+          </div>
+
+          <div class="set-main">
+            <div class="set-search-wrap">
+              <div class="search-field">
+                <svg class="ic"><use href="#i-search"/></svg>
+                <input type="search" id="set-search" placeholder="Поиск настроек: язык, ключ, папка, обновление…" aria-label="Поиск по настройкам" autocomplete="off">
+                <button class="btn subtle small" type="button" id="set-clear" hidden>Очистить</button>
+              </div>
+            </div>
+
+            <div id="set-panels">
+              <!-- Общие -->
+              <div class="set-panel" id="sp-general" role="tabpanel" aria-labelledby="st-general">
+                <div class="set-section">
+                  <h3 class="set-h3" data-t>Первая настройка</h3>
+                  <div class="card set-card">
+                    <div class="set-row" data-search="мастер настройка настройки первая первый запуск движок модель папка wizard">
+                      <div class="set-info">
+                        <div class="set-title" data-t>Мастер настройки</div>
+                        <div class="set-desc" data-t>Панель открывает его сама при первом запуске: движок, модель под это железо, папка моделей и старт. Одноразовая настройка — здесь её можно провести заново, текущие параметры не собьются.</div>
+                      </div>
+                      <div class="set-ctl">
+                        <button class="btn primary" type="button" id="open-wizard"><svg class="ic"><use href="#i-sparkles"/></svg> <span data-t>Запустить мастер</span></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="set-section">
+                  <h3 class="set-h3">Интерфейс</h3>
+                  <div class="card set-card">
+                    <div class="set-row" data-search="язык интерфейса язык языка языки language русский english español italiano 한국어 türkçe 中文 перевод locale">
+                      <div class="set-info">
+                        <div class="set-title">Язык интерфейса</div>
+                        <div class="set-desc">Все страницы панели, подсказки и сообщения об ошибках. При переключении страница обновится на выбранном языке.</div>
+                      </div>
+                      <div class="set-ctl">
+                        <div class="select-wrap small">
+                          <select id="ui-lang-sel" aria-label="Язык интерфейса">
+                            <!-- названия языков пишут на них самих (i18n-local) -->
+                            <option value="ru">Русский</option><option value="en">English</option><option value="es">Español</option>  <!-- i18n-local -->
+                            <option value="it">Italiano</option><option value="ko">한국어</option><option value="tr">Türkçe</option><option value="zh">中文</option>
+                          </select>
+                          <svg class="ic"><use href="#i-chevron"/></svg>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="set-row" data-search="тема темы темой тему оформление светлая тёмная appearance theme">
+                      <div class="set-info">
+                        <div class="set-title">Тема</div>
+                        <div class="set-desc">Хранится в настройках и переживает перезапуск. Контраст проверен для обеих тем.</div>
+                      </div>
+                      <div class="set-ctl">
+                        <div class="select-wrap small">
+                          <select id="theme-sel" aria-label="Тема">
+                            <option value="dark">Тёмная</option><option value="light">Светлая</option>
+                          </select>
+                          <svg class="ic"><use href="#i-chevron"/></svg>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="set-section">
+                  <h3 class="set-h3">Окно и запуск</h3>
+                  <div class="card set-card">
+                    <div class="set-row" id="row-win-close" data-search="окно закрыть трей сворачивать завершать программа поведение">
+                      <div class="set-info">
+                        <div class="set-title">При закрытии окна</div>
+                        <div class="set-desc">«Выход» из трея работает в обоих режимах. Настройка хранится в <code>settings.json</code>.</div>
+                      </div>
+                      <div class="set-ctl">
+                        <div class="select-wrap small">
+                          <select id="win-close-sel" aria-label="При закрытии окна">
+                            <option value="tray">Сворачивать в трей</option>
+                            <option value="quit">Завершать программу</option>
+                          </select>
+                          <svg class="ic"><use href="#i-chevron"/></svg>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="set-row" data-search="ярлык shortcut меню пуск приложения приложения автозапуск">
+                      <div class="set-info">
+                        <div class="set-title">Ярлык в системе</div>
+                        <div class="set-desc" data-t>Быстрый запуск менеджера из меню приложений. На Linux — <code>~/.local/share/applications/basalt-manager.desktop</code>, на Windows — ярлык в меню «Пуск».</div>
+                      </div>
+                      <div class="set-ctl">
+                        <span class="pill neutral" id="lnk-state"><i class="dot"></i> —</span>
+                        <button class="btn subtle small" type="button" id="lnk-btn">Пересоздать</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Движок -->
+              <div class="set-panel" id="sp-engine" role="tabpanel" aria-labelledby="st-engine" hidden>
+                <div class="set-section">
+                  <h3 class="set-h3">Установленный движок</h3>
+                  <div class="card set-card">
+                    <div class="set-row" data-search="движок движка движке версия версии установлена форк видеокарта compute capability basalt ada">
+                      <div class="set-info">
+                        <div class="set-title">Текущая версия</div>
+                        <div class="set-desc">Форк подобран под вашу видеокарту автоматически.</div>
+                      </div>
+                      <div class="set-ctl">
+                        <span class="val mono" id="eng-cur-ver">—</span>
+                        <span class="pill neutral" id="eng-cur-pill"><i class="dot"></i> —</span>
+                        <span class="badge neutral" id="eng-fork-badge">—</span>
+                      </div>
+                    </div>
+                    <div class="set-row" data-search="последний релиз проверено обновление движка">
+                      <div class="set-info">
+                        <div class="set-title">Последний релиз</div>
+                        <div class="set-desc" id="eng-check-note">Об обновлениях движка ещё не спрашивали.</div>
+                      </div>
+                      <div class="set-ctl">
+                        <span class="val mono" id="eng-latest-ver">—</span>
+                        <span class="pill neutral" id="eng-latest-pill"><i class="dot"></i> —</span>
+                        <button class="btn subtle small" type="button" id="upd-check">Проверить</button>
+                      </div>
+                    </div>
+                    <div class="set-row" data-search="обновление движка обновить перезапуск сервера update upgrade модель работает">
+                      <div class="set-info">
+                        <div class="set-title">Обновление движка</div>
+                        <div class="set-desc" id="eng-update-desc">Свежий релиз скачивается в хранилище версий, пока модель продолжает работать. Затем сервер аккуратно останавливается, файлы движка заменяются, и модель предлагается запустить снова с теми же параметрами.</div>
+                      </div>
+                      <div class="set-ctl">
+                        <button class="btn primary small" type="button" id="upd-btn" disabled>Обновить движок</button>
+                      </div>
+                    </div>
+                    <div class="set-row" data-search="автопроверка обновлений при запуске уведомление auto check">
+                      <div class="set-info">
+                        <div class="set-title">Проверять обновления при запуске</div>
+                        <div class="set-desc">Если выйдет новая версия — покажем уведомление, но ничего не установим без вашего согласия.</div>
+                      </div>
+                      <div class="set-ctl">
+                        <button class="switch" type="button" role="switch" aria-checked="true" id="upd-auto-sw" aria-label="Проверять обновления движка при запуске"><span class="switch-thumb"></span></button>
+                      </div>
+                    </div>
+                    <div class="progress-panel" id="upd-progress" hidden>
+                      <div class="progress-top"><span id="upd-phase">Скачивание движка…</span><span class="mono" id="upd-percent">0%</span></div>
+                      <div class="bar"><i id="upd-bar" style="width:0%"></i></div>
+                      <div class="progress-note" id="upd-note">Модель продолжает работать. Прервётся только на несколько секунд при замене файлов.</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="set-section">
+                  <h3 class="set-h3">Хранилище версий</h3>
+                  <div class="card set-card">
+                    <div class="set-row" data-search="архивы архивов архив версий версия на диске диск откат откатить предыдущая версия rollback archive удалить активную">
+                      <div class="set-info">
+                        <div class="set-title">Архивы на диске</div>
+                        <div class="set-desc">Храним три последние версии этого форка. Откат заменяет только файлы движка; архив активной версии тоже можно удалить — движок продолжит работать, но откатиться будет некуда.</div>
+                      </div>
+                      <div class="set-ctl wrap">
+                        <div class="select-wrap small">
+                          <select id="ver-store-sel" aria-label="Архив версии">
+                            <option value="">—</option>
+                          </select>
+                          <svg class="ic"><use href="#i-chevron"/></svg>
+                        </div>
+                        <button class="btn subtle small" type="button" id="ver-store-sw" disabled title="Активная версия уже установлена">Откатить</button>
+                        <button class="btn subtle small danger-ghost" type="button" id="ver-store-del" disabled title="Удалить архив выбранной версии с диска">Удалить</button>
+                        <button class="btn subtle small danger-ghost" type="button" id="ver-del-all">Удалить все…</button>
+                      </div>
+                    </div>
+                    <div class="set-row" data-search="доступные релизы форка установить список версия release">
+                      <div class="set-info">
+                        <div class="set-title">Доступные релизы</div>
+                        <div class="set-desc" id="ver-avail-desc">Релизы с GitHub, свежие сверху. Список подгружается при открытии раздела и хранится в кэше шесть часов.</div>
+                      </div>
+                      <div class="set-ctl wrap">
+                        <div class="select-wrap small">
+                          <select id="ver-avail-sel" aria-label="Доступный релиз">
+                            <option value="">—</option>
+                          </select>
+                          <svg class="ic"><use href="#i-chevron"/></svg>
+                        </div>
+                        <button class="btn subtle small" type="button" id="ver-refresh"><svg class="ic"><use href="#i-refresh"/></svg> Обновить список</button>
+                        <button class="btn subtle small" type="button" id="ver-install-btn" disabled>Установить</button>
+                      </div>
+                    </div>
+                    <p class="set-note" id="ver-note"></p>
+                    <div class="progress-panel" id="ver-progress" hidden>
+                      <div class="progress-top"><span id="ver-phase">Установка версии…</span><span class="mono" id="ver-percent">0%</span></div>
+                      <div class="bar"><i id="ver-bar" style="width:0%"></i></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Хранилище -->
+              <div class="set-panel" id="sp-storage" role="tabpanel" aria-labelledby="st-storage" hidden>
+                <div class="set-section">
+                  <h3 class="set-h3">Папки на диске</h3>
+                  <div class="card set-card">
+                    <div class="set-row" data-search="папка модели моделей папки папку папок моделей диск путь где лежат installed models directory перенос копирование каталог">
+                      <div class="set-info">
+                        <div class="set-title">Папка моделей</div>
+                        <div class="set-desc" data-t>Где на диске лежат установленные модели <code>.basalt</code>. При переносе менеджер показывает прогресс и меняет настройки только после успешного копирования.</div>
+                      </div>
+                      <div class="set-ctl wrap">
+                        <code class="code-pill" id="sto-models-dir">—</code>
+                        <button class="btn subtle small" type="button" id="folder-edit">Изменить папку…</button>
+                      </div>
+                    </div>
+                    <div class="set-row" data-search="папка движка двигателя engine путь каталог где лежит движок">
+                      <div class="set-info">
+                        <div class="set-title">Папка движка</div>
+                        <div class="set-desc">Файлы движка Basalt. Менять её нужно редко — например, когда системный диск заканчивается.</div>
+                      </div>
+                      <div class="set-ctl wrap">
+                        <code class="code-pill" id="sto-engine-dir">—</code>
+                      </div>
+                    </div>
+                    <div class="set-row" data-search="папка состояния настроек лог ключ состояние state settings">
+                      <div class="set-info">
+                        <div class="set-title">Папка состояния</div>
+                        <div class="set-desc">Настройки, журнал, API-ключ и список версий. Её пути меняются только переменной окружения при запуске.</div>
+                      </div>
+                      <div class="set-ctl wrap">
+                        <code class="code-pill" id="sto-state-dir">—</code>
+                      </div>
+                    </div>
+                    <div class="progress-panel" id="move-progress" hidden>
+                      <div class="progress-top"><span id="move-phase">Перенос моделей…</span><span class="mono" id="move-percent">0%</span></div>
+                      <div class="bar"><i id="move-bar" style="width:0%"></i></div>
+                      <div class="progress-note" id="move-note"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="set-section">
+                  <h3 class="set-h3">Установленные модели <span class="pill neutral" id="inst-count">4</span></h3>
+                  <div class="card set-card" id="inst-list-compact"></div>
+                  <p class="set-note">Тот же список доступен на странице <button class="link-btn" type="button" data-goto="models" data-goto-tab="installed">«Модели → Установленные»</button>.</p>
+                </div>
+              </div>
+
+              <!-- Обновления -->
+              <div class="set-panel" id="sp-updates" role="tabpanel" aria-labelledby="st-updates" hidden>
+                <div class="set-section">
+                  <h3 class="set-h3">Менеджер</h3>
+                  <div class="card set-card">
+                    <div class="set-row" data-search="обновление менеджера версия github релиз проверить скачать установить бит исполнения chmod">
+                      <div class="set-info">
+                        <div class="set-title">Обновление менеджера</div>
+                        <div class="set-desc" id="mgr-desc">Релизы менеджера на GitHub. Новый файл проверяется перед заменой, настройки и модели не меняются.</div>
+                      </div>
+                      <div class="set-ctl wrap">
+                        <span class="pill neutral" id="mgr-state-pill"><i class="dot"></i> —</span>
+                        <button class="btn subtle small" type="button" id="mup-check"><svg class="ic"><use href="#i-refresh"/></svg> Проверить</button>
+                        <button class="btn subtle small" type="button" id="mup-dl" disabled>Скачать</button>
+                        <button class="btn primary small" type="button" id="mup-apply" disabled>Установить сейчас</button>
+                      </div>
+                    </div>
+                    <div class="info-grid">
+                      <div class="info-cell"><span>Установлена</span><b class="mono" id="mgr-cur-ver">—</b></div>
+                      <div class="info-cell"><span>Последний релиз</span><b class="mono" id="mgr-latest-ver">—</b></div>
+                      <div class="info-cell"><span>Файл релиза</span><b class="mono" id="mgr-file">—</b></div>
+                      <div class="info-cell"><span>Способ обновления</span><b class="mono" id="mgr-mode">—</b></div>
+                    </div>
+                    <div class="progress-panel" id="mup-progress" hidden>
+                      <div class="progress-top"><span id="mup-phase">Скачивание релиза…</span><span class="mono" id="mup-percent">0%</span></div>
+                      <div class="bar"><i id="mup-bar" style="width:0%"></i></div>
+                      <div class="progress-note" id="mup-note"></div>
+                    </div>
+                    <p class="set-note" id="mgr-note"></p>
+                    <div class="set-row" data-search="автопроверка менеджера при запуске уведомление">
+                      <div class="set-info">
+                        <div class="set-title">Проверять обновления менеджера при запуске</div>
+                        <div class="set-desc">Если выйдет новая версия — сообщим уведомлением.</div>
+                      </div>
+                      <div class="set-ctl">
+                        <button class="switch" type="button" role="switch" aria-checked="true" id="mup-auto-sw" aria-label="Проверять обновления менеджера при запуске"><span class="switch-thumb"></span></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- О программе -->
+              <div class="set-panel" id="sp-about" role="tabpanel" aria-labelledby="st-about" hidden>
+                <div class="set-section">
+                  <h3 class="set-h3">Basalt Manager</h3>
+                  <div class="card set-card about-card">
+                    <div class="about-brand">
+                      <span class="brand-mark large" aria-hidden="true"><svg class="ic ic-logo"><use href="#i-logo"/></svg></span>
+                      <div>
+                        <strong>Basalt Manager</strong>
+                        <span>панель локального LLM-сервера</span>
+                      </div>
+                    </div>
+                    <div class="set-row" data-search="версия менеджера about version">
+                      <div class="set-info"><div class="set-title">Версия менеджера</div></div>
+                      <div class="set-ctl"><span class="val mono" id="about-mgr-ver">—</span></div>
+                    </div>
+                    <div class="set-row" data-search="движок версия форк about engine">
+                      <div class="set-info"><div class="set-title">Движок Basalt</div></div>
+                      <div class="set-ctl"><span class="val mono" id="about-engine">—</span></div>
+                    </div>
+                    <div class="set-row" data-search="папка движка каталог папки папку путь расположение">
+                      <div class="set-info"><div class="set-title">Папка движка</div></div>
+                      <div class="set-ctl"><code class="code-pill" id="about-engine-dir">—</code></div>
+                    </div>
+                    <div class="set-row" data-search="папка моделей папки папку папок путь расположение каталог">
+                      <div class="set-info"><div class="set-title">Папка моделей</div></div>
+                      <div class="set-ctl"><code class="code-pill" id="about-models-dir">—</code></div>
+                    </div>
+                    <div class="set-row" data-search="лицензия mit права license">
+                      <div class="set-info"><div class="set-title">Лицензия</div></div>
+                      <div class="set-ctl"><span class="val">MIT</span></div>
+                    </div>
+                    <div class="set-row" data-search="репозиторий github исходный код source">
+                      <div class="set-info"><div class="set-title">Исходный код</div></div>
+                      <div class="set-ctl"><a class="link mono" href="https://github.com/MoonHunterVIP/basalt-manager" target="_blank" rel="noopener">github.com/MoonHunterVIP/basalt-manager</a></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="set-results" hidden>
+              <div class="set-section">
+                <h3 class="set-h3">Найдено настроек: <span id="set-results-count">0</span></h3>
+                <div class="card set-card" id="set-results-list"></div>
+                <p class="set-note" id="set-empty" hidden>Ни одна настройка не подходит под запрос. Попробуйте «ключ», «папка» или «обновление».</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span>Basalt Manager</span>
+      <span class="mono" id="foot-ver">—</span>
+    </footer>
+  </div>
+</div>
+
+<!-- ================= МОДАЛЬНОЕ ОКНО ================= -->
+<div class="modal-mask" id="modal-root" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1">
+    <div class="modal-head">
+      <div>
+        <span class="eyebrow" id="modal-eyebrow"></span>
+        <h2 id="modal-title"></h2>
+      </div>
+      <button class="icon-btn" type="button" id="modal-close" aria-label="Закрыть окно"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-actions" id="modal-actions"></div>
+  </div>
+</div>
+
+<!-- ================= МАСТЕР ПЕРВОГО ЗАПУСКА ================= -->
+<div class="wizard-mask" id="wizard" hidden>
+  <div class="wizard-card" role="dialog" aria-modal="true" aria-labelledby="wz-title" tabindex="-1">
+    <header class="wz-head">
+      <h2 class="sr-only" id="wz-title">Мастер первого запуска Basalt Manager</h2>
+      <div class="brand mini">
+        <span class="brand-mark" aria-hidden="true"><svg class="ic ic-logo"><use href="#i-logo"/></svg></span>
+        <span class="brand-text"><strong>Basalt</strong><small>первый запуск</small></span>
+      </div>
+      <!-- Язык мастера = язык панели: переключение ведёт тот же маршрут, что
+           селект в «Настройках», страница перезагружается уже со словарём -->
+      <div class="lang-pills" id="wz-langs" role="group" aria-label="Язык мастера"></div>
+      <button class="btn subtle small" type="button" id="wz-later">Закончить позже</button>
+      <button class="icon-btn" type="button" id="wz-x" aria-label="Закрыть мастер"><svg class="ic"><use href="#i-x"/></svg></button>
+    </header>
+    <nav class="wz-steps" id="wz-steps" aria-label="Шаги настройки"></nav>
+    <!-- Ответ мастера на действия внутри шага: плашка под шагами. Внизу экрана такое
+         уведомление ложилось бы на кнопку «Далее», поэтому ответ живёт в самом мастере -->
+    <div class="wz-note" id="wz-note" role="status" aria-live="polite" hidden>
+      <svg class="ic"><use id="wz-note-ic" href="#i-check"/></svg>
+      <div class="wz-note-text"><b id="wz-note-title"></b><small id="wz-note-sub"></small></div>
+      <button class="wz-note-close" type="button" id="wz-note-close" aria-label="Скрыть сообщение мастера">
+        <svg class="ic"><use href="#i-x"/></svg>
+      </button>
+    </div>
+    <div class="wz-body" id="wz-body"></div>
+    <footer class="wz-foot" id="wz-foot"></footer>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+<!-- Порядок важен: core объявляет окно Basalt и адаптер снимка, модули
+     регистрируют в нём свои разделы, app.js запускает всё. logos.js подставляет
+     знаки клиентов build.rs (см. assets/logos.json). -->
+<script src="/js/logos.js"></script>
+<script src="/js/core.js"></script>
+<script src="/js/map.js"></script>
+<script src="/js/launch.js"></script>
+<script src="/js/models.js"></script>
+<script src="/js/api.js"></script>
+<script src="/js/logs.js"></script>
+<script src="/js/settings.js"></script>
+<script src="/js/wizard.js"></script>
+<script src="/js/app.js"></script>
+</body>
+</html>

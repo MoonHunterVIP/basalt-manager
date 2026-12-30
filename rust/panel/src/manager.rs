@@ -19,7 +19,7 @@
 //!   Python-интерпретатора — её заменяют проверка размера и маркера версии;
 //! * ветки Windows (IS_WIN) недостижимы: Rust-панель Linux-first.
 
-use crate::{dl, paths, payload, settings, state, update};
+use crate::{dl, msg, paths, payload, settings, state, update};
 use crate::paths::current_paths;
 use crate::util::now_f;
 use serde_json::{json, Value};
@@ -550,7 +550,7 @@ pub fn update_state(app: &state::App, st: &Value) -> Value {
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
         .unwrap_or_else(|| manager_run_mode().to_string());
-    let note = match &file {
+    let (note, note_path) = match &file {
         Some(f) => run_hint(Path::new(f)),
         None => mode_hint(&mode),
     };
@@ -567,7 +567,10 @@ pub fn update_state(app: &state::App, st: &Value) -> Value {
         None => json!(null),
     };
     out["can_apply"] = json!(can_apply);
+    // подсказка уезжает шаблоном + путём: фразу переводит словарь, путь
+    // остаётся путём (см. msg::MODE_…)
     out["note"] = json!(note);
+    out["note_args"] = json!({"path": note_path});
     out
 }
 
@@ -703,7 +706,10 @@ pub fn apply(app: &state::App) -> (bool, String) {
     if mode != "installed" {
         return (
             false,
-            format!("Обновление панели в этом режиме вручную: {}", mode_hint(mode)),
+            format!(
+                "Обновление панели в этом режиме вручную: {}",
+                hint_text(mode_hint(mode))
+            ),
         );
     }
     let (file, tag) = {
@@ -731,7 +737,10 @@ pub fn apply(app: &state::App) -> (bool, String) {
         };
         return (
             false,
-            format!("Скачан {what}, а не архив комплекта. {}", run_hint(src)),
+            format!(
+                "Скачан {what}, а не архив комплекта. {}",
+                hint_text(run_hint(src))
+            ),
         );
     }
     let target = paths::home()
@@ -822,61 +831,62 @@ fn read_kit_member(src: &Path, basename: &str) -> Result<Option<Vec<u8>>, String
     Ok(None)
 }
 
+/// Подсказка одним текстом: журнал и сообщения об ошибках не переводятся,
+/// им нужен готовый путь внутри фразы.
+fn hint_text(hint: (&'static str, String)) -> String {
+    msg::fill(hint.0, &json!({"path": hint.1}))
+}
+
 /// Python: `manager_run_hint` — как запускать скачанный установщик (.sh /
 /// Setup.exe) или AppImage. Права на запуск менеджер выставляет сам, но
 /// ЗАПУСКАТЬ установщик сам не начинает: команда даётся готовой к вставке.
-pub(crate) fn run_hint(path: &Path) -> String {
+/// Возвращает шаблон из `msg` и путь для него: страницу переводит словарь,
+/// поэтому путь уезжает отдельно от фразы.
+pub(crate) fn run_hint(path: &Path) -> (&'static str, String) {
     let kind = file_kind(&path.to_string_lossy());
+    let p = path.display().to_string();
     match kind {
         Some("installer") => {
             // Python: на Windows установщик запускают двойным щелчком (прав
             // на запуск там нет — UAC спросит сам установщик)
             #[cfg(windows)]
             {
-                format!("Запустите установщик двойным щелчком: {}", path.display())
+                (msg::NOTE_INSTALLER_WINDOWS, p)
             }
             #[cfg(unix)]
             {
-                format!(
-                    "Запустите установщик в терминале: \"{}\" (права на запуск уже выставлены)",
-                    path.display()
-                )
+                (msg::NOTE_INSTALLER_UNIX, p)
             }
         }
-        Some("appimage") => format!(
-            "Запустите файл: \"{}\" (права на запуск уже выставлены)",
-            path.display()
-        ),
-        _ => format!("Распакуйте архив: {}", path.display()),
+        Some("appimage") => (msg::NOTE_APPIMAGE, p),
+        _ => (msg::NOTE_ARCHIVE, p),
     }
 }
 
 /// Python: `manager_mode_hint` — что делать со скачанным файлом в этом
-/// режиме запуска — текст подсказки под карточкой (страница показывает его
-/// как есть, он с путями).
-pub(crate) fn mode_hint(mode: &str) -> String {
+/// режиме запуска. Подсказка под карточкой: шаблон + путь, который в нём
+/// подставляется.
+pub(crate) fn mode_hint(mode: &str) -> (&'static str, String) {
     match mode {
-        "windows" => "Windows: запустите скачанный установщик (Setup.exe) — он обновит копию в системе. Модели, движок и настройки не затрагиваются.".to_string(),
-        "appimage" => format!(
-            "AppImage: скачанный файл запускается напрямую, текущий экземпляр себя перетереть не может. Каталог загрузок: {}",
-            paths::state_dir().join("manager-updates").display()
+        "windows" => (msg::MODE_WINDOWS, String::new()),
+        "appimage" => (
+            msg::MODE_APPIMAGE,
+            paths::state_dir().join("manager-updates").display().to_string(),
         ),
-        "installed" => format!(
-            "Установленная копия: кнопка «Установить сейчас» заменит {} (работает для архива комплекта), нужно только перезапустить менеджер.",
+        "installed" => (
+            msg::MODE_INSTALLED,
             paths::home()
                 .join(".local")
                 .join("lib")
                 .join("basalt-manager")
                 .join("basalt-manager-panel")
                 .display()
+                .to_string(),
         ),
         _ => {
             let exe = std::env::current_exe()
                 .unwrap_or_else(|_| paths::project_root().join("basalt-manager-panel"));
-            format!(
-                "Запуск из папки проекта: обновите бинарь {} (git pull и пересборка или распаковка архива) и перезапустите менеджер.",
-                exe.display()
-            )
+            (msg::MODE_SOURCE, exe.display().to_string())
         }
     }
 }
@@ -1087,32 +1097,32 @@ mod tests {
 
     #[test]
     fn подсказки_режимов() {
-        let h = mode_hint("installed");
+        let h = hint_text(mode_hint("installed"));
         assert!(h.contains("Установленная копия"), "{h}");
         assert!(h.contains("basalt-manager-panel"), "{h}");
-        let h = mode_hint("appimage");
+        let h = hint_text(mode_hint("appimage"));
         assert!(h.contains("AppImage"), "{h}");
         assert!(h.contains("manager-updates"), "{h}");
-        let h = mode_hint("source");
+        let h = hint_text(mode_hint("source"));
         assert!(h.starts_with("Запуск из папки проекта:"), "{h}");
         assert!(h.contains("обновите бинарь"), "{h}");
         // Windows (партия W5): подсказка дословно как у Python
-        let h = mode_hint("windows");
+        let h = hint_text(mode_hint("windows"));
         assert_eq!(
             h,
             "Windows: запустите скачанный установщик (Setup.exe) — он обновит \
              копию в системе. Модели, движок и настройки не затрагиваются."
         );
-        let h = run_hint(Path::new("/tmp/x/installer.sh"));
+        let h = hint_text(run_hint(Path::new("/tmp/x/installer.sh")));
         if cfg!(windows) {
             // Windows: установщик запускают двойным щелчком (UAC спросит сам)
             assert!(h.starts_with("Запустите установщик двойным щелчком:"), "{h}");
         } else {
             assert!(h.starts_with("Запустите установщик в терминале:"), "{h}");
         }
-        let h = run_hint(Path::new("/tmp/x/b.appimage"));
+        let h = hint_text(run_hint(Path::new("/tmp/x/b.appimage")));
         assert!(h.starts_with("Запустите файл:"), "{h}");
-        let h = run_hint(Path::new("/tmp/x/kit.tar.gz"));
+        let h = hint_text(run_hint(Path::new("/tmp/x/kit.tar.gz")));
         assert!(h.starts_with("Распакуйте архив:"), "{h}");
     }
 

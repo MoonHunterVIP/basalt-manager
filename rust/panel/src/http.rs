@@ -46,9 +46,6 @@ pub struct Resp {
 }
 
 impl Resp {
-    fn html(body: Vec<u8>, gzip: bool) -> Resp {
-        Resp { code: 200, ctype: "text/html; charset=utf-8", body, gzip }
-    }
     fn json(data: &Value, code: u16) -> Resp {
         // ensure_ascii=False из Python: кириллица в теле живёт своими байтами
         Resp {
@@ -60,6 +57,16 @@ impl Resp {
     }
     fn text(code: u16, text: &str, ctype: &'static str) -> Resp {
         Resp { code, ctype, body: text.as_bytes().to_vec(), gzip: false }
+    }
+    /// Файл веб-интерфейса: байты уже готовы к отдаче (см. `assets`), остаётся
+    /// выбрать обычный вид или gzip по `Accept-Encoding`.
+    fn file(f: &'static assets::Web, gzip: bool) -> Resp {
+        Resp {
+            code: 200,
+            ctype: f.ctype,
+            body: (if gzip { f.gzip } else { f.plain }).to_vec(),
+            gzip,
+        }
     }
 }
 
@@ -340,8 +347,12 @@ fn route_get(app: &Arc<state::App>, path: &str, target: &str, headers: &[(String
             gzip: false,
         }),
         "/api/state" => Some(state_json(app, target)),
+        "/api/metrics" => Some(metrics_json(app)),
         "/api/key" => Some(key_json(app)),
-        _ => None,
+        // любой другой GET — файл веб-интерфейса (app.html, стили, модули,
+        // словари языков); его нет — те же 404, что и у Python на неизвестный
+        // маршрут
+        _ => assets::web(path).map(|f| Resp::file(f, assets::accepts_gzip(header(headers, "accept-encoding")))),
     }));
     match built {
         Ok(Some(resp)) => resp,
@@ -350,23 +361,36 @@ fn route_get(app: &Arc<state::App>, path: &str, target: &str, headers: &[(String
     }
 }
 
-/// Страница: `?lang=` запоминается в настройках (как в Python), язык без
-/// параметра берётся из настроек/`--lang`; тело отдаётся gzip'ом, если браузер
-/// его принимает.
+/// Страница: `?lang=` запоминается в настройках (как в Python и в 1.x), тело
+/// при этом одно на все языки — язык подставляет клиент, подгружая словарь
+/// `i18n/<язык>.json` (см. `assets`). Язык известен и здесь (запрос или
+/// настройка `ui_lang`), поэтому в отдаваемой разметке `<html lang=…>` стоит
+/// он: до первой строки JS документ уже объявлен на своём языке (см.
+/// `assets::page`).
 fn page(app: &state::App, target: &str, headers: &[(String, String)]) -> Resp {
+    let _ = app;
     let p = current_paths();
-    let mut st = settings::load(&p.settings);
-    let qlang = lang_from_query(target);
-    if let Some(lang) = qlang.as_deref() {
-        st = settings::save(&p.settings, &[("ui_lang", json!(lang))]);
-    }
-    let lang = qlang.unwrap_or_else(|| state::current_lang(app, &st));
-    let (plain, gz) = assets::page(&lang);
-    if assets::accepts_gzip(header(headers, "accept-encoding")) {
-        Resp::html(gz.to_vec(), true)
-    } else {
-        Resp::html(plain.to_vec(), false)
-    }
+    let saved = settings::load(&p.settings)
+        .get("ui_lang")
+        .and_then(|v| v.as_str())
+        .unwrap_or("ru")
+        .to_string();
+    let lang = match lang_from_query(target) {
+        Some(q) if q != saved => {
+            settings::save(&p.settings, &[("ui_lang", json!(q))]);
+            q
+        }
+        Some(q) => q,
+        None => saved,
+    };
+    let gzip = assets::accepts_gzip(header(headers, "accept-encoding"));
+    assets::page(&lang)
+        .map(|f| Resp::file(f, gzip))
+        .or_else(|| assets::web("/").map(|f| Resp::file(f, gzip)))
+        // веб-ассеты встроены в бинарник на этапе сборки, значит без индекса
+        // панель бы не собралась; defensive-ответ нужен только чтобы паника
+        // не ушла в соединение
+        .unwrap_or_else(|| Resp::json(&json!({"error": "Интерфейс не встроен в сборку"}), 500))
 }
 
 fn state_json(app: &state::App, target: &str) -> Resp {
@@ -379,6 +403,15 @@ fn state_json(app: &state::App, target: &str) -> Resp {
         // поэтому текст общий — код и форма ответа совпадают
         Err(_) => Resp::json(&json!({"error": "Внутренняя ошибка панели"}), 500),
     }
+}
+
+/// Метрики движка: карта экспертов, слоты запросов, история железа. Отдельным
+/// маршрутом — см. `state::metrics_snapshot`.
+fn metrics_json(app: &state::App) -> Resp {
+    let _ = app;
+    let p = current_paths();
+    let st = settings::load(&p.settings);
+    Resp::json(&state::metrics_snapshot(&p, &st), 200)
 }
 
 fn key_json(app: &state::App) -> Resp {
@@ -455,6 +488,32 @@ fn api(app: &Arc<state::App>, path: &str, body: &Value) -> Resp {
                 Resp::json(&json!({"ok": false, "message": "Не удалось открыть браузер"}), 200)
             }
         }
+        "/api/open-folder" => {
+            // «Открыть папку» в разделе «Модели»: разворачиваем только ту папку,
+            // которую знает сама панель, — запрос не должен превращаться
+            // в открывалку произвольных путей
+            let which = body.get("which").and_then(|v| v.as_str()).unwrap_or("models");
+            let dir = match which {
+                "models" => &p.models,
+                "engine" => &p.engine,
+                _ => {
+                    return Resp::json(&json!({"ok": false, "message": "Неизвестная папка"}), 200);
+                }
+            };
+            if !dir.is_dir() {
+                Resp::json(
+                    &json!({"ok": false, "message": format!("Папка {} ещё не создана", dir.display())}),
+                    200,
+                )
+            } else if window::open_browser(&dir.display().to_string()) {
+                ok_msg("Папка открыта в файловом менеджере")
+            } else {
+                Resp::json(
+                    &json!({"ok": false, "message": format!("Не удалось открыть папку — откройте вручную: {}", dir.display())}),
+                    200,
+                )
+            }
+        }
         // ------------------------------- загрузчик моделей и проверка паков (партия 4)
         "/api/download" => {
             let file = body.get("file").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -466,8 +525,10 @@ fn api(app: &Arc<state::App>, path: &str, body: &Value) -> Resp {
             let file = body.get("file").and_then(|v| v.as_str()).unwrap_or("").to_string();
             lifecycle(dl::pause_download(app, &file))
         }
-        "/api/stop-download" => {
-            // одну закачку (file) или все сразу
+        "/api/stop-download" | "/api/cancel-download" => {
+            // одну закачку (file) или все сразу; cancel-download — имя того же
+            // действия из Python-панели, оно осталось в списке маршрутов API
+            // (см. раздел «API» руководств разработчика)
             let raw = body.get("file").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
             lifecycle(dl::stop_download(app, raw))
         }
@@ -613,7 +674,6 @@ fn api(app: &Arc<state::App>, path: &str, body: &Value) -> Resp {
             let gf = fork::gpu_fork(&p, &settings::load(&p.settings), true);
             fork::set_notice_skip(&p, &gf, false);
             Resp::json(&json!({"ok": gf.get("ok").cloned().unwrap_or(json!(false)),
-                               "message": gf.get("message").cloned().unwrap_or(json!("")),
                                "fork": gf}), 200)
         }
         "/api/clear-log" => match std::fs::remove_file(&p.log) {

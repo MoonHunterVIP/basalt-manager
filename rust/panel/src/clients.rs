@@ -74,16 +74,20 @@ const CLIENTS_README: &str = "Конфиги клиентов Basalt — сге�
 
 // -------------------------------------------------------------  папки и пути
 
+/// Папка загрузок без побочных эффектов: то из имён, что уже есть на диске
+/// (на русской локали Linux — `Загрузки`), иначе `Downloads`.
+fn downloads_path() -> PathBuf {
+    ["Downloads", "Загрузки"]
+        .iter()
+        .map(|n| paths::home().join(n))
+        .find(|p| p.is_dir())
+        .unwrap_or_else(|| paths::home().join("Downloads"))
+}
+
 /// Python: `downloads_dir` — папка «Загрузки» (учитываем локализованное имя
 /// на русском Linux); если нет ни одной — создаём Downloads.
 pub(crate) fn downloads_dir() -> PathBuf {
-    for name in ["Downloads", "Загрузки"] {
-        let p = paths::home().join(name);
-        if p.is_dir() {
-            return p;
-        }
-    }
-    let p = paths::home().join("Downloads");
+    let p = downloads_path();
     let _ = fs::create_dir_all(&p);
     p
 }
@@ -1387,7 +1391,14 @@ pub fn state(st: &Value) -> Vec<Value> {
                     let pth = cd.join(rname);
                     (pth.to_string_lossy().to_string(), pth.exists())
                 }
-                None => (format!("~/Загрузки/basalt-clients/{rname}"), false),
+                // папки ещё нет — показываем тот путь, куда панель запишет файл
+                // при генерации (имя «Загрузок» берём реальное, а не русское:
+                // на не-русской системе это Downloads)
+                None => (
+                    downloads_path().join("basalt-clients").join(&rname)
+                        .to_string_lossy().to_string(),
+                    false,
+                ),
             }
         } else {
             let pth = client_local_path(app);

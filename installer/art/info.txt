@@ -3,9 +3,9 @@
 Менеджер определяет вашу видеокарту, устанавливает подходящий движок, скачивает модели, запускает сервер и показывает мониторинг — всё в одном окне.
 
 Что произойдёт во время установки:
-• Программа установится в папку, выбранную на следующем шаге мастера.
+• На следующем шаге мастер спрашивает корневую папку Basalt. В неё лягут подпапки manager (программа), engine (движок) и models (модели); настройки и журнал — в state. По умолчанию это %LOCALAPPDATA%\Programs\Basalt.
 • Ярлык будет создан в меню «Пуск».
-• Автозапуск при входе — по желанию: отметьте задачу «Автозапуск» на странице выбора задач.
+• На странице задач отметьте нужное: «Автозапуск» (значок в трее, без окна браузера), «Запустить Basalt Manager» и «Прочитать README». Две последние по умолчанию сняты.
 
 Обратите внимание:
 • Движок и модели не входят в установщик: при первом запуске панель предложит скачать сборку движка под вашу видеокарту, модели скачиваются в разделе «Модели».
@@ -18,9 +18,9 @@ Basalt Manager — a control panel for the local Basalt LLM server.
 The manager detects your graphics card, installs a matching engine, downloads models, starts the server and shows monitoring — all in one window.
 
 What happens during setup:
-• The program is installed into the folder you choose on the next wizard step.
+• The next wizard step asks for the Basalt root folder. It gets manager (the program), engine and models subfolders; settings and logs go to state. The default is %LOCALAPPDATA%\Programs\Basalt.
 • A shortcut is created in the Start menu.
-• Autostart at login is optional: tick the "Autostart" task on the task selection page.
+• On the tasks page tick what you need: "Autostart" (a tray icon, no browser window), "Start Basalt Manager" and "Read the README". The last two are off by default.
 
 Please note:
 • The engine and models are not part of the installer: on first launch the panel offers to download an engine build for your graphics card; models are downloaded in the "Models" section.

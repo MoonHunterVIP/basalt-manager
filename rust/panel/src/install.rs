@@ -356,9 +356,11 @@ pub fn uninstall_manager(
             Err(e) => failed.push(format!("{}: {e}", launcher.display())),
         }
     }
-    let (ok, _) = shortcut::install_desktop(true, None);
+    let (ok, shortcut_note) = shortcut::install_desktop(true, None);
     if ok {
-        removed.push(shortcut::desktop_file().display().to_string());
+        // путь называет сам installer ярлыка: на Windows это .lnk в «Пуске»,
+        // не .desktop (см. shortcut::install_desktop)
+        removed.push(shortcut_note);
     }
     if autostart_file.exists() {
         match fs::remove_file(&autostart_file) {
@@ -720,8 +722,8 @@ fn win_uninstall_key_where() -> Option<&'static str> {
 }
 
 /// Python: `_win_app_dir` — каталог программы: откуда запущен сам exe
-/// (Rust-бинарь всегда «frozen»); фолбэк — стандартное место внутри единой
-/// папки Basalt: %LOCALAPPDATA%\Basalt\manager.
+/// (Rust-бинарь всегда «frozen»); фолбэк — стандартное место внутри корневой
+/// папки Basalt: `<корень>\manager`, корень считает paths::win_basalt_root.
 #[cfg(windows)]
 fn win_app_dir() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
@@ -729,9 +731,7 @@ fn win_app_dir() -> PathBuf {
             return parent.to_path_buf();
         }
     }
-    let local = std::env::var("LOCALAPPDATA")
-        .unwrap_or_else(|_| format!("{}\\AppData\\Local", paths::home().display()));
-    PathBuf::from(local).join("Basalt").join("manager")
+    paths::win_basalt_root().join("manager")
 }
 
 /// Python: `_win_shortcut_dirs` — каталоги, где могут лежать ярлыки: меню

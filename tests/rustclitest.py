@@ -168,15 +168,18 @@ def run_checks(panel, home, state, eng, dead_port):
     r = panel.post("/api/clients", {"app": "opencode"})
     oc_path = home / ".config" / "opencode" / "opencode.json"
     check(r.get("ok") is True
-          and r.get("message") == f"Записан {oc_path} (глобальный конфиг; модели: qwen4, gemma4)",
+          and r.get("message") == f"Записан {oc_path} "
+                          f"(глобальный конфиг; модели записаны в конфиг: qwen4, gemma4)",
           f"opencode: {r.get('message')!r}")
     oc = json.loads(oc_path.read_text())
     prov = oc["providers"]["basalt"]
     check(prov["settings"]["baseURL"] == f"http://127.0.0.1:{dead_port}/v1",
           f"baseURL: {prov['settings']['baseURL']!r}")
-    check(prov["models"]["qwen4"]["limit"] == {"context": 32768, "output": 32768},
+    # предел вывода — четверть контекста (1024…32768): потолок больше контекста
+    # ломает компакцию OpenCode, см. clients.rs::opencode_output_limit
+    check(prov["models"]["qwen4"]["limit"] == {"context": 32768, "output": 8192},
           f"лимиты qwen4: {prov['models']['qwen4']['limit']}")
-    check(prov["models"]["gemma4"]["limit"]["output"] == 8192, "output gemma4")
+    check(prov["models"]["gemma4"]["limit"]["output"] == 2048, "output gemma4")
 
     # opencode: слияние с чужим провайдером
     oc["providers"]["other"] = {"x": 1}

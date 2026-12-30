@@ -65,8 +65,8 @@ LATEST = {
     "assets": [
         # ловушки: первый — не той платформы/архива; выбор — первый, кто
         # кончается на «-{arch}.tar.gz»
-        {"name": f"Basalt-Ada-v0.7.3-ada.6-x64.zip", "browser_download_url": "http://x/zip", "size": 999},
-        {"name": f"Basalt-Ada-v0.7.3-ada.6-arm64.tar.gz", "browser_download_url": "http://x/arm", "size": 111},
+        {"name": "Basalt-Ada-v0.7.3-ada.6-x64.zip", "browser_download_url": "http://x/zip", "size": 999},
+        {"name": "Basalt-Ada-v0.7.3-ada.6-arm64.tar.gz", "browser_download_url": "http://x/arm", "size": 111},
         {"name": f"Basalt-Ada-v0.7.3-ada.6-{ARCH}.tar.gz", "browser_download_url": "http://x/rel.tar.gz", "size": 424242},
     ],
 }

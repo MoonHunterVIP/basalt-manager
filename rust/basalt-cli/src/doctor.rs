@@ -80,7 +80,9 @@ pub fn run(env: &Env, argv: &[String]) -> i32 {
             "cc": gf.get("cc").cloned().unwrap_or(Value::Null),
             "gpu": gf.get("gpu").cloned().unwrap_or(Value::Null),
             "installed": gf.get("installed").cloned().unwrap_or(Value::Null),
-            "message": gf.get("message").cloned().unwrap_or(Value::Null),
+            // «message» — заполненный текст: в снимке панели лежит шаблон
+            // («Видеокарта {gpu} …»), а терминалу нужна готовая фраза
+            "message": fork::message_text(&gf),
         },
         "engine": {
             "installed": installed_tag.is_some(),
@@ -125,11 +127,15 @@ pub fn run(env: &Env, argv: &[String]) -> i32 {
         "{}: {fork_name} (CC {cc}) — {}",
         tr(&lang, "Форк движка", "Engine fork"),
         if fork_ok {
-            tr(&lang, "подходит этой видеокарте", "fits this card")
+            tr(&lang, "подходит этой видеокарте", "fits this card").to_string()
         } else {
-            gf.get("message").and_then(|x| x.as_str()).unwrap_or_else(|| {
-                if lang == "ru" { "не подходит — см. панель" } else { "does not fit — see the panel" }
-            })
+            let t = fork::message_text(&gf);
+            if t.is_empty() {
+                if lang == "ru" { "не подходит — см. панель".to_string() }
+                else { "does not fit — see the panel".to_string() }
+            } else {
+                t
+            }
         }
     ));
     out::msg(&format!(

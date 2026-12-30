@@ -49,6 +49,35 @@ pub fn home() -> PathBuf {
     }
 }
 
+/// Корневая папка Basalt на Windows. По умолчанию
+/// `%LOCALAPPDATA%\Programs\Basalt`; внутри лежат `manager` (программа),
+/// `engine` (движок), `models` (модели) и `state` (настройки, журнал).
+///
+/// Если exe лежит в папке `manager`, корнем считается её родитель: так
+/// работает установщик (он даёт выбрать один корень для программы, движка и
+/// моделей), и так же выглядят копии, поставленные версией 1.2 в
+/// `%LOCALAPPDATA%\Basalt` — они продолжают находить своё состояние и свои
+/// модели, несмотря на новый путь по умолчанию. Портативный exe, запущенный
+/// откуда попало, остаётся на дефолте.
+pub fn win_basalt_root() -> PathBuf {
+    if let Some(dir) = exe_dir() {
+        let in_manager = dir
+            .file_name()
+            .map(|name| name.eq_ignore_ascii_case("manager"))
+            .unwrap_or(false);
+        if in_manager {
+            if let Some(parent) = dir.parent() {
+                return parent.to_path_buf();
+            }
+        }
+    }
+    let local = env::var("LOCALAPPDATA")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| home().join("AppData").join("Local").display().to_string());
+    PathBuf::from(local).join("Programs").join("Basalt")
+}
+
 /// Каталог с `server.log`, `settings.json` и служебными файлами
 /// (Python: `_state_dir()`).
 ///
@@ -65,13 +94,9 @@ pub fn state_dir() -> PathBuf {
     if cfg!(windows) {
         // Windows: состояние всегда в per-user AppData — независимо от того,
         // откуда запущен менеджер. Единая корневая папка Basalt: состояние
-        // лежит в подпаке state (движок и модели — в своих подпаках engine и
+        // лежит в подпапке state (движок и модели — в своих подпапках engine и
         // models, см. Paths::new; программа — в каталоге установки).
-        let base = env::var("LOCALAPPDATA")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| home().join("AppData").join("Local").display().to_string());
-        return PathBuf::from(base).join("Basalt").join("state");
+        return win_basalt_root().join("state");
     }
     let root = project_root();
     // Маркер установленной копии — пишет --install рядом с бинарём
@@ -196,21 +221,17 @@ pub(crate) fn expanduser(raw: &str) -> PathBuf {
 impl Paths {
     pub fn new(settings: &serde_json::Value) -> Paths {
         let root = state_dir();
-        // Корень Basalt. На Windows — единая папка %LOCALAPPDATA%\Basalt на
-        // всё: внутри лежат подпаки engine (движок), models (модели) и state
-        // (состояние, см. state_dir); программа — в каталоге установки.
-        // Модели — соседкой движка (не внутри), поэтому снос движка их не
-        // задевает. На Linux пока как раньше — ~/Basalt. Свои пути пользователь
-        // задаёт через engine_dir / models_dir в настройках.
+        // Корень Basalt. На Windows — единая папка на всё (по умолчанию
+        // %LOCALAPPDATA%\Programs\Basalt, но установщик может её перенести:
+        // см. win_basalt_root); внутри лежат подпапки engine (движок),
+        // models (модели) и state (состояние, см. state_dir); программа — в
+        // каталоге установки. Модели — соседкой движка (не внутри), поэтому
+        // снос движка их не задевает. На Linux пока как раньше — ~/Basalt.
+        // Свои пути пользователь задаёт через engine_dir / models_dir в
+        // настройках.
         let basalt_root = {
             if cfg!(windows) {
-                let l = env::var("LOCALAPPDATA")
-                    .ok()
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| {
-                        home().join("AppData").join("Local").display().to_string()
-                    });
-                PathBuf::from(l).join("Basalt")
+                win_basalt_root()
             } else {
                 home().join("Basalt")
             }
