@@ -48,7 +48,6 @@ On Windows everything lives under that one root folder (`manager`, `engine`, `mo
 > install the engine again (the old loose files can then be deleted); or copy the models
 > into `<root>\models` of the new root yourself. Delete the obsolete
 > `%LOCALAPPDATA%\basalt-manager` once you no longer need it. Linux paths are unchanged.
-> are unchanged.
 
 ### Linux
 

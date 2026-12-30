@@ -1,6 +1,6 @@
 # Basalt Manager — Developer Guide
 
-Version 1.2. This is the complete guide to the structure and development of the
+Version 2.0. This is the complete guide to the structure and development of the
 Basalt Manager panel: architecture, modules, build, tests, release bundles, and rules.
 User documentation is in the [user guide](USER_GUIDE.md)
 and the [README](../README.md).
@@ -308,7 +308,7 @@ version is taken from `MANAGER_VERSION` in `state.rs`.
 The Windows panel installer (`installer/BasaltManager-Setup.iss`, Inno Setup 6):
 per-user install into `%LOCALAPPDATA%\Programs\Basalt\manager` (no privileges), autostart
 (HKCU Run), a Start menu shortcut, `BasaltManager.exe` + `WebView2Loader.dll`.
-Everything else on Windows lives in the same `%LOCALAPPDATA%\Basalt` root: engine
+Everything else on Windows lives in the same `%LOCALAPPDATA%\Programs\Basalt` root: engine
 in `engine`, models in `models`, state (settings, logs, caches, engine version
 archives) in `state`. Panel only: the desktop installer does not touch the terminal
 or PATH — the installations are separate (as with Strata: the desktop app and the

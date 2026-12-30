@@ -4,7 +4,7 @@ All notable changes to Basalt Manager are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
-## [2.0] — 2026-12-29
+## [2.0] — 2026-12-30
 
 ### Added
 
@@ -440,6 +440,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   window (GTK + WebKit / WebView2) or browser, tray and autostart, seven interface
   languages. A single Rust binary with no system dependencies.
 
+[2.0]: https://github.com/MoonHunterVIP/basalt-manager/releases/tag/v2.0
 [1.2]: https://github.com/MoonHunterVIP/basalt-manager/releases/tag/v1.2
 [1.1]: https://github.com/MoonHunterVIP/basalt-manager/releases/tag/v1.1
 [1.0]: https://github.com/MoonHunterVIP/basalt-manager/releases/tag/v1.0
